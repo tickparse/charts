@@ -139,7 +139,7 @@ const DEFAULT_ATTRIBUTION_TEXT = "Charts by Aeris Terminal";
 const MAX_BRANDING_TEXT_LENGTH = 120;
 const ATTRIBUTION_STYLE_ATTR = "data-aeris-charts-attribution-style";
 const ATTRIBUTION_STYLE_CSS = [
-  ".aeris_charts-attribution{position:absolute;box-sizing:border-box;display:inline-flex;align-items:center;height:28px;padding:0 4px;border:1px solid var(--aeris-attr-border);border-radius:9999px;background:var(--aeris-attr-bg);box-shadow:0 0 0 1px var(--aeris-attr-highlight,transparent);color:var(--aeris-attr-text);font-family:var(--aeris-attr-font-family,system-ui,-apple-system,sans-serif);font-size:12px;font-weight:500;line-height:16px;text-decoration:none;user-select:none;overflow:hidden;transition:background-color 150ms ease,border-color 150ms ease,color 150ms ease;}",
+  ".aeris_charts-attribution{position:absolute;box-sizing:border-box;display:inline-flex;align-items:center;height:28px;padding:0 4px;border:1px solid var(--aeris-attr-border);border-radius:9999px;background:var(--aeris-attr-bg);box-shadow:var(--aeris-attr-shadow,none);color:var(--aeris-attr-text);font-family:var(--aeris-attr-font-family,system-ui,-apple-system,sans-serif);font-size:12px;font-weight:500;line-height:16px;text-decoration:none;user-select:none;overflow:hidden;transition:background-color 150ms ease,border-color 150ms ease,color 150ms ease;}",
   ".aeris_charts-attribution:hover{background:var(--aeris-attr-bg-hover);border-color:var(--aeris-attr-border-hover);}",
   ".aeris_charts-attribution:active{background:var(--aeris-attr-bg-active);border-color:var(--aeris-attr-border-hover);}",
   ".aeris_charts-attribution:focus-visible{border-color:var(--aeris-attr-ring);outline:none;}",
@@ -147,10 +147,9 @@ const ATTRIBUTION_STYLE_CSS = [
   ".aeris_charts-attribution__icon img{display:block;width:18px;height:18px;object-fit:contain;}",
   ".aeris_charts-attribution__label-wrap{display:grid;grid-template-columns:0fr;opacity:0;transition:grid-template-columns 220ms cubic-bezier(0.2,0,0,1),opacity 180ms ease;}",
   ".aeris_charts-attribution__label-inner{overflow:hidden;min-width:0;white-space:nowrap;}",
-  ".aeris_charts-attribution__label{display:inline-block;padding:0 6px;transform:translateX(-4px);transition:transform 220ms cubic-bezier(0.2,0,0,1);}",
+  ".aeris_charts-attribution__label{display:inline-block;padding:0 6px;}",
   ".aeris_charts-attribution:hover .aeris_charts-attribution__label-wrap,.aeris_charts-attribution:focus-visible .aeris_charts-attribution__label-wrap,.aeris_charts-attribution[data-text-only=\"true\"] .aeris_charts-attribution__label-wrap{grid-template-columns:1fr;opacity:1;}",
-  ".aeris_charts-attribution:hover .aeris_charts-attribution__label,.aeris_charts-attribution:focus-visible .aeris_charts-attribution__label,.aeris_charts-attribution[data-text-only=\"true\"] .aeris_charts-attribution__label{transform:translateX(0);}",
-  "@media (prefers-reduced-motion:reduce){.aeris_charts-attribution,.aeris_charts-attribution__label-wrap,.aeris_charts-attribution__label{transition-duration:0.01ms!important;}}",
+  "@media (prefers-reduced-motion:reduce){.aeris_charts-attribution,.aeris_charts-attribution__label-wrap{transition-duration:0.01ms!important;}}",
 ].join("");
 
 interface resolved_branding {
@@ -5090,6 +5089,7 @@ export class chart_impl implements chart_api {
       img.alt = "";
       img.width = 18;
       img.height = 18;
+      img.decoding = "sync";
       img.draggable = false;
       icon_wrap.appendChild(img);
       pill.appendChild(icon_wrap);
@@ -5109,10 +5109,11 @@ export class chart_impl implements chart_api {
       if (descriptor.icon === null) pill.dataset.textOnly = "true";
     }
 
-    this.container.appendChild(pill);
     this.attribution = pill;
     this.attribution_img = img;
     this.sync_attribution_theme();
+    this.place_attribution();
+    this.container.appendChild(pill);
   }
 
   private sync_attribution_theme(): void {
@@ -5126,8 +5127,8 @@ export class chart_impl implements chart_api {
     pill.style.setProperty("--aeris-attr-border", tokens.border_secondary);
     pill.style.setProperty("--aeris-attr-border-hover", tokens.border_secondary_hover);
     pill.style.setProperty(
-      "--aeris-attr-highlight",
-      this.selected_theme === "dark" ? style_tokens.dark_highlight_border : "transparent",
+      "--aeris-attr-shadow",
+      this.selected_theme === "dark" ? `0 0 0 1px ${style_tokens.dark_highlight_border}` : "none",
     );
     pill.style.setProperty("--aeris-attr-text", tokens.text_primary);
     pill.style.setProperty("--aeris-attr-ring", tokens.ring_primary);

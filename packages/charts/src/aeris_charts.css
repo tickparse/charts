@@ -502,7 +502,7 @@ input[type="number"] { -moz-appearance: textfield; }
   border: var(--border-width, 1px) solid var(--aeris-attr-border, var(--border-secondary));
   border-radius: var(--radius-full, 9999px);
   background: var(--aeris-attr-bg, var(--surface-secondary));
-  box-shadow: 0 0 0 var(--border-width, 1px) var(--aeris-attr-highlight, var(--highlight-border, transparent));
+  box-shadow: var(--aeris-attr-shadow, none);
   color: var(--aeris-attr-text, var(--text-primary));
   font-family: var(--aeris-attr-font-family, var(--font-sans));
   font-size: 12px;
@@ -512,6 +512,10 @@ input[type="number"] { -moz-appearance: textfield; }
   user-select: none;
   overflow: hidden;
   transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.dark .aeris_charts-attribution,
+[data-theme="dark"] .aeris_charts-attribution {
+  box-shadow: var(--aeris-attr-shadow, 0 0 0 var(--border-width, 1px) var(--highlight-border));
 }
 .aeris_charts-attribution:hover {
   background: var(--aeris-attr-bg-hover, var(--hover-bg-secondary));
@@ -555,8 +559,6 @@ input[type="number"] { -moz-appearance: textfield; }
 .aeris_charts-attribution__label {
   display: inline-block;
   padding: 0 6px;
-  transform: translateX(-4px);
-  transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);
 }
 .aeris_charts-attribution:hover .aeris_charts-attribution__label-wrap,
 .aeris_charts-attribution:focus-visible .aeris_charts-attribution__label-wrap,
@@ -564,15 +566,9 @@ input[type="number"] { -moz-appearance: textfield; }
   grid-template-columns: 1fr;
   opacity: 1;
 }
-.aeris_charts-attribution:hover .aeris_charts-attribution__label,
-.aeris_charts-attribution:focus-visible .aeris_charts-attribution__label,
-.aeris_charts-attribution[data-text-only="true"] .aeris_charts-attribution__label {
-  transform: translateX(0);
-}
 @media (prefers-reduced-motion: reduce) {
   .aeris_charts-attribution,
-  .aeris_charts-attribution__label-wrap,
-  .aeris_charts-attribution__label {
+  .aeris_charts-attribution__label-wrap {
     transition-duration: 0.01ms !important;
   }
 }
