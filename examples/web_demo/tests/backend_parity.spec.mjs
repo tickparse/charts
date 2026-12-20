@@ -1441,7 +1441,7 @@ for (const entry of candle_cases) {
         const pane = (png) => crop_png(png, 0, 0, Math.round(width * entry.dpr), Math.round(height * entry.dpr));
         expect(pane(gpu.image).data.equals(pane(canvas.image).data), "exact pane pixels").toBe(true);
         const tag = spacing >= 1 ? check_candle_ink(canvas, entry) : null;
-        check_axis_edges(canvas.image, gpu.image, entry.dpr === 3 ? tag : null);
+        check_axis_edges(canvas.image, gpu.image, tag);
         const background = fixture_theme(entry.theme).background;
         const rgb = Buffer.from(background.slice(1), "hex");
         // The top margin is above every wick. Ignore isolated grid and border pixels.

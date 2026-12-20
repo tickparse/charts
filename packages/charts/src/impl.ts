@@ -139,7 +139,7 @@ const DEFAULT_ATTRIBUTION_TEXT = "Charts by Aeris Terminal";
 const MAX_BRANDING_TEXT_LENGTH = 120;
 const ATTRIBUTION_STYLE_ATTR = "data-aeris-charts-attribution-style";
 const ATTRIBUTION_STYLE_CSS = [
-  ".aeris_charts-attribution{position:absolute;box-sizing:border-box;display:inline-flex;align-items:center;height:28px;padding:0 4px;border:1px solid var(--aeris-attr-border);border-radius:9999px;background:var(--aeris-attr-bg);box-shadow:var(--aeris-attr-shadow,none);color:var(--aeris-attr-text);font-family:var(--aeris-attr-font-family,system-ui,-apple-system,sans-serif);font-size:12px;font-weight:500;line-height:16px;text-decoration:none;user-select:none;overflow:hidden;transition:background-color 150ms ease,border-color 150ms ease,color 150ms ease;}",
+  ".aeris_charts-attribution{position:absolute;box-sizing:border-box;display:inline-flex;align-items:center;height:28px;padding:0 4px;border:1px solid var(--aeris-attr-border);border-radius:9999px;background:var(--aeris-attr-bg);box-shadow:var(--aeris-attr-shadow,none);color:var(--aeris-attr-text);font-family:var(--aeris-attr-font-family,system-ui,-apple-system,sans-serif);font-size:12px;font-weight:500;line-height:16px;text-decoration:none;user-select:none;overflow:hidden;transform:translateZ(0);transition:background-color 150ms ease,border-color 150ms ease,color 150ms ease;}",
   ".aeris_charts-attribution:hover{background:var(--aeris-attr-bg-hover);border-color:var(--aeris-attr-border-hover);}",
   ".aeris_charts-attribution:active{background:var(--aeris-attr-bg-active);border-color:var(--aeris-attr-border-hover);}",
   ".aeris_charts-attribution:focus-visible{border-color:var(--aeris-attr-ring);outline:none;}",
