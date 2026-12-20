@@ -91,17 +91,15 @@ fn main() {
     output.push_str(&format!(
         "pub const BORDER_WIDTH: f64 = {border_width:?};\n"
     ));
-    for (field, suffix) in [
-        ("xs", "XS"),
-        ("sm", "SM"),
-        ("df", "DF"),
-        ("lg", "LG"),
-        ("xl", "XL"),
-        ("full", "FULL"),
-    ] {
+    for (field, suffix) in [("xs", "XS"), ("sm", "SM"), ("df", "DF"), ("full", "FULL")] {
         let radius = required_f64(&tokens, &["radius", field]);
         output.push_str(&format!("pub const RADIUS_{suffix}: f64 = {radius:?};\n"));
     }
+    emit_color(
+        &mut output,
+        "DARK_HIGHLIGHT_BORDER",
+        required_string(&tokens, &["dark_highlight_border"]),
+    );
 
     // Theme colors: every `light` token has a `dark` counterpart, emitted as
     // `{LIGHT|DARK|DEFAULT}_{TOKEN}_{CSS|RGB}` with the token name kept from the design system.

@@ -38,8 +38,8 @@
     },
     {
       "path": "errors.d.ts",
-      "bytes": 702,
-      "sha256": "54282309efac785dc5e227737f9a0c3c465221b6a5890022adb4bf68f419bce2"
+      "bytes": 723,
+      "sha256": "410e79719238e4ba77bd7db7cfde80e521f5785d6abc3b580bf88516265002ef"
     },
     {
       "path": "feature_series.d.ts",
@@ -58,8 +58,8 @@
     },
     {
       "path": "offscreen.d.ts",
-      "bytes": 7989,
-      "sha256": "1e68dd4d0b3559eb2fbfeb5e986b6025f5e452c2523f4a8bf7b3ae18a2519b4e"
+      "bytes": 8007,
+      "sha256": "8aab25cf286957b145b585c82d8c10a2f64464035fac6d352d2b07cad5a96a31"
     },
     {
       "path": "primitive_features.d.ts",
@@ -83,13 +83,13 @@
     },
     {
       "path": "theme.d.ts",
-      "bytes": 2675,
-      "sha256": "366a132e8bc703d1738377619ad856faa728eb45ad5e94a48fa7ac2b6ad004e8"
+      "bytes": 2780,
+      "sha256": "2b01967f17070ee5c3546615c6a0594335987b68558c7268edfa84c8828a4605"
     },
     {
       "path": "types.d.ts",
-      "bytes": 222292,
-      "sha256": "d892eb7c2f2b6edf4884edcf7a200e225b4c8318b67402bbf4463d7c80e8d067"
+      "bytes": 224409,
+      "sha256": "730b86214459473f6f3c9f93ff3139a11f7aabd474f83a885c0c74ae6eb24b68"
     }
   ]
 }

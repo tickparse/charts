@@ -1456,6 +1456,9 @@ impl ChartEngine {
             weight: 400,
             italic: false,
         });
+        if let Some(highlight) = popover.highlight_prim(rect, radius.round(), border) {
+            out.push(highlight);
+        }
     }
 
     /// One execution mark centered on `(x_device, mark.y)`, drawn as open strokes with

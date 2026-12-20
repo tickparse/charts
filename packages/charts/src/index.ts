@@ -37,7 +37,7 @@ import { AerisChartsError } from "./errors.js";
 import { enable_accessibility } from "./accessibility.js";
 import type { accessibility_options } from "./accessibility.js";
 import { default_theme_name, theme_options, theme_palette, type theme_name } from "./theme.js";
-import type { chart_api, chart_options, deep_partial, localization_options, tracking_mode_options } from "./types.js";
+import type { chart_api, chart_branding_options, chart_options, deep_partial, localization_options, tracking_mode_options } from "./types.js";
 
 // ---------------------------------------------------------------------------------------------
 // Entry point
@@ -65,6 +65,13 @@ export async function create_chart(
   container: HTMLElement,
   options?: deep_partial<chart_options>,
 ): Promise<chart_api> {
+  const licensed = has_license_key(options?.licenseKey);
+  if (!licensed && options?.branding !== undefined) {
+    throw new AerisChartsError(
+      "license_required",
+      "custom branding requires an Aeris Charts Commercial License (licenseKey); AGPL use must keep the Aeris Terminal attribution logo (see NOTICE)",
+    );
+  }
   await ensure_init();
   announce_license(options?.licenseKey);
 
@@ -155,9 +162,10 @@ export async function create_chart(
     // `handle_scroll`, `handle_scale`, `kinetic_scroll`, `tracking_mode`, backend selection/test
     // flags, and `layout.panes.enableResize` are package-level keys and are not forwarded to the
     // engine's options store (gestures/backend ownership live entirely in TS/WASM host code).
-    const { theme, initialPane, handle_scroll, handle_scale, kinetic_scroll, wheel_behavior, price_axis_wheel_zoom, tracking_mode, localization, accessibility, ...rest } =
+    const { theme, initialPane, handle_scroll, handle_scale, kinetic_scroll, wheel_behavior, price_axis_wheel_zoom, tracking_mode, localization, accessibility, branding, ...rest } =
       (options ?? {}) as deep_partial<chart_options> & {
         tracking_mode?: tracking_mode_options;
+        branding?: chart_branding_options | false;
       };
     let engine_options: Record<string, unknown> = rest;
     delete engine_options.backend;
@@ -190,6 +198,7 @@ export async function create_chart(
       selected_theme,
       initialPane !== undefined && initial_horizontal_domain.type !== "financial_time",
       host_snapshot,
+      licensed,
     );
     if (
       handle_scroll !== undefined || handle_scale !== undefined || kinetic_scroll !== undefined ||
@@ -215,7 +224,11 @@ export async function create_chart(
           : accessibility as accessibility_options,
       );
     }
-    if (!has_license_key(options?.licenseKey)) chart.show_attribution();
+    if (!licensed) {
+      chart.show_attribution();
+    } else if (branding !== undefined) {
+      chart.set_branding(branding);
+    }
     chart.render();
     return chart;
   } catch (error) {

@@ -7736,14 +7736,16 @@ fn popover_round_rects(
                 fill,
                 border_width,
                 border_color,
-            } if border_color == popover.border => Some(PopoverRoundRect {
-                index,
-                rect: (x, y, w, h),
-                radii,
-                fill,
-                border_width,
-                border_color,
-            }),
+            } if border_color == popover.border || popover.inner_border == Some(border_color) => {
+                Some(PopoverRoundRect {
+                    index,
+                    rect: (x, y, w, h),
+                    radii,
+                    fill,
+                    border_width,
+                    border_color,
+                })
+            }
             _ => None,
         })
         .collect()
@@ -7770,8 +7772,9 @@ fn info_line_paints_one_popover_card_with_three_rows() {
         assert!(chart.delta_tooltip_mouse_down(chart.time_scale.index_to_coordinate(2)));
         assert!(chart.delta_tooltip_mouse_move(chart.time_scale.index_to_coordinate(7)));
         assert!(chart.delta_tooltip_mouse_up());
+        let expected_boxes = if popover.inner_border.is_some() { 2 } else { 1 };
         let tooltip = popover_round_rects(&chart.build_frame().panes[0].main, &popover);
-        assert_eq!(tooltip.len(), 1, "{theme:?}: {tooltip:?}");
+        assert_eq!(tooltip.len(), expected_boxes, "{theme:?}: {tooltip:?}");
         assert!(chart.clear_delta_tooltip(delta));
 
         chart
@@ -7787,8 +7790,8 @@ fn info_line_paints_one_popover_card_with_three_rows() {
         let chrome = popover_round_rects(main, &popover);
         assert_eq!(
             chrome.len(),
-            1,
-            "{theme:?}: one card, no inner highlight: {chrome:?}"
+            expected_boxes,
+            "{theme:?}: card plus dark-theme inner highlight edge: {chrome:?}"
         );
         let card = chrome[0];
         let secondary_surface = match theme {
@@ -7799,9 +7802,16 @@ fn info_line_paints_one_popover_card_with_three_rows() {
         assert_eq!((surface.r(), surface.g(), surface.b()), secondary_surface);
         assert_eq!(
             card.style(),
-            ([6.0; 4], popover.surface, 1.0, popover.border),
+            ([4.0; 4], popover.surface, 1.0, popover.border),
             "{theme:?}: the card is the secondary-surface tooltip box"
         );
+        if let Some(inner_border) = popover.inner_border {
+            assert_eq!(
+                chrome[1].style(),
+                ([3.0; 4], Color::rgba(0, 0, 0, 0), 1.0, inner_border),
+                "{theme:?}: dark card carries the inset inner highlight border"
+            );
+        }
         let (cx, cy, cw, ch) = card.rect;
         // Same chrome as the brushable-area tooltip; only the placement differs.
         assert_eq!(

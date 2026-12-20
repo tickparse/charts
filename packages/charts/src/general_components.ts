@@ -303,7 +303,7 @@ export function create_general_tooltip(
   element.setAttribute("role", "tooltip");
   if (options.lang !== undefined) element.lang = options.lang;
   // The financial tooltip's layout inline, so the look holds without the optional stylesheet.
-  element.style.cssText = "position:absolute;z-index:5;display:none;pointer-events:none;box-sizing:border-box;min-width:min(156px,100%);max-width:min(280px,100%);max-height:100%;overflow:hidden;overflow-wrap:anywhere;border:var(--border-width,1px) solid var(--aeris-tooltip-border);border-radius:var(--radius-xl,6px);background:var(--aeris-tooltip-background,var(--aeris-tooltip-surface));color:var(--aeris-tooltip-color,var(--aeris-tooltip-foreground));font-size:12px;line-height:16px;font-variant-numeric:tabular-nums";
+  element.style.cssText = "position:absolute;z-index:5;display:none;pointer-events:none;box-sizing:border-box;min-width:min(156px,100%);max-width:min(280px,100%);max-height:100%;overflow:hidden;overflow-wrap:anywhere;border:var(--border-width,1px) solid var(--aeris-tooltip-border);border-radius:var(--radius-df,4px);box-shadow:0 0 0 var(--border-width,1px) var(--aeris-tooltip-highlight,transparent);background:var(--aeris-tooltip-background,var(--aeris-tooltip-surface));color:var(--aeris-tooltip-color,var(--aeris-tooltip-foreground));font-size:12px;line-height:16px;font-variant-numeric:tabular-nums";
   // The engine's own tooltip would duplicate this one until the last DOM tooltip detaches.
   chart.retain_dom_general_tooltip(true);
   // Resolved on every show so any theme change, including `reset_style_to_defaults`, is followed.
@@ -315,6 +315,7 @@ export function create_general_tooltip(
     popover = next;
     element.style.setProperty("--aeris-tooltip-surface", next.surface_secondary);
     element.style.setProperty("--aeris-tooltip-border", next.border_secondary);
+    element.style.setProperty("--aeris-tooltip-highlight", next.highlight_border ?? "transparent");
     element.style.setProperty("--aeris-tooltip-foreground", next.text_primary);
     element.style.setProperty("--aeris-tooltip-muted", next.text_secondary);
   };

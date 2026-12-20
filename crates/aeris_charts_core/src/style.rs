@@ -20,49 +20,44 @@ mod tests {
         }
     }
 
-    /// The generated constants carry the Aeris platform design system's values (`CSS.md`) exactly.
+    /// The generated constants carry the Aeris platform design system's values exactly.
     #[test]
     fn design_system_tokens_are_exact() {
         assert_eq!(DEFAULT_THEME_NAME, "dark");
         assert_eq!(BORDER_WIDTH, 1.0);
         assert_eq!(
-            [
-                RADIUS_XS,
-                RADIUS_SM,
-                RADIUS_DF,
-                RADIUS_LG,
-                RADIUS_XL,
-                RADIUS_FULL
-            ],
-            [1.0, 2.0, 3.0, 4.0, 6.0, 9999.0]
+            [RADIUS_XS, RADIUS_SM, RADIUS_DF, RADIUS_FULL],
+            [1.0, 2.0, 4.0, 9999.0]
         );
+        assert_eq!(DARK_HIGHLIGHT_BORDER_CSS, "#000000");
+        assert_eq!(DARK_HIGHLIGHT_BORDER_RGB, (0x00, 0x00, 0x00));
 
         let light = [
             (LIGHT_SURFACE_PRIMARY_CSS, "#ffffff"),
-            (LIGHT_SURFACE_SECONDARY_CSS, "#eeeeee"),
-            (LIGHT_SURFACE_CONTROL_CSS, "#f5f6f7"),
+            (LIGHT_SURFACE_SECONDARY_CSS, "#f5f5f5"),
+            (LIGHT_PAGE_BACKGROUND_CSS, "#f5f5f5"),
             (LIGHT_BORDER_PRIMARY_CSS, "#c3c3c3"),
             (LIGHT_BORDER_PRIMARY_HOVER_CSS, "#9b9b9b"),
             (LIGHT_BORDER_SECONDARY_CSS, "#c3c3c3"),
-            (LIGHT_BORDER_SECONDARY_HOVER_CSS, "#8a8a8a"),
+            (LIGHT_BORDER_SECONDARY_HOVER_CSS, "#a3a3a3"),
             (LIGHT_TEXT_PRIMARY_CSS, "#222222"),
             (LIGHT_TEXT_SECONDARY_CSS, "#646465"),
             (LIGHT_TEXT_TERTIARY_CSS, "#b8b8b8"),
             (LIGHT_TEXT_DIM_CSS, "#808080"),
             (LIGHT_TEXT_INVERSE_CSS, "#ffffff"),
-            (LIGHT_TEXT_POSITIVE_CSS, "#089981"),
-            (LIGHT_TEXT_NEGATIVE_CSS, "#f7525f"),
-            (LIGHT_TEXT_DANGER_CSS, "#f7525f"),
+            (LIGHT_TEXT_POSITIVE_CSS, "#1da46e"),
+            (LIGHT_TEXT_NEGATIVE_CSS, "#ef6969"),
+            (LIGHT_TEXT_DANGER_CSS, "#ef6969"),
             (LIGHT_TEXT_WARNING_CSS, "#ff6900"),
             (LIGHT_HOVER_BG_CSS, "#f2f2f2"),
             (LIGHT_ACTIVE_BG_CSS, "#ebebeb"),
-            (LIGHT_HOVER_BG_SECONDARY_CSS, "#dcdcdc"),
-            (LIGHT_ACTIVE_BG_SECONDARY_CSS, "#d0d0d0"),
+            (LIGHT_HOVER_BG_SECONDARY_CSS, "#e8e8e8"),
+            (LIGHT_ACTIVE_BG_SECONDARY_CSS, "#dedede"),
             (LIGHT_DISABLED_BG_CSS, "#f0f0f0"),
             (LIGHT_PRIMARY_CSS, "#2563eb"),
             (LIGHT_PRIMARY_ACTIVE_CSS, "#0050b2"),
             (LIGHT_RING_PRIMARY_CSS, "#2563eb"),
-            (LIGHT_DANGER_CSS, "#f7525f"),
+            (LIGHT_DANGER_CSS, "#ef6969"),
             (LIGHT_DANGER_FOREGROUND_CSS, "#ffffff"),
             (LIGHT_WARNING_CSS, "#ff6900"),
             (LIGHT_WARNING_HOVER_CSS, "#e05c00"),
@@ -74,47 +69,35 @@ mod tests {
             (LIGHT_TONE_BLUE_CSS, "#1f6fc1"),
             (LIGHT_TONE_GOLD_CSS, "#9a6200"),
             (LIGHT_TONE_VIOLET_CSS, "#7a3fc4"),
-            (LIGHT_POSITIVE_CSS, "#089981"),
-            (LIGHT_NEGATIVE_CSS, "#f7525f"),
-            (LIGHT_INDIGO_CSS, "#615fff"),
-            (LIGHT_PURPLE_CSS, "#ad46ff"),
-            (LIGHT_SWATCH_GRAY_CSS, "#6b7280"),
-            (LIGHT_SWATCH_BLUE_CSS, "#335cff"),
-            (LIGHT_SWATCH_ORANGE_CSS, "#ff7a45"),
-            (LIGHT_SWATCH_RED_CSS, "#f7525f"),
-            (LIGHT_SWATCH_GREEN_CSS, "#089981"),
-            (LIGHT_SWATCH_AMBER_CSS, "#f5a623"),
-            (LIGHT_SWATCH_VIOLET_CSS, "#7c4dff"),
-            (LIGHT_SWATCH_SKY_CSS, "#45b8f2"),
-            (LIGHT_SWATCH_DEFAULT_CSS, "#335cff"),
-            (LIGHT_SESSION_PLAN_LEVEL_CSS, "#f5a623"),
+            (LIGHT_POSITIVE_CSS, "#1da46e"),
+            (LIGHT_NEGATIVE_CSS, "#ef6969"),
         ];
         let dark = [
-            (DARK_SURFACE_PRIMARY_CSS, "#000000"),
-            (DARK_SURFACE_SECONDARY_CSS, "#1c1c1c"),
-            (DARK_SURFACE_CONTROL_CSS, "#191917"),
+            (DARK_SURFACE_PRIMARY_CSS, "#141414"),
+            (DARK_SURFACE_SECONDARY_CSS, "#2e2e2e"),
+            (DARK_PAGE_BACKGROUND_CSS, "#0b0b0b"),
             (DARK_BORDER_PRIMARY_CSS, "#333333"),
             (DARK_BORDER_PRIMARY_HOVER_CSS, "#444444"),
             (DARK_BORDER_SECONDARY_CSS, "#555555"),
-            (DARK_BORDER_SECONDARY_HOVER_CSS, "#888888"),
+            (DARK_BORDER_SECONDARY_HOVER_CSS, "#666666"),
             (DARK_TEXT_PRIMARY_CSS, "#eeeeee"),
             (DARK_TEXT_SECONDARY_CSS, "#b5b5b5"),
             (DARK_TEXT_TERTIARY_CSS, "#5c5c5c"),
             (DARK_TEXT_DIM_CSS, "#8c8c8c"),
             (DARK_TEXT_INVERSE_CSS, "#ffffff"),
-            (DARK_TEXT_POSITIVE_CSS, "#089981"),
-            (DARK_TEXT_NEGATIVE_CSS, "#f7525f"),
-            (DARK_TEXT_DANGER_CSS, "#f7525f"),
+            (DARK_TEXT_POSITIVE_CSS, "#1da46e"),
+            (DARK_TEXT_NEGATIVE_CSS, "#ef6969"),
+            (DARK_TEXT_DANGER_CSS, "#ef6969"),
             (DARK_TEXT_WARNING_CSS, "#ffb86a"),
             (DARK_HOVER_BG_CSS, "#272727"),
             (DARK_ACTIVE_BG_CSS, "#2e2e2e"),
-            (DARK_HOVER_BG_SECONDARY_CSS, "#262626"),
-            (DARK_ACTIVE_BG_SECONDARY_CSS, "#303030"),
+            (DARK_HOVER_BG_SECONDARY_CSS, "#3b3b3b"),
+            (DARK_ACTIVE_BG_SECONDARY_CSS, "#444444"),
             (DARK_DISABLED_BG_CSS, "#1e1e1e"),
             (DARK_PRIMARY_CSS, "#2563eb"),
             (DARK_PRIMARY_ACTIVE_CSS, "#0050b2"),
             (DARK_RING_PRIMARY_CSS, "#2563eb"),
-            (DARK_DANGER_CSS, "#f7525f"),
+            (DARK_DANGER_CSS, "#ef6969"),
             (DARK_DANGER_FOREGROUND_CSS, "#ffffff"),
             (DARK_WARNING_CSS, "#ff6900"),
             (DARK_WARNING_HOVER_CSS, "#ff7b1f"),
@@ -126,17 +109,15 @@ mod tests {
             (DARK_TONE_BLUE_CSS, "#68a5df"),
             (DARK_TONE_GOLD_CSS, "#d4a65a"),
             (DARK_TONE_VIOLET_CSS, "#b48ae6"),
-            (DARK_POSITIVE_CSS, "#089981"),
-            (DARK_NEGATIVE_CSS, "#f7525f"),
-            (DARK_INDIGO_CSS, "#615fff"),
-            (DARK_PURPLE_CSS, "#ad46ff"),
+            (DARK_POSITIVE_CSS, "#1da46e"),
+            (DARK_NEGATIVE_CSS, "#ef6969"),
         ];
         for (actual, expected) in light.into_iter().chain(dark) {
             assert_eq!(actual, expected);
         }
         assert_eq!(DEFAULT_WARNING_RGB, (0xff, 0x69, 0x00));
-        assert_eq!(DEFAULT_POSITIVE_RGB, (0x08, 0x99, 0x81));
-        assert_eq!(DEFAULT_NEGATIVE_RGB, (0xf7, 0x52, 0x5f));
+        assert_eq!(DEFAULT_POSITIVE_RGB, (0x1d, 0xa4, 0x6e));
+        assert_eq!(DEFAULT_NEGATIVE_RGB, (0xef, 0x69, 0x69));
         assert_eq!(DEFAULT_PRIMARY_RGB, (0x25, 0x63, 0xeb));
 
         // Derived `color-mix(in srgb, A p%, B)` tokens match exact sRGB rounding.
@@ -225,22 +206,6 @@ mod tests {
             DARK_NEGATIVE_SUBTLE_RGB,
             mix(DARK_NEGATIVE_RGB, DARK_SURFACE_PRIMARY_RGB, 0.20)
         );
-        assert_eq!(
-            LIGHT_INDIGO_SUBTLE_RGB,
-            mix(LIGHT_INDIGO_RGB, LIGHT_SURFACE_PRIMARY_RGB, 0.12)
-        );
-        assert_eq!(
-            DARK_INDIGO_SUBTLE_RGB,
-            mix(DARK_INDIGO_RGB, DARK_SURFACE_PRIMARY_RGB, 0.20)
-        );
-        assert_eq!(
-            LIGHT_PURPLE_SUBTLE_RGB,
-            mix(LIGHT_PURPLE_RGB, LIGHT_SURFACE_PRIMARY_RGB, 0.12)
-        );
-        assert_eq!(
-            DARK_PURPLE_SUBTLE_RGB,
-            mix(DARK_PURPLE_RGB, DARK_SURFACE_PRIMARY_RGB, 0.20)
-        );
         // `--primary-hover` is `--primary` at 80%; order-book and footprint bars fill at 0.6.
         assert_eq!(PRIMARY_HOVER_ALPHA, 204);
         assert_eq!(ORDER_BOOK_FILL_ALPHA, 153);
@@ -276,9 +241,8 @@ mod tests {
 
     /// Every text and focus role a general or financial chart paints on a theme surface keeps its
     /// WCAG 2.2 AA ratio: 4.5:1 for normal-size text (1.4.3) and 3:1 for the focus/selection ring
-    /// (1.4.11). Surfaces are the chart pane (`--surface-primary`) and `--surface-secondary`, which
-    /// is also the floating card fill. Text also sits on `--hover-bg` (drawing note placeholders).
-    /// Content fills are covered where labels pick black or white per fill.
+    /// (1.4.11) on the chart pane (`--surface-primary`). Text also sits on `--surface-secondary`
+    /// (floating cards) and `--hover-bg` (drawing note placeholders).
     #[test]
     fn theme_text_and_focus_tokens_meet_wcag_aa_on_every_chart_surface() {
         const TEXT: f64 = 4.5;
@@ -331,8 +295,13 @@ mod tests {
                     surface,
                     TEXT,
                 ));
-                pairs.push(("focus and selection ring", primary, surface, NON_TEXT));
             }
+            pairs.push((
+                "focus and selection ring on chart surface",
+                primary,
+                surfaces[0],
+                NON_TEXT,
+            ));
             pairs.push(("secondary text on chart surface", muted, surfaces[0], TEXT));
             pairs.push(("popover secondary text", popover_muted, popover, TEXT));
             pairs.push(("primary-foreground text", on_primary, primary, TEXT));

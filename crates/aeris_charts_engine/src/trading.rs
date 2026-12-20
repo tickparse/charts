@@ -5385,11 +5385,18 @@ mod tests {
                 )
             })
             .expect("tooltip text in the popover foreground");
-        // One box under the text: no second edge or inner highlight paints over it.
-        assert!(!trading[text_index..].iter().any(|primitive| matches!(
-            primitive,
-            Prim::RoundRect { y, h, .. } if *y <= tooltip_y && *y + *h >= tooltip_y
-        )));
+        // In dark mode the inner highlight edge paints after the text; light mode has none.
+        assert_eq!(
+            trading[text_index..].iter().any(|primitive| matches!(
+                primitive,
+                Prim::RoundRect { y, h, fill, border_color, .. }
+                    if *y <= tooltip_y
+                        && *y + *h >= tooltip_y
+                        && *fill == Color::rgba(0, 0, 0, 0)
+                        && Some(*border_color) == popover.inner_border
+            )),
+            popover.inner_border.is_some()
+        );
 
         // Every outlined chip uses the canonical 1 CSS px border width, snapped like a browser
         // border: whole device pixels, never below one.

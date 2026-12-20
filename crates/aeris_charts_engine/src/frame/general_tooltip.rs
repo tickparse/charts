@@ -594,7 +594,7 @@ impl ChartEngine {
         let popover = self.popover_tokens();
         let device = DeviceBox::snap(left, top, width, height, hpr, vpr);
         let ratio = hpr.min(vpr);
-        let radius = (aeris_charts_core::style::RADIUS_XL * ratio).round() as f32;
+        let radius = (aeris_charts_core::style::RADIUS_DF * ratio).round() as f32;
         let border = aeris_charts_core::style::border_width_device_px(ratio) as f32;
         out.push(Prim::RoundRect {
             x: device.x,
@@ -665,6 +665,11 @@ impl ChartEngine {
                 );
             }
             row_top += line + ROW_GAP;
+        }
+        if let Some(highlight) =
+            popover.highlight_prim((device.x, device.y, device.w, device.h), radius, border)
+        {
+            out.push(highlight);
         }
     }
 }
@@ -841,8 +846,8 @@ mod tests {
                 if radii[0] > 0.0 && radii[3] == 0.0)),
             "a single-tone box: no tinted header band"
         );
-        // The platform tooltip: one secondary-surface box inside one border-secondary edge, and
-        // no inner highlight edge; every other rounded shape is a row's color pill.
+        // The platform tooltip: secondary-surface box inside the outer border, plus the inner
+        // highlight edge in dark mode; every other rounded shape is a row's color pill.
         let popover = chart.popover_tokens();
         let boxes: Vec<_> = tooltip
             .iter()
@@ -857,7 +862,11 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(boxes, vec![(popover.surface, 1.0, popover.border)]);
+        let mut expected_boxes = vec![(popover.surface, 1.0, popover.border)];
+        if let Some(inner) = popover.inner_border {
+            expected_boxes.push((Color::rgba(0, 0, 0, 0), 1.0, inner));
+        }
+        assert_eq!(boxes, expected_boxes);
         let (x, y, w, h) = tooltip_box(&tooltip);
         assert!(
             f64::from(x) > pointer.0 + chart.pane_left,

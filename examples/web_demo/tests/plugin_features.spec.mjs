@@ -709,11 +709,12 @@ test("tooltip presents themed OHLC market data with explicit volume", async ({ p
     { label: "Low", value: target.expected.low },
     { label: "Volume", value: target.expected.volume },
   ]);
-  // The platform popover: dark `--surface-secondary` (#1c1c1c) under dark `--text-primary` (#eeeeee).
-  expect(content.background).toBe("rgb(28, 28, 28)");
+  // The platform popover: dark `--surface-secondary` (#2e2e2e) under dark `--text-primary` (#eeeeee),
+  // with `--radius-df` (4px) and the dark 1px `--highlight-border` (#000000) outer ring.
+  expect(content.background).toBe("rgb(46, 46, 46)");
   expect(content.color).toBe("rgb(238, 238, 238)");
-  expect(content.borderRadius).toBe("6px");
-  expect(content.shadow).toBe("none");
+  expect(content.borderRadius).toBe("4px");
+  expect(content.shadow).toBe("rgb(0, 0, 0) 0px 0px 0px 1px");
   // `top_offset` places the box 20 px below the pane top, snapped to the device-pixel grid so
   // its border and text render crisp on every side (a half-pixel position blurs them).
   expect(Math.abs(content.box.offset - 20)).toBeLessThanOrEqual(1 / content.box.dpr + 1e-6);
@@ -725,8 +726,8 @@ test("tooltip presents themed OHLC market data with explicit volume", async ({ p
     const api = await import("/dist/aeris_charts_financial.js");
     window.__chart.apply_options(api.theme_options("light"));
   });
-  // Light `--surface-secondary` (#eeeeee).
-  await expect.poll(() => page.locator(".aeris_charts-tooltip").evaluate((element) => getComputedStyle(element).backgroundColor)).toBe("rgb(238, 238, 238)");
+  // Light `--surface-secondary` (#f5f5f5).
+  await expect.poll(() => page.locator(".aeris_charts-tooltip").evaluate((element) => getComputedStyle(element).backgroundColor)).toBe("rgb(245, 245, 245)");
   expect(await page.locator(".aeris_charts-tooltip").evaluate((element) => getComputedStyle(element).color)).toBe("rgb(34, 34, 34)");
 
   const after = await page.screenshot();
@@ -933,11 +934,13 @@ test("brushable area keeps ordinary Area data/axes while pane drag is reserved f
     },
   }));
   // The custom background is dark, so the popover uses the dark platform popover tokens rather
-  // than the host's layout text and scale-border colors.
-  expect(count_near(tooltip_clip, [28, 28, 28], 1), "tooltip surface").toBeGreaterThan(100);
+  // than the host's layout text and scale-border colors (`#2e2e2e` fill, `#555555` inner edge,
+  // `#000000` outer highlight border).
+  expect(count_near(tooltip_clip, [46, 46, 46], 1), "tooltip surface").toBeGreaterThan(100);
   expect(count_near(tooltip_clip, [238, 238, 238], 12), "tooltip primary text").toBeGreaterThan(5);
   expect(count_near(tooltip_clip, [181, 181, 181], 12), "tooltip secondary text").toBeGreaterThan(5);
-  expect(count_near(tooltip_clip, [85, 85, 85], 0), "tooltip border").toBeGreaterThan(10);
+  expect(count_near(tooltip_clip, [85, 85, 85], 0), "tooltip inner border").toBeGreaterThan(10);
+  expect(count_near(tooltip_clip, [0, 0, 0], 0), "tooltip outer highlight border").toBeGreaterThan(10);
   expect(count_near(tooltip_clip, [241, 226, 211], 12), "no layout text color").toBe(0);
   expect(await page.evaluate(() => window.__chart.chart_element().querySelectorAll(".aeris_charts-delta-tooltip").length)).toBe(0);
 

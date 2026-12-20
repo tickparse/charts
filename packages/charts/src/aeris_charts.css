@@ -1,6 +1,6 @@
 /*
- * aeris_charts design system: single source of truth from CSS.md — tokenized palette, base rules,
- * component styles, and chart popover chrome.
+ * aeris_charts design system: single source of truth — tokenized palette, base rules,
+ * component styles, chart popover chrome, and attribution pill styling.
  *
  * Framework-neutral: no React, Next.js, Tailwind, shadcn, or build-plugin syntax.
  * Theme selection:
@@ -17,21 +17,22 @@
    Any token omitted from .dark keeps its light value in both themes.
    ====================================================================== */
 
+/* Light theme */
 :root,
 [data-theme="light"] {
   color-scheme: light;
 
   /* Surfaces */
   --surface-primary: #ffffff;
-  --surface-secondary: #eeeeee;
-  --surface-control: #f5f6f7;
+  --surface-secondary: #f5f5f5;
+  --page-background: #f5f5f5;
 
   /* Borders */
   --border-width: 1px;
   --border-primary: #c3c3c3;
   --border-primary-hover: #9b9b9b;
   --border-secondary: #c3c3c3;
-  --border-secondary-hover: #8a8a8a;
+  --border-secondary-hover: #a3a3a3;
 
   /* Text */
   --text-primary: #222222;
@@ -47,8 +48,8 @@
   /* Interaction fills */
   --hover-bg: #f2f2f2;
   --active-bg: #ebebeb;
-  --hover-bg-secondary: #dcdcdc;
-  --active-bg-secondary: #d0d0d0;
+  --hover-bg-secondary: #e8e8e8;
+  --active-bg-secondary: #dedede;
   --disabled-bg: #f0f0f0;
 
   /* Primary and focus */
@@ -66,15 +67,15 @@
   --danger-disabled: color-mix(in srgb, var(--danger) 25%, var(--surface-primary));
   --danger-disabled-foreground: color-mix(in srgb, var(--danger) 65%, var(--surface-primary));
   --danger-ring: color-mix(in srgb, var(--danger) 25%, var(--surface-primary));
-  --danger-foreground: #ffffff;
+  --danger-foreground: var(--text-inverse);
   --warning: #ff6900;
   --warning-hover: #e05c00;
-  --warning-foreground: #ffffff;
+  --warning-foreground: var(--text-inverse);
   --warning-subtle: color-mix(in srgb, var(--warning) 12%, var(--surface-primary));
 
   /* Inverse button */
   --button-inverse-bg: #0b110d;
-  --button-inverse-text: #ffffff;
+  --button-inverse-text: var(--text-inverse);
   --button-inverse-hover: #252d2b;
 
   /* Tones */
@@ -84,52 +85,39 @@
   --tone-violet: #7a3fc4;
 
   /* Positive and negative */
-  --positive: #089981;
+  --positive: #1da46e;
   --positive-subtle: color-mix(in srgb, var(--positive) 12%, var(--surface-primary));
-  --negative: #F7525F;
+  --negative: #ef6969;
   --negative-subtle: color-mix(in srgb, var(--negative) 12%, var(--surface-primary));
-
-  /* Feature palette */
-  --indigo: #615fff;
-  --indigo-subtle: color-mix(in srgb, var(--indigo) 12%, var(--surface-primary));
-  --purple: #ad46ff;
-  --purple-subtle: color-mix(in srgb, var(--purple) 12%, var(--surface-primary));
-
-  /* Color choices */
-  --swatch-gray: #6b7280;
-  --swatch-blue: #335cff;
-  --swatch-orange: #ff7a45;
-  --swatch-red: var(--negative);
-  --swatch-green: var(--text-positive);
-  --swatch-amber: #f5a623;
-  --swatch-violet: #7c4dff;
-  --swatch-sky: #45b8f2;
-  --swatch-default: var(--swatch-blue);
-  --session-plan-level: #f5a623;
 
   /* Radius */
   --radius-xs: 1px;
   --radius-sm: 2px;
-  --radius-df: 3px;
-  --radius-lg: 4px;
-  --radius-xl: 6px;
+  --radius-df: 4px;
   --radius-full: 9999px;
+
+  /* Fonts */
+  --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SFMono-Regular", monospace;
+  --font-numeric: "Barlow", "Planc Regular", "Geist Mono", var(--font-mono);
 }
 
+/* Dark theme */
 .dark,
 [data-theme="dark"] {
   color-scheme: dark;
 
   /* Surfaces */
-  --surface-primary: #000000;
-  --surface-secondary: #1c1c1c;
-  --surface-control: #191917;
+  --surface-primary: #141414;
+  --surface-secondary: #2e2e2e;
+  --page-background: #0b0b0b;
 
   /* Borders */
   --border-primary: #333333;
   --border-primary-hover: #444444;
   --border-secondary: #555555;
-  --border-secondary-hover: #888888;
+  --border-secondary-hover: #666666;
+  --highlight-border: #000000;
 
   /* Text */
   --text-primary: #eeeeee;
@@ -141,8 +129,8 @@
   /* Interaction fills */
   --hover-bg: #272727;
   --active-bg: #2e2e2e;
-  --hover-bg-secondary: #262626;
-  --active-bg-secondary: #303030;
+  --hover-bg-secondary: #3b3b3b;
+  --active-bg-secondary: #444444;
   --disabled-bg: #1e1e1e;
 
   /* Primary and focus */
@@ -172,10 +160,6 @@
   /* Positive and negative */
   --positive-subtle: color-mix(in srgb, var(--positive) 20%, var(--surface-primary));
   --negative-subtle: color-mix(in srgb, var(--negative) 20%, var(--surface-primary));
-
-  /* Feature palette */
-  --indigo-subtle: color-mix(in srgb, var(--indigo) 20%, var(--surface-primary));
-  --purple-subtle: color-mix(in srgb, var(--purple) 20%, var(--surface-primary));
 }
 
 /* Base rules */
@@ -232,7 +216,7 @@ input[type="number"] { -moz-appearance: textfield; }
 
 /* Tooltips: inverse of the active theme's primary surface and primary text, no border, --radius-df. */
 .ui-tooltip {
-  background-color: #000000;
+  background-color: #141414;
   color: #eeeeee;
   border: 0;
   border-radius: var(--radius-df);
@@ -243,17 +227,22 @@ input[type="number"] { -moz-appearance: textfield; }
   color: #222222;
 }
 
-/* Popovers & dropdown menus: --surface-secondary fill, --border-secondary edge, --radius-xl. */
+/* Popovers & dropdown menus: --surface-secondary fill, --border-secondary edge, --radius-df,
+   and an outer 1px --highlight-border separation ring in dark mode. */
 .ui-popover {
   background-color: var(--surface-secondary);
   color: var(--text-primary);
   border: var(--border-width) solid var(--border-secondary);
 }
+.dark .ui-popover,
+[data-theme="dark"] .ui-popover {
+  box-shadow: 0 0 0 var(--border-width) var(--highlight-border);
+}
 .ui-menu {
   display: flex;
   flex-direction: column;
   padding: 4px;
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-df);
   font-size: 14px;
   line-height: 20px;
 }
@@ -438,7 +427,8 @@ input[type="number"] { -moz-appearance: textfield; }
 .footprint [data-book-side="ask"] .book-bar { right: 0; }
 .footprint [data-book-side="bid"] .book-bar { left: 0; }
 
-/* Chart data popover card: --surface-secondary inside a 1px --border-secondary edge, --radius-xl.
+/* Chart data popover card: --surface-secondary inside a 1px --border-secondary edge, --radius-df,
+   and an outer 1px --highlight-border separation ring in dark mode.
    The chart script sets --aeris-tooltip-* from the painted chart theme so an embedded chart keeps
    its own theme even when the host page differs. */
 .aeris_charts-tooltip {
@@ -446,9 +436,10 @@ input[type="number"] { -moz-appearance: textfield; }
   overflow: hidden;
   background: var(--aeris-tooltip-background, var(--aeris-tooltip-surface, var(--surface-secondary)));
   border: var(--border-width) solid var(--aeris-tooltip-border, var(--border-secondary));
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-df);
+  box-shadow: 0 0 0 var(--border-width) var(--aeris-tooltip-highlight, var(--highlight-border, transparent));
   color: var(--aeris-tooltip-color, var(--aeris-tooltip-foreground, var(--text-primary)));
-  font-family: var(--aeris-tooltip-font-family);
+  font-family: var(--aeris-tooltip-font-family, var(--font-sans));
   font-size: 12px;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
@@ -498,4 +489,90 @@ input[type="number"] { -moz-appearance: textfield; }
   color: var(--aeris-tooltip-foreground, var(--text-primary));
   text-align: right;
   white-space: nowrap;
+}
+
+/* Chart attribution & custom branding pill: full-radius secondary-surface button with hover reveal. */
+.aeris_charts-attribution {
+  position: absolute;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 4px;
+  border: var(--border-width, 1px) solid var(--aeris-attr-border, var(--border-secondary));
+  border-radius: var(--radius-full, 9999px);
+  background: var(--aeris-attr-bg, var(--surface-secondary));
+  box-shadow: 0 0 0 var(--border-width, 1px) var(--aeris-attr-highlight, var(--highlight-border, transparent));
+  color: var(--aeris-attr-text, var(--text-primary));
+  font-family: var(--aeris-attr-font-family, var(--font-sans));
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  text-decoration: none;
+  user-select: none;
+  overflow: hidden;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.aeris_charts-attribution:hover {
+  background: var(--aeris-attr-bg-hover, var(--hover-bg-secondary));
+  border-color: var(--aeris-attr-border-hover, var(--border-secondary-hover));
+}
+.aeris_charts-attribution:active {
+  background: var(--aeris-attr-bg-active, var(--active-bg-secondary));
+  border-color: var(--aeris-attr-border-hover, var(--border-secondary-hover));
+}
+.aeris_charts-attribution:focus-visible {
+  border-color: var(--aeris-attr-ring, var(--ring-primary));
+  outline: none;
+}
+.aeris_charts-attribution__icon {
+  display: inline-flex;
+  flex: 0 0 18px;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-full, 9999px);
+  overflow: hidden;
+}
+.aeris_charts-attribution__icon img {
+  display: block;
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+.aeris_charts-attribution__label-wrap {
+  display: grid;
+  grid-template-columns: 0fr;
+  opacity: 0;
+  transition: grid-template-columns 220ms cubic-bezier(0.2, 0, 0, 1), opacity 180ms ease;
+}
+.aeris_charts-attribution__label-inner {
+  overflow: hidden;
+  min-width: 0;
+  white-space: nowrap;
+}
+.aeris_charts-attribution__label {
+  display: inline-block;
+  padding: 0 6px;
+  transform: translateX(-4px);
+  transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);
+}
+.aeris_charts-attribution:hover .aeris_charts-attribution__label-wrap,
+.aeris_charts-attribution:focus-visible .aeris_charts-attribution__label-wrap,
+.aeris_charts-attribution[data-text-only="true"] .aeris_charts-attribution__label-wrap {
+  grid-template-columns: 1fr;
+  opacity: 1;
+}
+.aeris_charts-attribution:hover .aeris_charts-attribution__label,
+.aeris_charts-attribution:focus-visible .aeris_charts-attribution__label,
+.aeris_charts-attribution[data-text-only="true"] .aeris_charts-attribution__label {
+  transform: translateX(0);
+}
+@media (prefers-reduced-motion: reduce) {
+  .aeris_charts-attribution,
+  .aeris_charts-attribution__label-wrap,
+  .aeris_charts-attribution__label {
+    transition-duration: 0.01ms !important;
+  }
 }

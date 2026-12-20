@@ -347,7 +347,7 @@ impl ChartEngine {
                     positions[0].1.round()
                 };
                 let device = super::DeviceBox::snap(main_x, top, main_width, main_height, hpr, vpr);
-                let radius = (aeris_charts_core::style::RADIUS_XL * hpr.min(vpr)).round() as f32;
+                let radius = (aeris_charts_core::style::RADIUS_DF * hpr.min(vpr)).round() as f32;
                 let border = aeris_charts_core::style::border_width_device_px(hpr.min(vpr)) as f32;
                 out.push(Prim::RoundRect {
                     x: device.x,
@@ -360,9 +360,14 @@ impl ChartEngine {
                     border_color: popover.border,
                 });
                 if items.len() == 2 && delta_width > 0.0 {
-                    // The delta band fills the rows between the box's own snapped borders. The border
-                    // grows with the pixel ratio, so a band spanning the outer rows would cover it
-                    // and spill past the visible edge at higher zoom.
+                    // The delta band fills the rows between the box's snapped borders (including
+                    // the dark-theme inner highlight edge). The border grows with the pixel ratio,
+                    // so a band spanning the outer rows would cover it and spill past the edge.
+                    let band_inset = if popover.inner_border.is_some() {
+                        border * 2.0
+                    } else {
+                        border
+                    };
                     let band = super::DeviceBox::snap(
                         positions[0].0 + positions[0].1,
                         top,
@@ -374,9 +379,9 @@ impl ChartEngine {
                     out.push(Prim::Rect {
                         rect: IRect {
                             x: band.x as i32,
-                            y: (device.y + border) as i32,
+                            y: (device.y + band_inset) as i32,
                             w: band.w as i32,
-                            h: (device.h - border * 2.0).max(0.0) as i32,
+                            h: (device.h - band_inset * 2.0).max(0.0) as i32,
                         },
                         color: delta_bg,
                     });
@@ -424,6 +429,11 @@ impl ChartEngine {
                         });
                         y += [primary_size + 4.0, secondary_size + 4.0][index];
                     }
+                }
+                if let Some(highlight) =
+                    popover.highlight_prim((device.x, device.y, device.w, device.h), radius, border)
+                {
+                    out.push(highlight);
                 }
             }
         }

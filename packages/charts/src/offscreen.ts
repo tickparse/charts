@@ -82,6 +82,7 @@ const UNSUPPORTED_WORKER_OPTIONS = [
   "kinetic_scroll",
   "tracking_mode",
   "accessibility",
+  "branding",
 ] as const;
 
 type offscreen_layout_options = Omit<deep_partial<chart_options["layout"]>, "panes"> & {

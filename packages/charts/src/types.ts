@@ -2188,6 +2188,28 @@ export interface tracking_mode_options {
   exit_mode?: "on_next_tap" | "on_touch_end";
 }
 
+/** Theme-aware custom branding icon URL (`https:`, `http:`, `data:image/`, `blob:`, or relative path). */
+export type chart_branding_icon = string | { light: string; dark: string };
+
+/**
+ * Custom chart branding pill (Aeris Charts Commercial License required). Replaces the default
+ * bottom-left Aeris Terminal attribution pill with the licensee's own icon, hover-revealed
+ * branding text, and optional link. Setting `visible: false` hides the pill. Passing `branding`
+ * without a commercial `licenseKey` throws `AerisChartsError("license_required")`.
+ */
+export interface chart_branding_options {
+  /** Whether to display the custom branding pill. Defaults to `true` when provided. */
+  visible?: boolean;
+  /** Branding text revealed smoothly on hover and keyboard focus. */
+  text?: string;
+  /** Icon image URL or data URI (single URL or `{ light, dark }` theme variants). */
+  icon?: chart_branding_icon;
+  /** Optional link destination (`https:` or `http:` URL). Omit for a non-link pill. */
+  href?: string;
+  /** Optional accessible label override; defaults to `text`. */
+  ariaLabel?: string;
+}
+
 export interface chart_options {
   /**
    * Domain of the canonical first pane. Omit for the compatible financial-time chart with its
@@ -2249,12 +2271,21 @@ export interface chart_options {
   autoSize: boolean;
   /**
    * Aeris Charts Commercial License key. Any non-empty key hides the once-per-page license notice
-   * in the browser console and the bottom-left Aeris Terminal attribution logo that charts with a
-   * financial pane display (general-only charts carry no logo). Only commercial licensees may set
-   * it; AGPL use must keep both (see NOTICE). Package-level: read at chart
-   * creation and never forwarded to the engine.
+   * in the browser console and the bottom-left Aeris Terminal attribution pill that charts with a
+   * financial pane display (general-only charts carry no logo), and unlocks custom {@link branding}.
+   * Only commercial licensees may set it; AGPL use must keep both (see NOTICE). Package-level: read
+   * at chart creation and never forwarded to the engine.
    */
   licenseKey: string;
+  /**
+   * Custom branding pill rendered in the bottom-left chart corner (Aeris Charts Commercial License
+   * required). Omit or pass `false` to hide the pill on commercially licensed charts; pass an
+   * object with `icon` and/or `text` (and optional `href`) to render your own secondary-surface
+   * full-radius pill with animated hover text. Passing this option without a commercial
+   * `licenseKey` throws `AerisChartsError("license_required")`. Package-level; never forwarded to
+   * the engine.
+   */
+  branding: chart_branding_options | false;
   /**
    * Temporarily promote hovered chart content above idle (default `true`). When on, hovering a
    * series promotes its whole indicator group (all Bollinger/ribbon outputs together, internal
@@ -4424,6 +4455,7 @@ export interface chart_api {
   addAxis: chart_api["add_axis"];
   removeAxis: chart_api["remove_axis"];
   applyOptions: chart_api["apply_options"];
+  setBranding: chart_api["set_branding"];
   timeScale: chart_api["time_scale"];
   priceScale: chart_api["price_scale"];
   takeScreenshot: chart_api["take_screenshot"];
@@ -4965,6 +4997,13 @@ export interface chart_api {
   take_screenshot(add_top_layer?: boolean, include_crosshair?: boolean): HTMLCanvasElement;
   /** Whether the `autoSize` option is enabled and active (reference `autoSizeActive`). */
   auto_size_active(): boolean;
+  /**
+   * Configure or hide custom chart branding (Aeris Charts Commercial License required).
+   * Pass a {@link chart_branding_options} object to display a custom bottom-left full-radius pill
+   * with hover-revealed text, or `false`/`null` to hide it. Throws
+   * `AerisChartsError("license_required")` on charts created without a commercial `licenseKey`.
+   */
+  set_branding(branding: chart_branding_options | false | null): void;
   /** The container element passed to {@link create_chart} (reference `chartElement`). */
   chart_element(): HTMLElement;
   /**

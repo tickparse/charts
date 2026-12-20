@@ -13,7 +13,8 @@ export type AerisChartsErrorCode =
   | "extension_error"
   | "renderer_platform_error"
   | "resource_limit"
-  | "complete_build_required";
+  | "complete_build_required"
+  | "license_required";
 
 /** Public error thrown for predictable chart, handle, validation, persistence, and platform failures. */
 export class AerisChartsError extends Error {

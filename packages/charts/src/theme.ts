@@ -77,26 +77,29 @@ export function theme_palette(name: theme_name): chart_theme {
 
 /**
  * Floating-layer (popover) colors: a `--surface-secondary` fill inside a `--border-secondary`
- * edge, with `--text-primary` and `--text-secondary` text.
+ * edge, with `--text-primary` and `--text-secondary` text, plus an outer `--highlight-border`
+ * separation ring in dark mode.
  */
 export interface popover_palette {
   surface_secondary: string;
   border_secondary: string;
+  highlight_border: string | null;
   text_primary: string;
   text_secondary: string;
 }
 
-function popover_tokens(tokens: theme_tokens): popover_palette {
+function popover_tokens(tokens: theme_tokens, highlight_border: string | null): popover_palette {
   return {
     surface_secondary: tokens.surface_secondary,
     border_secondary: tokens.border_secondary,
+    highlight_border,
     text_primary: tokens.text_primary,
     text_secondary: tokens.text_secondary,
   };
 }
 
-const light_popover = popover_tokens(style_tokens.light);
-const dark_popover = popover_tokens(style_tokens.dark);
+const light_popover = popover_tokens(style_tokens.light, null);
+const dark_popover = popover_tokens(style_tokens.dark, style_tokens.dark_highlight_border);
 
 export function popover_palette(name: theme_name): popover_palette {
   return name === "dark" ? dark_popover : light_popover;

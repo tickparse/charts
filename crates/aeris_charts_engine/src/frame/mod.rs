@@ -250,12 +250,14 @@ pub(crate) fn series_marker_prim(
 }
 
 /// Floating-layer chrome for popovers and floating cards, matching the platform popover in the
-/// painted theme: one box filled with `--surface-secondary` inside a 1 px `--border-secondary`
-/// edge, with `--text-primary` and `--text-secondary` text. The border and secondary text are
-/// opaque projections over that fill.
+/// painted theme: `--surface-secondary` fill with `--text-primary` and `--text-secondary` text.
+/// In light mode a single 1 px `--border-secondary` edge frames the card; in dark mode a 1 px
+/// `--highlight-border` (`#000000`) outer separation border wraps a 1 px `--border-secondary`
+/// (`#555555`) inner highlight edge painted above the box content (see [`PopoverTokens::highlight_prim`]).
 pub(crate) struct PopoverTokens {
     pub(crate) surface: Color,
     pub(crate) border: Color,
+    pub(crate) inner_border: Option<Color>,
     pub(crate) foreground: Color,
     pub(crate) muted: Color,
 }
@@ -263,16 +265,18 @@ pub(crate) struct PopoverTokens {
 impl PopoverTokens {
     pub(crate) fn for_theme(theme: crate::ChartTheme) -> Self {
         use aeris_charts_core::style::*;
-        let (surface, border, foreground, muted) = match theme {
+        let (surface, border, inner_border, foreground, muted) = match theme {
             crate::ChartTheme::Light => (
                 LIGHT_SURFACE_SECONDARY_RGB,
                 LIGHT_BORDER_SECONDARY_RGB,
+                None,
                 LIGHT_TEXT_PRIMARY_RGB,
                 LIGHT_TEXT_SECONDARY_RGB,
             ),
             crate::ChartTheme::Dark => (
                 DARK_SURFACE_SECONDARY_RGB,
-                DARK_BORDER_SECONDARY_RGB,
+                DARK_HIGHLIGHT_BORDER_RGB,
+                Some(DARK_BORDER_SECONDARY_RGB),
                 DARK_TEXT_PRIMARY_RGB,
                 DARK_TEXT_SECONDARY_RGB,
             ),
@@ -281,9 +285,31 @@ impl PopoverTokens {
         Self {
             surface: rgb(surface),
             border: rgb(border),
+            inner_border: inner_border.map(rgb),
             foreground: rgb(foreground),
             muted: rgb(muted),
         }
+    }
+
+    /// The inner highlight edge of a floating card drawn at device `(x, y, w, h)` with corner
+    /// `radius` and an outer border `border` device px wide. Push it after the box's content.
+    pub(crate) fn highlight_prim(
+        &self,
+        (x, y, w, h): (f32, f32, f32, f32),
+        radius: f32,
+        border: f32,
+    ) -> Option<Prim> {
+        let border_color = self.inner_border?;
+        Some(Prim::RoundRect {
+            x: x + border,
+            y: y + border,
+            w: (w - border * 2.0).max(0.0),
+            h: (h - border * 2.0).max(0.0),
+            radii: [(radius - border).max(0.0); 4],
+            fill: Color::rgba(0, 0, 0, 0),
+            border_width: border,
+            border_color,
+        })
     }
 }
 

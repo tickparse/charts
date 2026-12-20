@@ -747,6 +747,7 @@ export function create_tooltip(chart: chart_api, options: tooltip_options = {}):
     popover = next;
     element.style.setProperty("--aeris-tooltip-surface", next.surface_secondary);
     element.style.setProperty("--aeris-tooltip-border", next.border_secondary);
+    element.style.setProperty("--aeris-tooltip-highlight", next.highlight_border ?? "transparent");
     element.style.setProperty("--aeris-tooltip-foreground", next.text_primary);
     element.style.setProperty("--aeris-tooltip-muted", next.text_secondary);
   };

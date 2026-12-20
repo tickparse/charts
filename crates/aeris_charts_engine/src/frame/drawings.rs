@@ -4291,7 +4291,7 @@ impl ChartEngine {
         .round();
         let card = (left as f32, top as f32, width as f32, height as f32);
         let ratio = hpr.min(vpr);
-        let radius = (aeris_charts_core::style::RADIUS_XL * ratio).round() as f32;
+        let radius = (aeris_charts_core::style::RADIUS_DF * ratio).round() as f32;
         let border = aeris_charts_core::style::border_width_device_px(ratio) as f32;
         out.push(Prim::RoundRect {
             x: card.0,
@@ -4325,6 +4325,9 @@ impl ChartEngine {
                 weight: 400,
                 italic: false,
             });
+        }
+        if let Some(highlight) = popover.highlight_prim(card, radius, border) {
+            out.push(highlight);
         }
     }
 

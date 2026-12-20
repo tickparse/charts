@@ -1778,10 +1778,15 @@ mod tests {
             for edge in [x, y, x + w, y + h] {
                 assert_eq!(edge.fract(), 0.0, "box {x},{y} {w}x{h} at dpr {dpr}");
             }
+            let inset = if chart.popover_tokens().inner_border.is_some() {
+                border * 2.0
+            } else {
+                border
+            };
             let band = bands.first().expect("delta band");
             assert_eq!(
                 (band.y as f32, band.h as f32),
-                (y + border, h - border * 2.0),
+                (y + inset, h - inset * 2.0),
                 "dpr {dpr}"
             );
             assert!(
@@ -2238,12 +2243,12 @@ mod tests {
                 Some((*fill, *border_width, *border_color, *radii))
             })
             .collect();
+        let popover = crate::frame::PopoverTokens::for_theme(crate::ChartTheme::Dark);
         assert_eq!(
             tooltip_boxes.len(),
-            1,
-            "the tooltip is one box, with no inner highlight or shadow box"
+            2,
+            "the dark delta tooltip carries the outer highlight border and inner secondary border"
         );
-        let popover = crate::frame::PopoverTokens::for_theme(crate::ChartTheme::Dark);
         assert_eq!(
             popover.surface,
             Color::rgb(
@@ -2256,16 +2261,20 @@ mod tests {
         assert_eq!(tooltip_boxes[0].0, popover.surface);
         assert_eq!(tooltip_boxes[0].1, 1.0);
         assert_eq!(tooltip_boxes[0].2, popover.border);
-        assert!(tooltip_boxes[0].3.iter().all(|radius| *radius == 6.0));
+        assert!(tooltip_boxes[0].3.iter().all(|radius| *radius == 4.0));
+        assert_eq!(tooltip_boxes[1].0, Color::rgba(0, 0, 0, 0));
+        assert_eq!(tooltip_boxes[1].1, 1.0);
+        assert_eq!(Some(tooltip_boxes[1].2), popover.inner_border);
+        assert!(tooltip_boxes[1].3.iter().all(|radius| *radius == 3.0));
         assert!(
             matches!(
                 frame.panes[0].main.iter().rev().find(|primitive| matches!(
                     primitive,
                     Prim::RoundRect { .. } | Prim::Text { .. }
                 )),
-                Some(Prim::Text { .. })
+                Some(Prim::RoundRect { border_color, .. }) if Some(*border_color) == popover.inner_border
             ),
-            "the tooltip text paints last, above its box"
+            "the dark inner highlight edge paints last over the box content"
         );
         assert!(frame.panes[0].main.iter().any(|primitive| matches!(
             primitive,
@@ -2408,8 +2417,19 @@ mod tests {
                 Prim::RoundRect { fill, border_color, radii, .. }
                     if *fill == popover.surface
                         && *border_color == popover.border
-                        && radii.iter().all(|radius| *radius == 6.0)
+                        && radii.iter().all(|radius| *radius == 4.0)
             )));
+            assert_eq!(
+                frame.panes[0].main.iter().any(|primitive| matches!(
+                    primitive,
+                    Prim::RoundRect { fill, border_color, radii, .. }
+                        if *fill == Color::rgba(0, 0, 0, 0)
+                            && Some(*border_color) == popover.inner_border
+                            && radii.iter().all(|radius| *radius == 3.0)
+                )),
+                popover.inner_border.is_some(),
+                "inner highlight border matches theme"
+            );
             assert!(frame.panes[0].main.iter().any(|primitive| matches!(
                 primitive,
                 Prim::Text { color, family, size, .. }

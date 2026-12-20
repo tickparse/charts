@@ -9,6 +9,7 @@ import init, { AerisChart, license_notice } from "../pkg/aeris_charts_wasm.js";
 import { install_gestures } from "./gestures.js";
 import logo_light_theme from "./assets/brand/aeris_logo_light_theme.png";
 import logo_dark_theme from "./assets/brand/aeris_logo_dark_theme.png";
+import style_tokens from "../../../crates/aeris_charts_core/style_tokens.json";
 import type { pane_primitive, pane_primitive_handle, series_primitive, series_primitive_handle } from "./primitives.js";
 import type { canvas_primitive, canvas_primitive_handle, canvas_pane_view } from "./canvas_plugins.js";
 import { create_canvas_render_target } from "./canvas_plugins.js";
@@ -27,7 +28,7 @@ import type {
   alert_api, alert_condition, alert_frequency, alert_line, alert_price_scale,
   alert_remove_request, alert_remove_request_handler, alert_snapshot,
   crosshair_action_request, crosshair_action_request_handler,
-  any_series_options, backend_status, bars_info, chart_api, chart_context_handler, chart_context_params, chart_options, chart_state, chart_value_snapshot, comparison_legend_entry, data_changed_handler, dbl_click_handler,
+  any_series_options, backend_status, bars_info, chart_api, chart_branding_icon, chart_branding_options, chart_context_handler, chart_context_params, chart_options, chart_state, chart_value_snapshot, comparison_legend_entry, data_changed_handler, dbl_click_handler,
   deep_partial, drawing_api, drawing_created_handler, drawing_info, drawing_kind, drawing_options,
     drawing_point, drawing_tool_change_handler, drawing_interval, drawing_property_schema, drawing_kind_options, drawing_template, builtin_drawing_icon,
   session_zones_config, session_zones_input,
@@ -133,6 +134,141 @@ export function announce_license(license_key: unknown): void {
 }
 
 const ATTRIBUTION_INSET_PX = 8;
+const DEFAULT_ATTRIBUTION_HREF = "https://aeristerminal.com/";
+const DEFAULT_ATTRIBUTION_TEXT = "Charts by Aeris Terminal";
+const MAX_BRANDING_TEXT_LENGTH = 120;
+const ATTRIBUTION_STYLE_ATTR = "data-aeris-charts-attribution-style";
+const ATTRIBUTION_STYLE_CSS = [
+  ".aeris_charts-attribution{position:absolute;box-sizing:border-box;display:inline-flex;align-items:center;height:28px;padding:0 4px;border:1px solid var(--aeris-attr-border);border-radius:9999px;background:var(--aeris-attr-bg);box-shadow:0 0 0 1px var(--aeris-attr-highlight,transparent);color:var(--aeris-attr-text);font-family:var(--aeris-attr-font-family,system-ui,-apple-system,sans-serif);font-size:12px;font-weight:500;line-height:16px;text-decoration:none;user-select:none;overflow:hidden;transition:background-color 150ms ease,border-color 150ms ease,color 150ms ease;}",
+  ".aeris_charts-attribution:hover{background:var(--aeris-attr-bg-hover);border-color:var(--aeris-attr-border-hover);}",
+  ".aeris_charts-attribution:active{background:var(--aeris-attr-bg-active);border-color:var(--aeris-attr-border-hover);}",
+  ".aeris_charts-attribution:focus-visible{border-color:var(--aeris-attr-ring);outline:none;}",
+  ".aeris_charts-attribution__icon{display:inline-flex;flex:0 0 18px;align-items:center;justify-content:center;width:18px;height:18px;border-radius:9999px;overflow:hidden;}",
+  ".aeris_charts-attribution__icon img{display:block;width:18px;height:18px;object-fit:contain;}",
+  ".aeris_charts-attribution__label-wrap{display:grid;grid-template-columns:0fr;opacity:0;transition:grid-template-columns 220ms cubic-bezier(0.2,0,0,1),opacity 180ms ease;}",
+  ".aeris_charts-attribution__label-inner{overflow:hidden;min-width:0;white-space:nowrap;}",
+  ".aeris_charts-attribution__label{display:inline-block;padding:0 6px;transform:translateX(-4px);transition:transform 220ms cubic-bezier(0.2,0,0,1);}",
+  ".aeris_charts-attribution:hover .aeris_charts-attribution__label-wrap,.aeris_charts-attribution:focus-visible .aeris_charts-attribution__label-wrap,.aeris_charts-attribution[data-text-only=\"true\"] .aeris_charts-attribution__label-wrap{grid-template-columns:1fr;opacity:1;}",
+  ".aeris_charts-attribution:hover .aeris_charts-attribution__label,.aeris_charts-attribution:focus-visible .aeris_charts-attribution__label,.aeris_charts-attribution[data-text-only=\"true\"] .aeris_charts-attribution__label{transform:translateX(0);}",
+  "@media (prefers-reduced-motion:reduce){.aeris_charts-attribution,.aeris_charts-attribution__label-wrap,.aeris_charts-attribution__label{transition-duration:0.01ms!important;}}",
+].join("");
+
+interface resolved_branding {
+  readonly text: string | null;
+  readonly icon: { readonly light: string; readonly dark: string } | null;
+  readonly href: string | null;
+  readonly aria_label: string;
+}
+
+const DEFAULT_AERIS_BRANDING: resolved_branding = {
+  text: DEFAULT_ATTRIBUTION_TEXT,
+  icon: { light: logo_light_theme, dark: logo_dark_theme },
+  href: DEFAULT_ATTRIBUTION_HREF,
+  aria_label: DEFAULT_ATTRIBUTION_TEXT,
+};
+
+function has_control_char(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+function validate_icon_url(raw: unknown, field: string): string {
+  if (typeof raw !== "string") {
+    throw new AerisChartsError("invalid_options", `${field} must be a non-empty URL string`);
+  }
+  const value = raw.trim();
+  if (value.length === 0 || has_control_char(value)) {
+    throw new AerisChartsError("invalid_options", `${field} must be a non-empty safe image URL`);
+  }
+  if (/^(https?:\/\/|blob:|\/(?!\/)|\.\/|\.\.\/)/i.test(value)) return value;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif|avif|svg\+xml)(;|,)/i.test(value)) return value;
+  throw new AerisChartsError(
+    "invalid_options",
+    `${field} must use https:, http:, data:image/, blob:, or a relative path`,
+  );
+}
+
+function normalize_branding_icon(icon: chart_branding_icon | undefined): { light: string; dark: string } | null {
+  if (icon === undefined) return null;
+  if (typeof icon === "string") {
+    const url = validate_icon_url(icon, "branding.icon");
+    return { light: url, dark: url };
+  }
+  if (typeof icon === "object" && icon !== null) {
+    return {
+      light: validate_icon_url(icon.light, "branding.icon.light"),
+      dark: validate_icon_url(icon.dark, "branding.icon.dark"),
+    };
+  }
+  throw new AerisChartsError("invalid_options", "branding.icon must be a URL string or { light, dark } object");
+}
+
+function normalize_branding_href(raw: unknown): string | null {
+  if (raw === undefined) return null;
+  if (typeof raw !== "string") {
+    throw new AerisChartsError("invalid_options", "branding.href must be an http(s) URL string");
+  }
+  const value = raw.trim();
+  if (value.length === 0) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new AerisChartsError("invalid_options", "branding.href must be an absolute http(s) URL");
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new AerisChartsError("invalid_options", "branding.href must use https: or http:");
+  }
+  return parsed.href;
+}
+
+function normalize_branding_text(raw: unknown, field: string): string | null {
+  if (raw === undefined) return null;
+  if (typeof raw !== "string") {
+    throw new AerisChartsError("invalid_options", `${field} must be a string`);
+  }
+  const value = raw.trim();
+  if (value.length === 0) return null;
+  if (value.length > MAX_BRANDING_TEXT_LENGTH) {
+    throw new AerisChartsError("invalid_options", `${field} must be at most ${MAX_BRANDING_TEXT_LENGTH} characters`);
+  }
+  return value;
+}
+
+function normalize_branding(input: chart_branding_options | false | null): resolved_branding | null {
+  if (input === false || input === null) return null;
+  if (typeof input !== "object") {
+    throw new AerisChartsError("invalid_options", "branding must be an options object, false, or null");
+  }
+  if (input.visible === false) return null;
+  const text = normalize_branding_text(input.text, "branding.text");
+  const icon = normalize_branding_icon(input.icon);
+  const href = normalize_branding_href(input.href);
+  const aria_override = normalize_branding_text(input.ariaLabel, "branding.ariaLabel");
+  if (icon === null && text === null) {
+    throw new AerisChartsError("invalid_options", "branding requires at least an icon or text when visible");
+  }
+  return {
+    text,
+    icon,
+    href,
+    aria_label: aria_override ?? text ?? "Custom brand",
+  };
+}
+
+function ensure_attribution_styles(container: HTMLElement): void {
+  const root = container.getRootNode();
+  const target: Document | ShadowRoot = root instanceof ShadowRoot ? root : document;
+  const host = target instanceof ShadowRoot ? target : target.head;
+  if (host === null || host.querySelector(`style[${ATTRIBUTION_STYLE_ATTR}]`) !== null) return;
+  const style = document.createElement("style");
+  style.setAttribute(ATTRIBUTION_STYLE_ATTR, "");
+  style.textContent = ATTRIBUTION_STYLE_CSS;
+  host.appendChild(style);
+}
 
 /**
  * Instantiate the wasm module once per page. `wasm_url` overrides the default asset resolution
@@ -4351,6 +4487,7 @@ export class chart_impl implements chart_api {
   addAxis(...args: Parameters<chart_api["add_axis"]>): general_axis_api { return this.add_axis(...args); }
   removeAxis(...args: Parameters<chart_api["remove_axis"]>): boolean { return this.remove_axis(...args); }
   applyOptions(...args: Parameters<chart_api["apply_options"]>): void { this.apply_options(...args); }
+  setBranding(...args: Parameters<chart_api["set_branding"]>): void { this.set_branding(...args); }
   timeScale(): time_scale_api { return this.time_scale(); }
   priceScale(...args: Parameters<chart_api["price_scale"]>): price_scale_api { return this.price_scale(...args); }
   takeScreenshot(...args: Parameters<chart_api["take_screenshot"]>): HTMLCanvasElement { return this.take_screenshot(...args); }
@@ -4682,7 +4819,9 @@ export class chart_impl implements chart_api {
   private plugin_resize_observer: ResizeObserver | null = null;
   private backend_loss_count = 0;
   private attribution_required = false;
-  private attribution: HTMLAnchorElement | null = null;
+  private custom_branding: resolved_branding | null = null;
+  private attribution: HTMLElement | null = null;
+  private attribution_img: HTMLImageElement | null = null;
   private attribution_left = -1;
   private attribution_bottom = -1;
   private readonly backend_loss_handler = (): void => {
@@ -4711,6 +4850,7 @@ export class chart_impl implements chart_api {
     private selected_theme: theme_name = default_theme_name,
     initial_general = false,
     private readonly host_snapshot: chart_host_snapshot,
+    private readonly commercial_licensed = false,
   ) {
     this.wasm_instance = wasm;
     const plugin_ctx = plugin_canvas.getContext("2d");
@@ -4861,13 +5001,32 @@ export class chart_impl implements chart_api {
   }
 
   /**
-   * Require the Aeris Terminal attribution logo in the bottom-left corner of the bottom pane while
+   * Require the Aeris Terminal attribution pill in the bottom-left corner of the bottom pane while
    * the chart has a financial pane. NOTICE section 7(b) requires it for AGPL use of financial
    * charts; `create_chart` skips it for commercial license keys. General-only charts carry no logo.
    */
   show_attribution(): void {
     if (this.removed) return;
     this.attribution_required = true;
+    this.sync_attribution();
+  }
+
+  /**
+   * Configure or hide custom branding for commercially licensed charts. Unlicensed charts always
+   * throw `AerisChartsError("license_required")` and keep the Aeris Terminal attribution intact.
+   */
+  set_branding(branding: chart_branding_options | false | null): void {
+    if (this.wasm_instance === null) {
+      throw new AerisChartsError("disposed", "this chart has been disposed");
+    }
+    if (!this.commercial_licensed) {
+      throw new AerisChartsError(
+        "license_required",
+        "custom branding requires an Aeris Charts Commercial License (licenseKey); AGPL use must keep the Aeris Terminal attribution logo (see NOTICE)",
+      );
+    }
+    this.custom_branding = normalize_branding(branding);
+    this.remove_attribution_dom();
     this.sync_attribution();
   }
 
@@ -4879,61 +5038,118 @@ export class chart_impl implements chart_api {
     return false;
   }
 
-  /** Panes can switch between financial and general content, so the logo follows every frame. */
+  private active_branding(): resolved_branding | null {
+    if (this.removed) return null;
+    if (this.commercial_licensed) return this.custom_branding;
+    return this.attribution_required && this.has_financial_pane() ? DEFAULT_AERIS_BRANDING : null;
+  }
+
+  private remove_attribution_dom(): void {
+    if (this.attribution !== null) {
+      this.attribution.remove();
+      this.attribution = null;
+      this.attribution_img = null;
+      this.attribution_left = -1;
+      this.attribution_bottom = -1;
+    }
+  }
+
+  /** Panes can switch between financial and general content, so the pill follows every frame. */
   private sync_attribution(): void {
-    const wanted = this.attribution_required && !this.removed && this.has_financial_pane();
-    if (!wanted) {
-      if (this.attribution !== null) {
-        this.attribution.remove();
-        this.attribution = null;
-        this.attribution_left = -1;
-        this.attribution_bottom = -1;
-      }
+    const descriptor = this.active_branding();
+    if (descriptor === null) {
+      this.remove_attribution_dom();
       return;
     }
-    if (this.attribution === null) this.create_attribution();
+    if (this.attribution === null) this.create_attribution(descriptor);
     this.place_attribution();
   }
 
-  private create_attribution(): void {
-    const link = document.createElement("a");
-    link.href = "https://aeristerminal.com/";
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    link.title = "Charts by Aeris Terminal";
-    link.setAttribute("aria-label", "Charts by Aeris Terminal");
-    link.style.cssText = "position:absolute;display:block;width:20px;height:20px;line-height:0;";
-    const logo = document.createElement("img");
-    logo.alt = "";
-    logo.width = 20;
-    logo.height = 20;
-    logo.draggable = false;
-    logo.style.cssText = "display:block;width:20px;height:20px;";
-    link.appendChild(logo);
-    this.container.appendChild(link);
-    this.attribution = link;
+  private create_attribution(descriptor: resolved_branding): void {
+    ensure_attribution_styles(this.container);
+    const pill: HTMLElement = descriptor.href !== null
+      ? document.createElement("a")
+      : document.createElement("div");
+    if (pill instanceof HTMLAnchorElement && descriptor.href !== null) {
+      pill.href = descriptor.href;
+      pill.target = "_blank";
+      pill.rel = "noopener noreferrer";
+    } else {
+      pill.setAttribute("role", "note");
+      pill.tabIndex = 0;
+    }
+    pill.className = "aeris_charts-attribution";
+    pill.title = descriptor.aria_label;
+    pill.setAttribute("aria-label", descriptor.aria_label);
+
+    let img: HTMLImageElement | null = null;
+    if (descriptor.icon !== null) {
+      const icon_wrap = document.createElement("span");
+      icon_wrap.className = "aeris_charts-attribution__icon";
+      img = document.createElement("img");
+      img.alt = "";
+      img.width = 18;
+      img.height = 18;
+      img.draggable = false;
+      icon_wrap.appendChild(img);
+      pill.appendChild(icon_wrap);
+    }
+
+    if (descriptor.text !== null) {
+      const label_wrap = document.createElement("span");
+      label_wrap.className = "aeris_charts-attribution__label-wrap";
+      const label_inner = document.createElement("span");
+      label_inner.className = "aeris_charts-attribution__label-inner";
+      const label = document.createElement("span");
+      label.className = "aeris_charts-attribution__label";
+      label.textContent = descriptor.text;
+      label_inner.appendChild(label);
+      label_wrap.appendChild(label_inner);
+      pill.appendChild(label_wrap);
+      if (descriptor.icon === null) pill.dataset.textOnly = "true";
+    }
+
+    this.container.appendChild(pill);
+    this.attribution = pill;
+    this.attribution_img = img;
     this.sync_attribution_theme();
   }
 
   private sync_attribution_theme(): void {
-    const logo = this.attribution?.firstElementChild as HTMLImageElement | null | undefined;
-    if (logo) logo.src = this.selected_theme === "dark" ? logo_dark_theme : logo_light_theme;
+    const pill = this.attribution;
+    if (pill === null) return;
+    const descriptor = this.active_branding();
+    const tokens = this.selected_theme === "dark" ? style_tokens.dark : style_tokens.light;
+    pill.style.setProperty("--aeris-attr-bg", tokens.surface_secondary);
+    pill.style.setProperty("--aeris-attr-bg-hover", tokens.hover_bg_secondary);
+    pill.style.setProperty("--aeris-attr-bg-active", tokens.active_bg_secondary);
+    pill.style.setProperty("--aeris-attr-border", tokens.border_secondary);
+    pill.style.setProperty("--aeris-attr-border-hover", tokens.border_secondary_hover);
+    pill.style.setProperty(
+      "--aeris-attr-highlight",
+      this.selected_theme === "dark" ? style_tokens.dark_highlight_border : "transparent",
+    );
+    pill.style.setProperty("--aeris-attr-text", tokens.text_primary);
+    pill.style.setProperty("--aeris-attr-ring", tokens.ring_primary);
+    if (this.attribution_img !== null && descriptor?.icon !== null && descriptor !== null) {
+      this.attribution_img.src = this.selected_theme === "dark" ? descriptor.icon.dark : descriptor.icon.light;
+    }
   }
 
-  /** Track the engine's bottom content corner so the logo never covers axis labels. */
+  /** Track the engine's bottom content corner so the pill never covers axis labels. */
   private place_attribution(): void {
-    const link = this.attribution;
-    if (link === null) return;
+    const pill = this.attribution;
+    if (pill === null) return;
     const [corner_left = 0, corner_bottom = 0] = this.wasm.content_corner_insets();
     const left = corner_left + ATTRIBUTION_INSET_PX;
     const bottom = corner_bottom + ATTRIBUTION_INSET_PX;
     if (left !== this.attribution_left) {
       this.attribution_left = left;
-      link.style.left = `${left}px`;
+      pill.style.left = `${left}px`;
     }
     if (bottom !== this.attribution_bottom) {
       this.attribution_bottom = bottom;
-      link.style.bottom = `${bottom}px`;
+      pill.style.bottom = `${bottom}px`;
     }
   }
 
@@ -7125,7 +7341,7 @@ export class chart_impl implements chart_api {
     // handle_scroll / handle_scale / kinetic_scroll / tracking_mode (gestures), the pane-resize
     // toggle, and localization (JS callbacks) are package-level; intercept and strip them so only
     // engine-owned, JSON-serializable options reach the wasm store.
-    const { theme, handle_scroll, handle_scale, kinetic_scroll, wheel_behavior, price_axis_wheel_zoom, tracking_mode, localization, accessibility, ...rest } =
+    const { theme, handle_scroll, handle_scale, kinetic_scroll, wheel_behavior, price_axis_wheel_zoom, tracking_mode, localization, accessibility, branding, ...rest } =
       options as deep_partial<chart_options> & {
         theme?: theme_name;
         handle_scroll?: boolean | handle_scroll_options;
@@ -7135,7 +7351,9 @@ export class chart_impl implements chart_api {
         tracking_mode?: tracking_mode_options;
         localization?: localization_options;
         accessibility?: boolean | accessibility_options;
+        branding?: chart_branding_options | false;
       };
+    if (branding !== undefined) this.set_branding(branding);
     let engine_options: Record<string, unknown> = rest;
     delete engine_options.licenseKey;
     // layout.panes.enableResize (reference) drives the separator drag here, not the engine; strip it
@@ -8218,8 +8436,7 @@ export class chart_impl implements chart_api {
     this.fallback_pane.remove();
     this.plugin_canvas.remove();
     this.overlay.remove();
-    this.attribution?.remove();
-    this.attribution = null;
+    this.remove_attribution_dom();
     restore_chart_host(this.container, this.host_snapshot);
   }
 }
