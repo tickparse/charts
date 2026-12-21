@@ -26,6 +26,7 @@ use std::{
     cell::Cell,
     collections::{HashMap, VecDeque},
     sync::Arc,
+    time::Duration,
 };
 mod retained;
 pub(crate) use retained::GeometryCache;
@@ -33,11 +34,10 @@ use retained::Layer;
 
 use gpui::{
     App, Background, Bounds, ContentMask, FillOptions, FillRule, Font, FontStyle, FontWeight, Hsla,
-    LineCap, LineJoin, Path, PathBuilder, PathStyle, Pixels, RenderImage, Rgba, ShapedLine,
-    SharedString, TransformationMatrix, Window, fill, linear_color_stop, linear_gradient, point,
-    px, radians, size,
+    ImageFrame, LineCap, LineJoin, Path, PathBuilder, PathStyle, Pixels, RenderImage, Rgba,
+    ShapedLine, SharedString, TransformationMatrix, Window, fill, linear_color_stop,
+    linear_gradient, point, px, radians, size,
 };
-use image::{Frame, RgbaImage};
 use smallvec::SmallVec;
 
 use charts_render::color::Color;
@@ -148,14 +148,39 @@ pub fn to_font(run: &TextRun) -> Font {
     resolve_family(&run.family, run.weight, run.italic)
 }
 
-fn resolve_family(family: &str, weight: u16, italic: bool) -> Font {
+fn normalized_font_families(family: &str) -> impl Iterator<Item = &str> {
     // CSS `system-ui` (the chart's default family) is GPUI's `.SystemUIFont` alias for the
     // platform UI font.
-    let mut parts = family
+    family
         .split(',')
         .map(|p| p.trim().trim_matches(['"', '\''].as_ref()))
         .filter(|p| !p.is_empty())
-        .map(|p| if p == "system-ui" { ".SystemUIFont" } else { p });
+        .map(|p| if p == "system-ui" { ".SystemUIFont" } else { p })
+}
+
+fn svg_font_family(family: &str) -> String {
+    let mut out = String::new();
+    for part in normalized_font_families(family) {
+        if !out.is_empty() {
+            out.push_str(", ");
+        }
+        if part.contains(' ') {
+            out.push('\'');
+            out.push_str(&escape_svg_text(part));
+            out.push('\'');
+        } else {
+            out.push_str(&escape_svg_text(part));
+        }
+    }
+    if out.is_empty() {
+        ".SystemUIFont".to_owned()
+    } else {
+        out
+    }
+}
+
+fn resolve_family(family: &str, weight: u16, italic: bool) -> Font {
+    let mut parts = normalized_font_families(family);
     let family = parts.next().unwrap_or(".SystemUIFont").to_string();
     let fallbacks: Vec<String> = parts.map(|p| p.to_string()).collect();
     Font {
@@ -487,8 +512,9 @@ impl RasterImageCache {
                 pixels.extend_from_within(row..row + row_bytes);
             }
         }
-        let buffer = RgbaImage::from_raw(upload_width, upload_height, pixels)?;
-        let image = Arc::new(RenderImage::new(SmallVec::from_elem(Frame::new(buffer), 1)));
+        let frame =
+            ImageFrame::from_bgra(upload_width, upload_height, pixels, Duration::ZERO).ok()?;
+        let image = Arc::new(RenderImage::from_frames([frame]));
         while !self.entries.is_empty()
             && (self.entries.len() >= IMAGE_CACHE_ENTRIES || self.bytes + bytes > IMAGE_CACHE_BYTES)
         {
@@ -906,10 +932,10 @@ fn paint_rotated_text(
         cached.ascent,
         cached.descent,
     );
-    // SVG resolves the requested CSS family independently of GPUI's font resolver. A missing
-    // family can therefore fall back to a different face; the shared baseline still uses GPUI's
-    // measured metrics, but glyph shapes/advances are only guaranteed when both resolve that face.
-    let family = escape_svg_text(&run.family);
+    // GPUI's `SvgRenderer` resolves fonts through the application's `TextSystem`, which recognizes
+    // `.SystemUIFont` (not CSS `system-ui`). Normalizing the family list here keeps rotated SVG
+    // labels on the exact same font face and fallback chain as `paint_text`.
+    let family = svg_font_family(&run.family);
     let value = escape_svg_text(&run.text);
     let style = if run.italic { "italic" } else { "normal" };
     let svg = format!(
@@ -1471,6 +1497,19 @@ mod tests {
     fn an_empty_family_falls_back_to_the_system_ui_font() {
         let f = to_font(&run("  "));
         assert_eq!(f.family.as_ref(), ".SystemUIFont");
+    }
+
+    #[test]
+    fn svg_font_family_normalizes_system_ui_and_fallbacks_like_plain_text() {
+        assert_eq!(
+            svg_font_family("system-ui, sans-serif"),
+            ".SystemUIFont, sans-serif"
+        );
+        assert_eq!(svg_font_family("  "), ".SystemUIFont");
+        assert_eq!(
+            svg_font_family("sans-serif, \"Helvetica Neue\", monospace"),
+            "sans-serif, 'Helvetica Neue', monospace"
+        );
     }
 
     #[test]

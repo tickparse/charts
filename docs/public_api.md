@@ -464,8 +464,11 @@ for all direct chart crate dependencies.
 
 `charts_render_gpui` remains experimental. Hosts must use the same standalone
 `zed-industries/gpui` source and exact revision as the [executor manifest](../crates/charts_render_gpui/Cargo.toml)
-for both `gpui` and `gpui_platform`. Upgrade the host component library and all Charts pins together.
-Keep `windows-manifest` on Windows and select Linux compositors on `gpui_platform`.
+for both `gpui` and `gpui_platform` (`gpui` declares `links = "gpui"`, so Cargo rejects mixed
+revisions). Upgrade the host component library and all Charts pins together. On Windows,
+`gpui_platform` embeds `windows-manifest` automatically via `gpui_platform_windows` (hosts
+depending directly on `gpui_platform_windows` with `default-features = false` must enable
+`windows-manifest` there, not on `gpui`); select Linux compositors on `gpui_platform`.
 Window creation returns a task. Await its result before using the handle. Forward window
 activation changes to `GpuiChartInput::window_activation_changed` and ordinary hover changes
 to `hover_changed`. The [consumer](../crates/charts_render_gpui/tools/consumer/main.rs)

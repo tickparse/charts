@@ -8,16 +8,16 @@ use charts_render_gpui::{
 };
 use anyhow::Result;
 use gpui::{
-    App, AppContext, Context, DevicePixels, HeadlessAppContext, IntoElement, PlatformAtlas,
-    PlatformHeadlessRenderer, Render, Scene, Size, Styled, Window, canvas, px, size,
+    App, AppContext, BgraImage, Context, DevicePixels, HeadlessAppContext, IntoElement,
+    PlatformAtlas, PlatformHeadlessRenderer, Render, Scene, Size, Styled, Window, canvas, px, size,
 };
-use image::RgbaImage;
+use std::rc::Rc;
 use std::sync::Arc;
 
 // Measure the same scene with its own atlas. Never include screenshot readback in GPU timings.
 struct Measured(Box<dyn PlatformHeadlessRenderer>);
 impl PlatformHeadlessRenderer for Measured {
-    fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
+    fn sprite_atlas(&self) -> Rc<dyn PlatformAtlas> {
         self.0.sprite_atlas()
     }
     fn render_scene(&mut self, scene: &Scene, size: Size<DevicePixels>) -> Result<()> {
@@ -27,7 +27,7 @@ impl PlatformHeadlessRenderer for Measured {
         &mut self,
         scene: &Scene,
         size: Size<DevicePixels>,
-    ) -> Result<RgbaImage> {
+    ) -> Result<BgraImage> {
         self.render_scene(scene, size)?;
         match self.0.take_gpu_stats() {
             Ok(stats) => println!(
@@ -171,7 +171,7 @@ fn main() -> Result<()> {
             input: GpuiChartInput::default(),
         })
     })?;
-    let draw = |app: &mut HeadlessAppContext| -> Result<RgbaImage> {
+    let draw = |app: &mut HeadlessAppContext| -> Result<BgraImage> {
         app.update_window(handle.into(), |_, window, cx| {
             window.draw(cx).clear(cx);
         })?;
@@ -187,8 +187,9 @@ fn main() -> Result<()> {
         app.simulate_window_scale_factor_change(handle.into(), scale);
         println!("DPR {scale}");
         let first = draw(&mut app)?;
-        assert_eq!(first.dimensions(), (width, height));
-        assert!(first.pixels().any(|p| p != first.get_pixel(0, 0)));
+        assert_eq!(first.size(), size(DevicePixels(width), DevicePixels(height)));
+        let bg = first.pixels()[0];
+        assert!(first.pixels().iter().any(|&p| p != bg));
         let replay = draw(&mut app)?;
         handle.update(&mut app, |chart, _, _| {
             chart.renderer.invalidate_caches();

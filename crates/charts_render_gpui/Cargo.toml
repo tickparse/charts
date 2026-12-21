@@ -13,7 +13,7 @@ description = "Optional GPUI executor for the Prim IR: lowers the engine's backe
 # resolve platform support through development dependencies.
 [features]
 default = []
-gpui-backend = ["dep:gpui", "dep:image", "dep:smallvec"]
+gpui-backend = ["dep:gpui", "dep:smallvec"]
 
 [dependencies]
 charts_core = { path = "../charts_core" }
@@ -21,22 +21,19 @@ charts_engine = { path = "../charts_engine" }
 charts_render = { path = "../charts_render" }
 
 # Match the external host and parity harness to one reviewed standalone revision.
-# `default-features = false` keeps unrelated platform feature paths out of the graph, so Windows
-# resolves cleanly to GPUI's native backend.
+# `default-features = false` keeps unrelated platform feature paths and image codecs out of the
+# graph, so Windows resolves cleanly to GPUI's native backend and raster uploads go through GPUI's
+# native `ImageFrame::from_bgra` / `RenderImage::from_frames`.
 #
-# `windows-manifest` is NOT optional on Windows: GPUI imports `comctl32!TaskDialogIndirect`, which
-# only resolves under a comctl32 v6 activation context. That context comes from the application
-# manifest this feature embeds. Without it the executable fails to load at all
-# (STATUS_ENTRYPOINT_NOT_FOUND, 0xC0000139) before `main` runs.
-gpui = { git = "https://github.com/zed-industries/gpui", rev = "29358526635178823e10facbc4c0d1f713deeb0f", version = "=0.3.0", optional = true, default-features = false, features = [
-    "windows-manifest",
-] }
-image = { version = "0.25", optional = true, default-features = false }
+# `gpui` declares `links = "gpui"`, so Cargo enforces a single GPUI revision across the host graph.
+# On Windows, `gpui_platform` automatically enables `gpui_platform_windows/windows-manifest` to
+# embed the comctl32 v6 activation context required for `TaskDialogIndirect`.
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "a923622dad256b17ee2b95f64d7d847f510754cd", version = "=0.3.0", optional = true, default-features = false }
 smallvec = { version = "1", optional = true }
 
 # The pixel-parity harness diffs GPUI's real output against the engine's existing native rasterizer.
 [dev-dependencies]
-gpui_platform = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "29358526635178823e10facbc4c0d1f713deeb0f", default-features = false, features = [
+gpui_platform = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "a923622dad256b17ee2b95f64d7d847f510754cd", default-features = false, features = [
     "wayland",
     "x11",
 ] }

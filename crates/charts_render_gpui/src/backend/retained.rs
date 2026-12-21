@@ -1,5 +1,6 @@
-//! GPUI owns the cached paint ranges. Keep exact geometry keys for one frame,
-//! never a fingerprint that could replay the wrong market data.
+//! GPUI owns the cached paint ranges via per-subtree `FrameRecord`s (`Entity::cached`).
+//! Keep exact geometry keys for one frame, never a fingerprint that could replay the wrong market
+//! data. GPUI automatically bypasses view caching while assistive technology is active.
 use super::*;
 use gpui::{
     AnyElement, AppContext, Context, Entity, IntoElement, Render, StyleRefinement, Styled, canvas,
