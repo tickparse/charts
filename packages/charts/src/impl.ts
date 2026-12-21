@@ -5407,6 +5407,7 @@ export class chart_impl implements chart_api {
       this.wasm.set_animation_time(performance.now());
       this.wasm.render();
       this.run_canvas_primitives();
+      this.place_attribution();
       this.anim_frame = this.wasm.wants_animation() ? requestAnimationFrame(tick) : null;
     };
     this.anim_frame = requestAnimationFrame(tick);

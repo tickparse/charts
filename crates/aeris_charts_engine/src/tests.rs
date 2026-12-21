@@ -6525,15 +6525,78 @@ fn content_corner_insets_follow_the_general_plot_and_the_financial_scales() {
     let (_, with_legend) = chart.content_corner_insets();
     assert!(with_legend > bottom, "a bottom legend raises the corner");
 
-    let financial = ChartEngine::new(800.0, 500.0, 1.0);
+    let mut financial = ChartEngine::new(800.0, 500.0, 1.0);
+    financial
+        .set_series_data(
+            0,
+            &[100.0, 200.0, 300.0],
+            &[100.0, 105.0, 110.0],
+            &[100.0, 105.0, 110.0],
+            &[100.0, 105.0, 110.0],
+            &[100.0, 105.0, 110.0],
+        )
+        .unwrap();
+    let cmp_series = financial.add_series(SeriesKind::Line);
+    financial
+        .set_series_data(
+            cmp_series,
+            &[100.0, 200.0, 300.0],
+            &[180.0, 195.0, 210.0],
+            &[180.0, 195.0, 210.0],
+            &[180.0, 195.0, 210.0],
+            &[180.0, 195.0, 210.0],
+        )
+        .unwrap();
+    financial.recompute_layout_with_measure(true, measure, |_, _| 0.0);
     assert_eq!(
         financial.content_corner_insets(),
-        (
-            financial
-                .price_scale_axis_width(0, PriceScaleTarget::Left)
-                .unwrap_or(0.0),
-            financial.time_axis_height(),
-        )
+        (0.0, financial.time_axis_height())
+    );
+
+    // A named left price scale (e.g. comparison moved to a new left scale) must push the content
+    // corner right of the scale even while the built-in left scale remains hidden.
+    let named_left = financial
+        .add_price_scale(0, "cmp-left", PriceScaleSide::Left, None, true)
+        .unwrap();
+    financial.set_series_price_scale(cmp_series, named_left);
+    financial.recompute_layout_with_measure(true, measure, |_, _| 0.0);
+    let named_left_width = financial.price_scale_axis_width(0, named_left).unwrap();
+    assert!(named_left_width > 0.0);
+    assert_eq!(
+        financial.content_corner_insets(),
+        (named_left_width, financial.time_axis_height())
+    );
+
+    // Stacking the built-in left scale alongside the named left scale shifts the corner past both.
+    financial
+        .apply_options(r#"{"leftPriceScale":{"visible":true}}"#)
+        .unwrap();
+    financial.recompute_layout_with_measure(true, measure, |_, _| 0.0);
+    let builtin_left_width = financial
+        .price_scale_axis_width(0, PriceScaleTarget::Left)
+        .unwrap();
+    assert!(builtin_left_width > 0.0);
+    assert_eq!(
+        financial.content_corner_insets(),
+        (financial.pane_left, financial.time_axis_height(),)
+    );
+    assert!(
+        financial.pane_left >= named_left_width + builtin_left_width - 1e-6,
+        "pane_left ({}) must cover both stacked left scales ({} + {})",
+        financial.pane_left,
+        named_left_width,
+        builtin_left_width
+    );
+
+    // Moving the named scale right and hiding the built-in left scale restores a 0.0 left inset.
+    assert!(financial.move_price_scale(0, named_left, PriceScaleSide::Right, 0));
+    financial
+        .apply_options(r#"{"leftPriceScale":{"visible":false}}"#)
+        .unwrap();
+    financial.recompute_layout_with_measure(true, measure, |_, _| 0.0);
+    assert_eq!(
+        financial.content_corner_insets(),
+        (0.0, financial.time_axis_height())
     );
 }
 /// A hidden volume series on the source's timestamps plus a Volume moving average over it: one

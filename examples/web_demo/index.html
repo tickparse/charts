@@ -1595,6 +1595,7 @@ function place_comparison(target, symbol, placement) {
   entry.placement = placement;
   sync_main_scale_mode(target);
   sync_comparison_controls();
+  sync_legend_inset();
   status.textContent = `${symbol} moved to ${COMPARISON_PLACEMENTS[placement].toLowerCase()}`;
   return true;
 }
@@ -1608,6 +1609,7 @@ function remove_comparison(target, symbol) {
   entries.delete(symbol);
   sync_main_scale_mode(target);
   sync_comparison_controls();
+  sync_legend_inset();
 }
 
 function sync_comparison_controls() {
@@ -2968,8 +2970,16 @@ render_replay(replay_target().replay_state());
 // crosshair-move subscription → OHLC legend (the public event API); a hovered primitive
 // object (e.g. the position band) shows its external id alongside.
 const legend = document.getElementById("legend");
+function sync_legend_inset() {
+  const el = document.getElementById("legend");
+  if (!el) return;
+  const pane_left = chart.panes()[0]?.get_geometry().left ?? 0;
+  el.style.left = `${Math.round(pane_left) + 12}px`;
+}
+sync_legend_inset();
 const fmt = (v) => (v === undefined ? "—" : v.toFixed(2));
 chart.subscribe_crosshair_move((params) => {
+  sync_legend_inset();
   const bar = params.series_data.get(main);
   const tag = params.hovered_object_id !== null ? `  [${params.hovered_object_id}]` : "";
   if (!bar || params.point === null) { legend.textContent = "O — H — L — C —" + tag; return; }

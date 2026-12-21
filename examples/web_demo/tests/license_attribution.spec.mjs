@@ -305,3 +305,93 @@ test("attribution logo sits inside a general bottom pane's plot corner, clear of
   expect(result.plain.bottom_gap).toBeGreaterThan(8 + 15);
   expect(result.with_legend.bottom_gap).toBeGreaterThan(result.plain.bottom_gap + 10);
 });
+
+test("attribution and custom branding pills automatically clear built-in, named, and stacked left price scales", async ({ page }) => {
+  await page.goto("/");
+  const result = await page.evaluate(async () => {
+    const api = await import("/dist/aeris_charts_financial.js");
+    const make_host = () => {
+      const host = document.createElement("div");
+      host.style.cssText = "position:fixed;left:16px;top:16px;width:480px;height:280px;z-index:10000";
+      document.body.append(host);
+      return host;
+    };
+    const sample = (offset) => [
+      { time: 1_700_000_000, value: 180 + offset },
+      { time: 1_700_000_060, value: 192.51 + offset },
+      { time: 1_700_000_120, value: 210 + offset },
+    ];
+    const measure_pill = (host, chart) => {
+      const pill = host.querySelector(".aeris_charts-attribution").getBoundingClientRect();
+      const box = host.getBoundingClientRect();
+      return {
+        left_gap: pill.left - box.left,
+        pane_left: chart.panes()[0].get_geometry().left,
+      };
+    };
+
+    const host = make_host();
+    const chart = await api.create_chart(host, { backend: "canvas2d", autoSize: false });
+    chart.resize(480, 280, 1);
+    const main = chart.add_series("line");
+    main.set_data(sample(0));
+    const right_only = measure_pill(host, chart);
+
+    // Adding a named left price scale must immediately shift the pill right of the scale.
+    const cmp = chart.add_series("line");
+    cmp.set_data(sample(10));
+    chart.add_price_scale({ id: "cmp-left", side: "left", visible: true }, 0);
+    cmp.move_to_price_scale("cmp-left");
+    const named_left = measure_pill(host, chart);
+    const named_width = chart.price_scale("cmp-left", 0).width();
+
+    // Stacking the built-in left scale pushes the pill past both left scales combined.
+    chart.apply_options({ leftPriceScale: { visible: true } });
+    const stacked_left = measure_pill(host, chart);
+    const builtin_width = chart.price_scale("left", 0).width();
+
+    // Moving the named scale right and hiding the built-in left scale returns the pill to 8 px.
+    chart.move_price_scale("cmp-left", "right", 0, 0);
+    chart.apply_options({ leftPriceScale: { visible: false } });
+    const restored = measure_pill(host, chart);
+
+    chart.remove();
+    host.remove();
+
+    // Verify commercial custom branding inherits the exact same automatic left-scale clearance.
+    const brand_host = make_host();
+    const branded = await api.create_chart(brand_host, {
+      backend: "canvas2d",
+      autoSize: false,
+      licenseKey: "commercial-test-key",
+      branding: { text: "Desk Pro" },
+    });
+    branded.resize(480, 280, 1);
+    const b_series = branded.add_series("line");
+    b_series.set_data(sample(0));
+    branded.add_price_scale({ id: "brand-left", side: "left", visible: true }, 0);
+    b_series.move_to_price_scale("brand-left");
+    const branded_left = measure_pill(brand_host, branded);
+    branded.remove();
+    brand_host.remove();
+
+    return { right_only, named_left, named_width, stacked_left, builtin_width, restored, branded_left };
+  });
+
+  expect(result.right_only.pane_left).toBe(0);
+  expect(result.right_only.left_gap).toBeCloseTo(8, 0);
+
+  expect(result.named_width).toBeGreaterThan(20);
+  expect(result.named_left.pane_left).toBeCloseTo(result.named_width, 1);
+  expect(result.named_left.left_gap).toBeCloseTo(result.named_left.pane_left + 8, 0);
+
+  expect(result.builtin_width).toBeGreaterThan(20);
+  expect(result.stacked_left.pane_left).toBeGreaterThan(result.named_left.pane_left + 15);
+  expect(result.stacked_left.left_gap).toBeCloseTo(result.stacked_left.pane_left + 8, 0);
+
+  expect(result.restored.pane_left).toBe(0);
+  expect(result.restored.left_gap).toBeCloseTo(8, 0);
+
+  expect(result.branded_left.pane_left).toBeGreaterThan(20);
+  expect(result.branded_left.left_gap).toBeCloseTo(result.branded_left.pane_left + 8, 0);
+});
