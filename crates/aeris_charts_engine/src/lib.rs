@@ -2199,7 +2199,7 @@ pub struct ChartEngine {
     synced_time_points_generation: u64,
     synced_last_time: Option<i64>,
     synced_first_time: Option<i64>,
-    /// `localization.dateFormat` (default `dd MMM \'yy`): drives the crosshair time label.
+    /// `localization.dateFormat` (default `ddd MMM dd, yyyy`): drives the crosshair time label.
     pub date_format: String,
     /// Hour convention (`24-hours` or `12-hours`) for time-scale ticks, crosshair time readouts,
     /// tooltips, and host clocks.
@@ -3485,7 +3485,7 @@ impl ChartEngine {
         &self.date_format
     }
 
-    /// `localization.dateFormat` (default `dd MMM \'yy`): the pattern driving the
+    /// `localization.dateFormat` (default `ddd MMM dd, yyyy`): the pattern driving the
     /// crosshair time label. Ignored while a host `timeFormatter` is installed.
     pub fn set_date_format(&mut self, pattern: &str) {
         if self.date_format == pattern {

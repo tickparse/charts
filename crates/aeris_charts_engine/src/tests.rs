@@ -4405,10 +4405,10 @@ fn date_format_drives_the_crosshair_time_label() {
         .unwrap();
     chart.time_scale.set_width(800.0);
     chart.fit_content();
-    // reference default `dd MMM 'yy`
+    // Engine default `ddd MMM dd, yyyy`
     assert_eq!(
         crosshair_time_label(&mut chart, ts).as_deref(),
-        Some("25 Jun '18")
+        Some("Mon Jun 25, 2018")
     );
     chart.set_date_format("yyyy-MM-dd");
     assert_eq!(
@@ -4485,7 +4485,7 @@ fn day_of_week_quarter_and_twelve_hour_formats_drive_axis_crosshair_and_clock() 
 
     // Defaults remain unchanged.
     assert_eq!(chart.time_hours_format(), TimeHoursFormat::TwentyFourHours);
-    assert_eq!(chart.date_format(), "dd MMM 'yy");
+    assert_eq!(chart.date_format(), "ddd MMM dd, yyyy");
     assert_eq!(SUPPORTED_DATE_FORMATS.len(), 19);
 
     // Built-in patterns include weekday (`ddd`) directly — no separate toggle needed.

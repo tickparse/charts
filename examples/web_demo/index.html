@@ -2705,7 +2705,7 @@ const time_visible_toggle = document.getElementById("time_visible_toggle");
 const seconds_visible_toggle = document.getElementById("seconds_visible_toggle");
 const time_locale_select = document.getElementById("time_locale_select");
 const supported_date_formats = chart.supported_date_formats();
-let current_date_format = "ddd dd MMM 'yy";
+let current_date_format = "ddd MMM dd, yyyy";
 
 function refresh_date_format_options() {
   date_format_select.replaceChildren();
@@ -2715,7 +2715,6 @@ function refresh_date_format_options() {
   }
 }
 refresh_date_format_options();
-chart.apply_options({ localization: { date_format: current_date_format } });
 
 date_format_select.addEventListener("change", () => {
   current_date_format = date_format_select.value;

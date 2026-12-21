@@ -4747,7 +4747,7 @@ impl AerisChart {
         self.inner.borrow_mut().set_allow_bold_labels(allow);
     }
 
-    /// reference `localization.dateFormat` (default `dd MMM \'yy`): the crosshair time-label
+    /// `localization.dateFormat` (default `ddd MMM dd, yyyy`): the crosshair time-label
     /// pattern. Tokens: `dd`/`d`, `MM`/`M`/`MMM`/`MMMM`, `yy`/`yyyy`, `'…'` quoted literals.
     pub fn set_date_format(&mut self, pattern: &str) {
         self.inner.borrow_mut().set_date_format(pattern);

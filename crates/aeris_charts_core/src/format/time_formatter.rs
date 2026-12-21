@@ -1,7 +1,4 @@
-//! Time-axis label formatting. Ports of
-//! `src/model/horz-scale-behavior-time/default-tick-mark-formatter.ts` (en-US behavior;
-//! an `Intl`-backed locale hook comes with the JS API) and the crosshair date-time format
-//! (`DateTimeFormatter` with the reference's default `dd MMM 'yy` date format).
+//! Time-axis label formatting and crosshair date-time formatting (`ddd MMM dd, yyyy` default).
 //!
 //! The date-format pattern language is tokenized here (`localization.dateFormat`):
 //! `d`/`dd` day of month, `ddd` short weekday name, `M`/`MM`/`MMM`/`MMMM` month, `qq` quarter
@@ -259,8 +256,8 @@ pub const fn weekday_initials(language: ChartLanguage) -> [&'static str; 7] {
     }
 }
 
-/// The default `localization.dateFormat`.
-pub const DEFAULT_DATE_FORMAT: &str = "dd MMM 'yy";
+/// The default `localization.dateFormat` (`Mon Sep 29, 1997`).
+pub const DEFAULT_DATE_FORMAT: &str = "ddd MMM dd, yyyy";
 
 /// Built-in date-format patterns offered for time-scale crosshair and anchor labels.
 pub const SUPPORTED_DATE_FORMATS: &[&str] = &[
@@ -698,7 +695,7 @@ fn format_date_pattern_parts(
     out
 }
 
-/// Crosshair time label: the default `dd MMM 'yy` date format, plus `HH:MM` when the
+/// Crosshair time label: the default `ddd MMM dd, yyyy` date format, plus `HH:MM` when the
 /// time is visible.
 pub fn format_crosshair_time(ts: i64, time_visible: bool, seconds_visible: bool) -> String {
     format_crosshair_time_with(
@@ -850,11 +847,14 @@ mod tests {
 
     #[test]
     fn crosshair_format() {
-        assert_eq!(format_crosshair_time(TS, false, false), "25 Jun '18");
-        assert_eq!(format_crosshair_time(TS, true, false), "25 Jun '18   14:30");
+        assert_eq!(format_crosshair_time(TS, false, false), "Mon Jun 25, 2018");
+        assert_eq!(
+            format_crosshair_time(TS, true, false),
+            "Mon Jun 25, 2018   14:30"
+        );
         assert_eq!(
             format_crosshair_time(TS, true, true),
-            "25 Jun '18   14:30:45"
+            "Mon Jun 25, 2018   14:30:45"
         );
     }
 
