@@ -243,12 +243,14 @@ test("polar charts: slice and multi-series navigation, legend slice list", async
   await expect(radar_surface).toHaveAccessibleName("Interactive chart. 2 series. Press H for keyboard help.");
   const radar_live = radar.locator(".charts-a11y-live-region");
   await radar_surface.focus();
-  await press(page, radar_live, "ArrowRight", `subject ${subject.data[0].y}, ${subject.data[0].x}. Point 1 of ${subject.data.length}.`);
+  await press(page, radar_live, "ArrowRight", `${subject.title} ${subject.data[0].y}, ${subject.data[0].x}. Point 1 of ${subject.data.length}.`);
   await press(page, radar_live, "ArrowDown",
     `Baseline, series 2 of 2. Baseline ${baseline.data[0].y}, ${baseline.data[0].x}. Point 1 of ${baseline.data.length}.`);
   await press(page, radar_live, "ArrowUp",
-    `subject, series 1 of 2. subject ${subject.data[0].y}, ${subject.data[0].x}. Point 1 of ${subject.data.length}.`);
-  await expect(radar.getByRole("group", { name: "Chart legend" }).getByRole("button")).toHaveText(["subject", "Baseline"]);
+    `${subject.title}, series 1 of 2. ${subject.title} ${subject.data[0].y}, ${subject.data[0].x}. Point 1 of ${subject.data.length}.`);
+  await expect(radar.getByRole("group", { name: "Chart legend" }).getByRole("button")).toHaveText(
+    [subject.title, baseline.title].sort(),
+  );
   await expect_no_exposed_graphics(page);
 
   await expect_no_axe_violations(page);

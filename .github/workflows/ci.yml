@@ -193,7 +193,7 @@ jobs:
         continue-on-error: true
         working-directory: examples/web_demo
         run: |
-          bunx playwright test tests/backend_parity.spec.mjs --project=chromium --grep @machine
+          bunx playwright test tests/backend_parity.spec.mjs --project=chromium --grep "@machine"
           $referenceEvidenceExit = $LASTEXITCODE
           bunx playwright test tests/engine_bench.spec.mjs tests/frame_stats.spec.mjs tests/gpui_webgpu_matrix.spec.mjs tests/perf_gate.spec.mjs --project=chromium
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -203,7 +203,7 @@ jobs:
         id: machine-retention-evidence
         continue-on-error: true
         working-directory: examples/web_demo
-        run: bunx playwright test tests/retention.spec.mjs --project=chromium --grep @machine
+        run: bunx playwright test tests/retention.spec.mjs --project=chromium --grep "@machine"
       - uses: actions/upload-artifact@v7
         if: failure() || steps.machine-evidence.outcome == 'failure' || steps.machine-retention-evidence.outcome == 'failure'
         with:
