@@ -5457,7 +5457,7 @@ mod tests {
         // inside a full-opacity 1 CSS px border with square corners and a 1 device px row gap.
         let (r, g, b) = aeris_charts_core::style::LIGHT_NEGATIVE_RGB;
         let light_sell = Color::rgba(r, g, b, crate::frame::HISTOGRAM_ALPHA);
-        assert_eq!((r, g, b), (0xef, 0x69, 0x69));
+        assert_eq!((r, g, b), (0xf7, 0x52, 0x5f));
         assert!(
             prims.iter().any(
                 |primitive| matches!(primitive, Prim::Rect { color, .. } if *color == light_sell)

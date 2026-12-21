@@ -114,8 +114,8 @@ test("design tokens and chart theme projections match the supplied light/dark pa
     primary_active: "#0050b2",
     border_primary: "#c3c3c3",
     border_primary_hover: "#9b9b9b",
-    positive: "#1da46e",
-    negative: "#ef6969",
+    positive: "#089981",
+    negative: "#f7525f",
   });
   expect(light.chart).toEqual({
     background: "#ffffff",
@@ -125,8 +125,8 @@ test("design tokens and chart theme projections match the supplied light/dark pa
     grid: "#c3c3c3",
     crosshair: "#9b9b9b",
     crosshair_label: "#0b110d",
-    bullish: "#1da46e",
-    bearish: "#ef6969",
+    bullish: "#089981",
+    bearish: "#f7525f",
   });
 
   const dark = await read("dark");
@@ -153,8 +153,8 @@ test("design tokens and chart theme projections match the supplied light/dark pa
     primary_active: "#0050b2",
     border_primary: "#333333",
     border_primary_hover: "#444444",
-    positive: "#1da46e",
-    negative: "#ef6969",
+    positive: "#089981",
+    negative: "#f7525f",
   });
   expect(dark.chart).toEqual({
     background: "#141414",
@@ -164,8 +164,8 @@ test("design tokens and chart theme projections match the supplied light/dark pa
     grid: "#333333",
     crosshair: "#444444",
     crosshair_label: "#2e2e2e",
-    bullish: "#1da46e",
-    bearish: "#ef6969",
+    bullish: "#089981",
+    bearish: "#f7525f",
   });
 });
 
@@ -425,10 +425,10 @@ test("Series launches a readable tick-driven footprint preview", async ({ page }
     const options = window.__chart.series_order().find((series) => series.series_type() === "footprint").options();
     return { cell_mode: options.cell_mode, show_bar_summary: options.show_bar_summary, ask: options.ask_color };
   });
-  expect(await footprint_style()).toEqual({ cell_mode: "bid_ask_profile", show_bar_summary: true, ask: "#1da46e" });
+  expect(await footprint_style()).toEqual({ cell_mode: "bid_ask_profile", show_bar_summary: true, ask: "#089981" });
   await page.locator("#footprint_cell_mode").selectOption("delta_volume_split");
   await page.locator("#footprint_stats").uncheck();
-  expect(await footprint_style()).toEqual({ cell_mode: "delta_volume_split", show_bar_summary: false, ask: "#1da46e" });
+  expect(await footprint_style()).toEqual({ cell_mode: "delta_volume_split", show_bar_summary: false, ask: "#089981" });
 
   // Every style control reaches the engine through the public footprint options.
   const style_options = () => page.evaluate(() => {
@@ -596,7 +596,7 @@ test("hollow candles are a Series choice backed by the canonical candlestick ser
     kind: window.__main.series_type(),
     up: window.__main.options().up_color,
     down: window.__main.options().down_color,
-  }))).toEqual({ kind: "candlestick", up: "#1da46e", down: "#ef6969" });
+  }))).toEqual({ kind: "candlestick", up: "#089981", down: "#f7525f" });
 
   await page.locator('input[name="series"][value="histogram"]').check();
   expect(await page.evaluate(() => window.__main.series_type())).toBe("histogram");

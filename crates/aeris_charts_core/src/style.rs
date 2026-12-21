@@ -45,9 +45,9 @@ mod tests {
             (LIGHT_TEXT_TERTIARY_CSS, "#b8b8b8"),
             (LIGHT_TEXT_DIM_CSS, "#808080"),
             (LIGHT_TEXT_INVERSE_CSS, "#ffffff"),
-            (LIGHT_TEXT_POSITIVE_CSS, "#1da46e"),
-            (LIGHT_TEXT_NEGATIVE_CSS, "#ef6969"),
-            (LIGHT_TEXT_DANGER_CSS, "#ef6969"),
+            (LIGHT_TEXT_POSITIVE_CSS, "#089981"),
+            (LIGHT_TEXT_NEGATIVE_CSS, "#f7525f"),
+            (LIGHT_TEXT_DANGER_CSS, "#f7525f"),
             (LIGHT_TEXT_WARNING_CSS, "#ff6900"),
             (LIGHT_HOVER_BG_CSS, "#f2f2f2"),
             (LIGHT_ACTIVE_BG_CSS, "#ebebeb"),
@@ -57,7 +57,7 @@ mod tests {
             (LIGHT_PRIMARY_CSS, "#2563eb"),
             (LIGHT_PRIMARY_ACTIVE_CSS, "#0050b2"),
             (LIGHT_RING_PRIMARY_CSS, "#2563eb"),
-            (LIGHT_DANGER_CSS, "#ef6969"),
+            (LIGHT_DANGER_CSS, "#f7525f"),
             (LIGHT_DANGER_FOREGROUND_CSS, "#ffffff"),
             (LIGHT_WARNING_CSS, "#ff6900"),
             (LIGHT_WARNING_HOVER_CSS, "#e05c00"),
@@ -69,8 +69,8 @@ mod tests {
             (LIGHT_TONE_BLUE_CSS, "#1f6fc1"),
             (LIGHT_TONE_GOLD_CSS, "#9a6200"),
             (LIGHT_TONE_VIOLET_CSS, "#7a3fc4"),
-            (LIGHT_POSITIVE_CSS, "#1da46e"),
-            (LIGHT_NEGATIVE_CSS, "#ef6969"),
+            (LIGHT_POSITIVE_CSS, "#089981"),
+            (LIGHT_NEGATIVE_CSS, "#f7525f"),
         ];
         let dark = [
             (DARK_SURFACE_PRIMARY_CSS, "#141414"),
@@ -85,9 +85,9 @@ mod tests {
             (DARK_TEXT_TERTIARY_CSS, "#5c5c5c"),
             (DARK_TEXT_DIM_CSS, "#8c8c8c"),
             (DARK_TEXT_INVERSE_CSS, "#ffffff"),
-            (DARK_TEXT_POSITIVE_CSS, "#1da46e"),
-            (DARK_TEXT_NEGATIVE_CSS, "#ef6969"),
-            (DARK_TEXT_DANGER_CSS, "#ef6969"),
+            (DARK_TEXT_POSITIVE_CSS, "#089981"),
+            (DARK_TEXT_NEGATIVE_CSS, "#f7525f"),
+            (DARK_TEXT_DANGER_CSS, "#f7525f"),
             (DARK_TEXT_WARNING_CSS, "#ffb86a"),
             (DARK_HOVER_BG_CSS, "#272727"),
             (DARK_ACTIVE_BG_CSS, "#2e2e2e"),
@@ -97,7 +97,7 @@ mod tests {
             (DARK_PRIMARY_CSS, "#2563eb"),
             (DARK_PRIMARY_ACTIVE_CSS, "#0050b2"),
             (DARK_RING_PRIMARY_CSS, "#2563eb"),
-            (DARK_DANGER_CSS, "#ef6969"),
+            (DARK_DANGER_CSS, "#f7525f"),
             (DARK_DANGER_FOREGROUND_CSS, "#ffffff"),
             (DARK_WARNING_CSS, "#ff6900"),
             (DARK_WARNING_HOVER_CSS, "#ff7b1f"),
@@ -109,15 +109,15 @@ mod tests {
             (DARK_TONE_BLUE_CSS, "#68a5df"),
             (DARK_TONE_GOLD_CSS, "#d4a65a"),
             (DARK_TONE_VIOLET_CSS, "#b48ae6"),
-            (DARK_POSITIVE_CSS, "#1da46e"),
-            (DARK_NEGATIVE_CSS, "#ef6969"),
+            (DARK_POSITIVE_CSS, "#089981"),
+            (DARK_NEGATIVE_CSS, "#f7525f"),
         ];
         for (actual, expected) in light.into_iter().chain(dark) {
             assert_eq!(actual, expected);
         }
         assert_eq!(DEFAULT_WARNING_RGB, (0xff, 0x69, 0x00));
-        assert_eq!(DEFAULT_POSITIVE_RGB, (0x1d, 0xa4, 0x6e));
-        assert_eq!(DEFAULT_NEGATIVE_RGB, (0xef, 0x69, 0x69));
+        assert_eq!(DEFAULT_POSITIVE_RGB, (0x08, 0x99, 0x81));
+        assert_eq!(DEFAULT_NEGATIVE_RGB, (0xf7, 0x52, 0x5f));
         assert_eq!(DEFAULT_PRIMARY_RGB, (0x25, 0x63, 0xeb));
 
         // Derived `color-mix(in srgb, A p%, B)` tokens match exact sRGB rounding.

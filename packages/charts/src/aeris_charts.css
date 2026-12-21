@@ -85,9 +85,9 @@
   --tone-violet: #7a3fc4;
 
   /* Positive and negative */
-  --positive: #1da46e;
+  --positive: #089981;
   --positive-subtle: color-mix(in srgb, var(--positive) 12%, var(--surface-primary));
-  --negative: #ef6969;
+  --negative: #f7525f;
   --negative-subtle: color-mix(in srgb, var(--negative) 12%, var(--surface-primary));
 
   /* Radius */
