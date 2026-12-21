@@ -802,7 +802,6 @@
 
     <div class="group" id="time_scale_format_group" data-panel="appearance" data-caption="Time Scale">
       <h2>Time Scale</h2>
-      <label><input type="checkbox" id="day_of_week_toggle"> Day of week on labels</label>
       <label>Date format
         <select id="date_format_select"></select>
       </label>
@@ -2699,15 +2698,14 @@ document.getElementById("axis_text_color").addEventListener("input", (e) => {
   chart.apply_options({ layout: { textColor: e.target.value } });
 });
 
-// ---- Time Scale formatting: 19 built-in date formats, day-of-week prefix, 12h/24h ----
-const day_of_week_toggle = document.getElementById("day_of_week_toggle");
+// ---- Time Scale formatting: 19 built-in date formats (with weekday token), 12h/24h ----
 const date_format_select = document.getElementById("date_format_select");
 const time_hours_format_select = document.getElementById("time_hours_format_select");
 const time_visible_toggle = document.getElementById("time_visible_toggle");
 const seconds_visible_toggle = document.getElementById("seconds_visible_toggle");
 const time_locale_select = document.getElementById("time_locale_select");
 const supported_date_formats = chart.supported_date_formats();
-let current_date_format = "dd MMM 'yy";
+let current_date_format = "ddd dd MMM 'yy";
 
 function refresh_date_format_options() {
   date_format_select.replaceChildren();
@@ -2717,11 +2715,8 @@ function refresh_date_format_options() {
   }
 }
 refresh_date_format_options();
+chart.apply_options({ localization: { date_format: current_date_format } });
 
-day_of_week_toggle.addEventListener("change", () => {
-  chart.time_scale().apply_options({ day_of_week_on_labels: day_of_week_toggle.checked });
-  refresh_date_format_options();
-});
 date_format_select.addEventListener("change", () => {
   current_date_format = date_format_select.value;
   chart.apply_options({ localization: { date_format: current_date_format } });

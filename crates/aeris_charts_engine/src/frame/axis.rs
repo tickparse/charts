@@ -559,7 +559,6 @@ impl ChartEngine {
             self.time_visible,
             self.seconds_visible,
             &self.date_format,
-            self.day_of_week_on_labels,
             self.time_hours_format,
             &self.month_names,
             &self.weekday_names,

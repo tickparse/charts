@@ -2201,8 +2201,6 @@ pub struct ChartEngine {
     synced_first_time: Option<i64>,
     /// `localization.dateFormat` (default `dd MMM \'yy`): drives the crosshair time label.
     pub date_format: String,
-    /// Prepend the localized short weekday name (e.g. `Mon `) to time-scale date labels.
-    pub day_of_week_on_labels: bool,
     /// Hour convention (`24-hours` or `12-hours`) for time-scale ticks, crosshair time readouts,
     /// tooltips, and host clocks.
     pub time_hours_format: TimeHoursFormat,
@@ -2214,7 +2212,7 @@ pub struct ChartEngine {
     /// language's built-in tables; hosts may then inject locale-derived names (the wasm host
     /// builds them from `Intl.DateTimeFormat`).
     pub month_names: MonthNames,
-    /// Per-locale short weekday names (`Sun`..`Sat`) used when `day_of_week_on_labels` is true.
+    /// Per-locale short weekday names (`Sun`..`Sat`) used by the `ddd` date-format token.
     pub weekday_names: WeekdayNames,
     /// Series ids in stable order, bottom to top (topmost LAST — the reference's z-order, pane.ts
     /// `orderedSources`/`setSeriesOrder`). Live series only: removed slots leave the list.
@@ -2484,7 +2482,6 @@ impl ChartEngine {
             synced_last_time: None,
             synced_first_time: None,
             date_format: DEFAULT_DATE_FORMAT.to_string(),
-            day_of_week_on_labels: false,
             time_hours_format: TimeHoursFormat::default(),
             language: ChartLanguage::default(),
             month_names: MonthNames::default(),
@@ -3498,21 +3495,6 @@ impl ChartEngine {
         self.invalidate_frame_overlay();
     }
 
-    /// Whether short weekday names (e.g. `Mon `) are prepended to time-scale date labels.
-    #[must_use]
-    pub const fn day_of_week_on_labels(&self) -> bool {
-        self.day_of_week_on_labels
-    }
-
-    /// Toggle short weekday prefixes on time-scale crosshair and anchor date labels.
-    pub fn set_day_of_week_on_labels(&mut self, enabled: bool) {
-        if self.day_of_week_on_labels == enabled {
-            return;
-        }
-        self.day_of_week_on_labels = enabled;
-        self.invalidate_frame_overlay();
-    }
-
     /// Current hour display convention (`24-hours` or `12-hours`).
     #[must_use]
     pub const fn time_hours_format(&self) -> TimeHoursFormat {
@@ -3530,15 +3512,10 @@ impl ChartEngine {
     }
 
     /// Format the canonical sample date (`1997-09-29`, Monday, Q3) using `pattern` and the
-    /// chart's current `day_of_week_on_labels`, month names, and weekday names.
+    /// chart's current month names and weekday names.
     #[must_use]
     pub fn format_date_format_sample(&self, pattern: &str) -> String {
-        format_date_preset_sample(
-            pattern,
-            self.day_of_week_on_labels,
-            &self.month_names,
-            &self.weekday_names,
-        )
+        format_date_preset_sample(pattern, &self.month_names, &self.weekday_names)
     }
 
     /// Inject per-locale month-name tables (`localization.locale`): the 12 short and 12
@@ -3550,8 +3527,8 @@ impl ChartEngine {
         self.invalidate_frame_scene();
     }
 
-    /// Inject per-locale short weekday names (Sunday through Saturday) used when
-    /// `day_of_week_on_labels` is enabled.
+    /// Inject per-locale short weekday names (Sunday through Saturday) used by the `ddd`
+    /// date-format token.
     pub fn set_weekday_names(&mut self, short: [String; 7]) {
         self.weekday_names = WeekdayNames { short };
         self.invalidate_frame_overlay();
@@ -6416,9 +6393,6 @@ impl ChartEngine {
         if let Some(allow) = flag("allowBoldLabels") {
             self.set_allow_bold_labels(allow);
         }
-        if let Some(enabled) = flag("dayOfWeekOnLabels") {
-            self.set_day_of_week_on_labels(enabled);
-        }
         if let Some(hours_format) = time_scale
             .get("timeHoursFormat")
             .and_then(serde_json::Value::as_str)
@@ -6509,7 +6483,6 @@ impl ChartEngine {
             "right_offset_pixels": options.right_offset_pixels,
             "time_visible": self.time_visible,
             "seconds_visible": self.seconds_visible,
-            "day_of_week_on_labels": self.day_of_week_on_labels,
             "time_hours_format": self.time_hours_format.as_str(),
             "time_zone": self.time_zone_id(),
             "visible": self.time_axis_visible,

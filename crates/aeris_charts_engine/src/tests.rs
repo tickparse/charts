@@ -4484,24 +4484,22 @@ fn day_of_week_quarter_and_twelve_hour_formats_drive_axis_crosshair_and_clock() 
     chart.fit_content();
 
     // Defaults remain unchanged.
-    assert!(!chart.day_of_week_on_labels());
     assert_eq!(chart.time_hours_format(), TimeHoursFormat::TwentyFourHours);
     assert_eq!(chart.date_format(), "dd MMM 'yy");
     assert_eq!(SUPPORTED_DATE_FORMATS.len(), 19);
 
-    // Screenshot 3 & 4 patterns with day-of-week enabled.
-    chart.set_day_of_week_on_labels(true);
-    chart.set_date_format("dd/MM/yy");
+    // Built-in patterns include weekday (`ddd`) directly — no separate toggle needed.
+    chart.set_date_format("ddd dd/MM/yy");
     assert_eq!(
         crosshair_time_label(&mut chart, ts_am).as_deref(),
         Some("Mon 21/12/26   07:30")
     );
-    chart.set_date_format("MMM dd, yyyy");
+    chart.set_date_format("ddd MMM dd, yyyy");
     assert_eq!(
         crosshair_time_label(&mut chart, ts_am).as_deref(),
         Some("Mon Dec 21, 2026   07:30")
     );
-    chart.set_date_format("qq 'yy");
+    chart.set_date_format("ddd qq 'yy");
     assert_eq!(
         crosshair_time_label(&mut chart, ts_am).as_deref(),
         Some("Mon Q4 '26   07:30")
@@ -4509,7 +4507,7 @@ fn day_of_week_quarter_and_twelve_hour_formats_drive_axis_crosshair_and_clock() 
 
     // Switch to 12-hours via apply_options and verify crosshair, ticks, clock, and options JSON.
     chart
-        .apply_options(r#"{"timeScale":{"dayOfWeekOnLabels":true,"timeHoursFormat":"12-hours"}}"#)
+        .apply_options(r#"{"timeScale":{"timeHoursFormat":"12-hours"}}"#)
         .unwrap();
     assert_eq!(chart.time_hours_format(), TimeHoursFormat::TwelveHours);
     assert_eq!(
@@ -4549,12 +4547,11 @@ fn day_of_week_quarter_and_twelve_hour_formats_drive_axis_crosshair_and_clock() 
 
     let options: serde_json::Value =
         serde_json::from_str(&chart.time_scale_options_json()).unwrap();
-    assert_eq!(options["day_of_week_on_labels"], true);
     assert_eq!(options["time_hours_format"], "12-hours");
 
     // Language switch updates built-in weekday names and dropdown sample previews; host override wins.
     chart.set_language(ChartLanguage::German);
-    assert_eq!(chart.format_date_format_sample("qq 'yy"), "Mo Q3 '97");
+    assert_eq!(chart.format_date_format_sample("ddd qq 'yy"), "Mo Q3 '97");
     chart.set_weekday_names([
         "Su".into(),
         "Mn".into(),
@@ -4564,7 +4561,7 @@ fn day_of_week_quarter_and_twelve_hour_formats_drive_axis_crosshair_and_clock() 
         "Fr".into(),
         "Sa".into(),
     ]);
-    assert_eq!(chart.format_date_format_sample("qq yyyy"), "Mn Q3 1997");
+    assert_eq!(chart.format_date_format_sample("ddd qq yyyy"), "Mn Q3 1997");
 }
 
 // ---- last-price pulse defaults ----

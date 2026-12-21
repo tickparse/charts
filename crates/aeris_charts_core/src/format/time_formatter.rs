@@ -4,10 +4,10 @@
 //! (`DateTimeFormatter` with the reference's default `dd MMM 'yy` date format).
 //!
 //! The date-format pattern language is tokenized here (`localization.dateFormat`):
-//! `dd`/`d` day, `MM`/`M`/`MMM`/`MMMM` month, `qq` quarter (`Q1`–`Q4`), `yy`/`yyyy` year,
-//! with ICU-style `'…'` quoted literals (`''` is an escaped quote). Month and short weekday
-//! names come from per-locale tables (`localization.locale`); the headless default is English
-//! and hosts may inject `Intl`-derived names.
+//! `d`/`dd` day of month, `ddd` short weekday name, `M`/`MM`/`MMM`/`MMMM` month, `qq` quarter
+//! (`Q1`–`Q4`), `yy`/`yyyy` year, with ICU-style `'…'` quoted literals (`''` is an escaped quote).
+//! Month and short weekday names come from per-locale tables (`localization.locale`); the headless
+//! default is English and hosts may inject `Intl`-derived names.
 
 use std::sync::LazyLock;
 
@@ -264,25 +264,25 @@ pub const DEFAULT_DATE_FORMAT: &str = "dd MMM 'yy";
 
 /// Built-in date-format patterns offered for time-scale crosshair and anchor labels.
 pub const SUPPORTED_DATE_FORMATS: &[&str] = &[
-    "qq 'yy",
-    "qq yyyy",
-    "dd MMM 'yy",
-    "MMM 'yy",
-    "MMM dd, yyyy",
-    "MMM d, yyyy",
-    "MMM yyyy",
-    "MMM dd",
-    "dd MMM",
-    "yyyy-MM-dd",
-    "yy-MM-dd",
-    "yy/MM/dd",
-    "yyyy/MM/dd",
-    "dd-MM-yyyy",
-    "dd-MM-yy",
-    "dd/MM/yy",
-    "dd/MM/yyyy",
-    "MM/dd/yy",
-    "MM/dd/yyyy",
+    "ddd qq 'yy",
+    "ddd qq yyyy",
+    "ddd dd MMM 'yy",
+    "ddd MMM 'yy",
+    "ddd MMM dd, yyyy",
+    "ddd MMM d, yyyy",
+    "ddd MMM yyyy",
+    "ddd MMM dd",
+    "ddd dd MMM",
+    "ddd yyyy-MM-dd",
+    "ddd yy-MM-dd",
+    "ddd yy/MM/dd",
+    "ddd yyyy/MM/dd",
+    "ddd dd-MM-yyyy",
+    "ddd dd-MM-yy",
+    "ddd dd/MM/yy",
+    "ddd dd/MM/yyyy",
+    "ddd MM/dd/yy",
+    "ddd MM/dd/yyyy",
 ];
 
 /// Canonical sample UTC timestamp (`1997-09-29T00:00:00Z`, Monday, Q3) for formatting date-format
@@ -347,7 +347,7 @@ pub fn format_clock(
     }
 }
 
-/// Per-locale short weekday names (Sunday through Saturday) backing `day_of_week_on_labels`.
+/// Per-locale short weekday names (Sunday through Saturday) backing the `ddd` date-format token.
 /// The engine stays headless: hosts may inject `Intl`-derived names; the default is English.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WeekdayNames {
@@ -552,12 +552,12 @@ fn weekday_index_sunday_first(year: i32, month: u32, day: u32) -> usize {
 }
 
 /// Format a UTC timestamp through a `localization.dateFormat` pattern.
-/// Tokens: `d`/`dd` day of month, `M`/`MM` month number, `MMM` month short name, `MMMM` month
-/// long name, `qq` calendar quarter (`Q1`–`Q4`), `yy` two-digit year, `yyyy` four-digit year.
-/// ICU-style `'…'` spans are literal text (`''` is an escaped quote). An unterminated quote is
-/// literal and tokenization continues after it (`dd MMM 'yy`). Token runs longer than the forms
-/// above degrade gracefully: `d`/`M` runs pad to two digits at `dd`/`MM`, name forms cap at
-/// `MMMM`, and `y`/`q` runs other than the supported lengths pass through literally.
+/// Tokens: `d`/`dd` day of month, `ddd` short weekday name, `M`/`MM` month number, `MMM` month
+/// short name, `MMMM` month long name, `qq` calendar quarter (`Q1`–`Q4`), `yy` two-digit year,
+/// `yyyy` four-digit year. ICU-style `'…'` spans are literal text (`''` is an escaped quote). An
+/// unterminated quote is literal and tokenization continues after it (`dd MMM 'yy`). Token runs
+/// longer than the forms above degrade gracefully: `d` runs cap at `ddd`, `M` runs cap at `MMMM`,
+/// and `y`/`q` runs other than the supported lengths pass through literally.
 pub fn format_date_pattern(ts: i64, pattern: &str, months: &MonthNames) -> String {
     format_date_pattern_with_time_zone(ts, pattern, months, ChartTimeZone::default())
 }
@@ -568,62 +568,42 @@ pub fn format_date_pattern_with_time_zone(
     months: &MonthNames,
     time_zone: ChartTimeZone,
 ) -> String {
-    let parts = localized_parts(ts, time_zone);
-    format_date_pattern_parts(&parts, pattern, months)
+    format_date_with_options(ts, pattern, months, english_weekdays(), time_zone)
 }
 
-/// Format a UTC timestamp's date portion with optional short weekday prefix.
+/// Format a UTC timestamp's date portion with explicit month names, weekday names, and time zone.
 pub fn format_date_with_options(
     ts: i64,
     pattern: &str,
-    day_of_week_on_labels: bool,
     months: &MonthNames,
     weekdays: &WeekdayNames,
     time_zone: ChartTimeZone,
 ) -> String {
     let parts = localized_parts(ts, time_zone);
-    format_date_parts_with_weekday(&parts, pattern, day_of_week_on_labels, months, weekdays)
+    format_date_pattern_parts(&parts, pattern, months, weekdays)
 }
 
 /// Format the canonical sample date (`1997-09-29` UTC) for a date-format preset preview.
 pub fn format_date_preset_sample(
     pattern: &str,
-    day_of_week_on_labels: bool,
     months: &MonthNames,
     weekdays: &WeekdayNames,
 ) -> String {
     format_date_with_options(
         DATE_FORMAT_SAMPLE_TIMESTAMP,
         pattern,
-        day_of_week_on_labels,
         months,
         weekdays,
         ChartTimeZone::default(),
     )
 }
 
-fn format_date_parts_with_weekday(
+fn format_date_pattern_parts(
     parts: &LocalTimeParts,
     pattern: &str,
-    day_of_week_on_labels: bool,
     months: &MonthNames,
     weekdays: &WeekdayNames,
 ) -> String {
-    let date = format_date_pattern_parts(parts, pattern, months);
-    if !day_of_week_on_labels {
-        return date;
-    }
-    let weekday = &weekdays.short[weekday_index_sunday_first(parts.year, parts.month, parts.day)];
-    if weekday.is_empty() {
-        date
-    } else if date.is_empty() {
-        weekday.clone()
-    } else {
-        format!("{weekday} {date}")
-    }
-}
-
-fn format_date_pattern_parts(parts: &LocalTimeParts, pattern: &str, months: &MonthNames) -> String {
     let (year, month, day) = (i64::from(parts.year), parts.month, parts.day);
     let chars: Vec<char> = pattern.chars().collect();
     let mut out = String::new();
@@ -679,14 +659,16 @@ fn format_date_pattern_parts(parts: &LocalTimeParts, pattern: &str, months: &Mon
             run += 1;
         }
         match c {
-            'd' => {
-                if run == 1 {
-                    out.push_str(&day.to_string());
-                } else {
-                    out.push_str(&format!("{day:02}"));
-                    out.extend(std::iter::repeat_n('d', run - 2));
+            'd' => match run {
+                1 => out.push_str(&day.to_string()),
+                2 => out.push_str(&format!("{day:02}")),
+                _ => {
+                    let weekday =
+                        &weekdays.short[weekday_index_sunday_first(parts.year, month, day)];
+                    out.push_str(weekday);
+                    out.extend(std::iter::repeat_n('d', run - 3));
                 }
-            }
+            },
             'M' => match run {
                 1 => out.push_str(&month.to_string()),
                 2 => out.push_str(&format!("{month:02}")),
@@ -760,7 +742,6 @@ pub fn format_crosshair_time_with_time_zone(
         time_visible,
         seconds_visible,
         date_format,
-        false,
         TimeHoursFormat::TwentyFourHours,
         months,
         english_weekdays(),
@@ -774,20 +755,13 @@ pub fn format_crosshair_time_with_options(
     time_visible: bool,
     seconds_visible: bool,
     date_format: &str,
-    day_of_week_on_labels: bool,
     hours_format: TimeHoursFormat,
     months: &MonthNames,
     weekdays: &WeekdayNames,
     time_zone: ChartTimeZone,
 ) -> String {
     let parts = localized_parts(ts, time_zone);
-    let date = format_date_parts_with_weekday(
-        &parts,
-        date_format,
-        day_of_week_on_labels,
-        months,
-        weekdays,
-    );
+    let date = format_date_pattern_parts(&parts, date_format, months, weekdays);
     if !time_visible {
         return date;
     }
@@ -990,54 +964,55 @@ mod tests {
             civil_from_timestamp(DATE_FORMAT_SAMPLE_TIMESTAMP),
             (1997, 9, 29)
         );
-        let expected_without_weekday = [
-            ("qq 'yy", "Q3 '97"),
-            ("qq yyyy", "Q3 1997"),
-            ("dd MMM 'yy", "29 Sep '97"),
-            ("MMM 'yy", "Sep '97"),
-            ("MMM dd, yyyy", "Sep 29, 1997"),
-            ("MMM d, yyyy", "Sep 29, 1997"),
-            ("MMM yyyy", "Sep 1997"),
-            ("MMM dd", "Sep 29"),
-            ("dd MMM", "29 Sep"),
-            ("yyyy-MM-dd", "1997-09-29"),
-            ("yy-MM-dd", "97-09-29"),
-            ("yy/MM/dd", "97/09/29"),
-            ("yyyy/MM/dd", "1997/09/29"),
-            ("dd-MM-yyyy", "29-09-1997"),
-            ("dd-MM-yy", "29-09-97"),
-            ("dd/MM/yy", "29/09/97"),
-            ("dd/MM/yyyy", "29/09/1997"),
-            ("MM/dd/yy", "09/29/97"),
-            ("MM/dd/yyyy", "09/29/1997"),
+        let expected = [
+            ("ddd qq 'yy", "Mon Q3 '97"),
+            ("ddd qq yyyy", "Mon Q3 1997"),
+            ("ddd dd MMM 'yy", "Mon 29 Sep '97"),
+            ("ddd MMM 'yy", "Mon Sep '97"),
+            ("ddd MMM dd, yyyy", "Mon Sep 29, 1997"),
+            ("ddd MMM d, yyyy", "Mon Sep 29, 1997"),
+            ("ddd MMM yyyy", "Mon Sep 1997"),
+            ("ddd MMM dd", "Mon Sep 29"),
+            ("ddd dd MMM", "Mon 29 Sep"),
+            ("ddd yyyy-MM-dd", "Mon 1997-09-29"),
+            ("ddd yy-MM-dd", "Mon 97-09-29"),
+            ("ddd yy/MM/dd", "Mon 97/09/29"),
+            ("ddd yyyy/MM/dd", "Mon 1997/09/29"),
+            ("ddd dd-MM-yyyy", "Mon 29-09-1997"),
+            ("ddd dd-MM-yy", "Mon 29-09-97"),
+            ("ddd dd/MM/yy", "Mon 29/09/97"),
+            ("ddd dd/MM/yyyy", "Mon 29/09/1997"),
+            ("ddd MM/dd/yy", "Mon 09/29/97"),
+            ("ddd MM/dd/yyyy", "Mon 09/29/1997"),
         ];
-        assert_eq!(SUPPORTED_DATE_FORMATS.len(), expected_without_weekday.len());
-        for (&preset, &(pattern, expected)) in SUPPORTED_DATE_FORMATS
-            .iter()
-            .zip(expected_without_weekday.iter())
+        assert_eq!(SUPPORTED_DATE_FORMATS.len(), expected.len());
+        for (&preset, &(pattern, expected_text)) in
+            SUPPORTED_DATE_FORMATS.iter().zip(expected.iter())
         {
             assert_eq!(preset, pattern);
             assert_eq!(
-                format_date_preset_sample(pattern, false, english_months(), english_weekdays()),
-                expected,
+                format_date_preset_sample(pattern, english_months(), english_weekdays()),
+                expected_text,
                 "{pattern}"
             );
+            let without_weekday = pattern.strip_prefix("ddd ").unwrap();
+            let expected_no_weekday = expected_text.strip_prefix("Mon ").unwrap();
             assert_eq!(
-                format_date_preset_sample(pattern, true, english_months(), english_weekdays()),
-                format!("Mon {expected}"),
-                "{pattern} with weekday"
+                format_date_preset_sample(without_weekday, english_months(), english_weekdays()),
+                expected_no_weekday,
+                "{without_weekday}"
             );
         }
 
-        // Single-digit day distinguishes `MMM dd, yyyy` from `MMM d, yyyy`.
+        // Single-digit day distinguishes `ddd MMM dd, yyyy` from `ddd MMM d, yyyy`.
         let sep_5_1997 = days_from_civil(1997, 9, 5).unwrap() * 86_400;
         assert_eq!(
-            format_date_pattern(sep_5_1997, "MMM dd, yyyy", english_months()),
-            "Sep 05, 1997"
+            format_date_pattern(sep_5_1997, "ddd MMM dd, yyyy", english_months()),
+            "Fri Sep 05, 1997"
         );
         assert_eq!(
-            format_date_pattern(sep_5_1997, "MMM d, yyyy", english_months()),
-            "Sep 5, 1997"
+            format_date_pattern(sep_5_1997, "ddd MMM d, yyyy", english_months()),
+            "Fri Sep 5, 1997"
         );
     }
 
@@ -1135,8 +1110,7 @@ mod tests {
                 utc_monday,
                 true,
                 false,
-                "dd/MM/yy",
-                true,
+                "ddd dd/MM/yy",
                 TimeHoursFormat::TwentyFourHours,
                 english_months(),
                 english_weekdays(),
@@ -1149,8 +1123,7 @@ mod tests {
                 utc_monday,
                 true,
                 false,
-                "dd/MM/yy",
-                true,
+                "ddd dd/MM/yy",
                 TimeHoursFormat::TwelveHours,
                 english_months(),
                 english_weekdays(),
