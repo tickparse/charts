@@ -800,6 +800,36 @@
       <label>separator <input type="color" id="pane_separator_color" value="#f1f1f1" title="Pane divider color — follows the axis border color (theme-aware) until you pin an explicit one"></label>
     </div>
 
+    <div class="group" id="time_scale_format_group" data-panel="appearance" data-caption="Time Scale">
+      <h2>Time Scale</h2>
+      <label><input type="checkbox" id="day_of_week_toggle"> Day of week on labels</label>
+      <label>Date format
+        <select id="date_format_select"></select>
+      </label>
+      <label>Time hours format
+        <select id="time_hours_format_select">
+          <option value="24-hours" selected>24-hours</option>
+          <option value="12-hours">12-hours</option>
+        </select>
+      </label>
+      <label><input type="checkbox" id="time_visible_toggle" checked> Show time</label>
+      <label><input type="checkbox" id="seconds_visible_toggle"> Show seconds</label>
+      <label>Locale
+        <select id="time_locale_select">
+          <option value="en-US" selected>English (en-US)</option>
+          <option value="de-DE">Deutsch (de-DE)</option>
+          <option value="es-ES">Español (es-ES)</option>
+          <option value="fr-FR">Français (fr-FR)</option>
+          <option value="pt-BR">Português (pt-BR)</option>
+          <option value="ru-RU">Русский (ru-RU)</option>
+          <option value="hi-IN">हिन्दी (hi-IN)</option>
+          <option value="zh-CN">中文 (zh-CN)</option>
+          <option value="ja-JP">日本語 (ja-JP)</option>
+          <option value="ko-KR">한국어 (ko-KR)</option>
+        </select>
+      </label>
+    </div>
+
     <!-- watermark (reference v4 shape) -->
     <div class="group" id="watermark_group" data-panel="appearance" data-caption="Watermark">
       <h2>Watermark</h2>
@@ -2667,6 +2697,47 @@ document.getElementById("axis_border_color").addEventListener("input", apply_axi
 document.getElementById("axis_border_visible").addEventListener("change", apply_axis_border);
 document.getElementById("axis_text_color").addEventListener("input", (e) => {
   chart.apply_options({ layout: { textColor: e.target.value } });
+});
+
+// ---- Time Scale formatting: 19 built-in date formats, day-of-week prefix, 12h/24h ----
+const day_of_week_toggle = document.getElementById("day_of_week_toggle");
+const date_format_select = document.getElementById("date_format_select");
+const time_hours_format_select = document.getElementById("time_hours_format_select");
+const time_visible_toggle = document.getElementById("time_visible_toggle");
+const seconds_visible_toggle = document.getElementById("seconds_visible_toggle");
+const time_locale_select = document.getElementById("time_locale_select");
+const supported_date_formats = chart.supported_date_formats();
+let current_date_format = "dd MMM 'yy";
+
+function refresh_date_format_options() {
+  date_format_select.replaceChildren();
+  for (const pattern of supported_date_formats) {
+    const label = chart.format_date_format_sample(pattern);
+    date_format_select.add(new Option(label, pattern, false, pattern === current_date_format));
+  }
+}
+refresh_date_format_options();
+
+day_of_week_toggle.addEventListener("change", () => {
+  chart.time_scale().apply_options({ day_of_week_on_labels: day_of_week_toggle.checked });
+  refresh_date_format_options();
+});
+date_format_select.addEventListener("change", () => {
+  current_date_format = date_format_select.value;
+  chart.apply_options({ localization: { date_format: current_date_format } });
+});
+time_hours_format_select.addEventListener("change", () => {
+  chart.time_scale().apply_options({ time_hours_format: time_hours_format_select.value });
+});
+time_visible_toggle.addEventListener("change", () => {
+  chart.time_scale().apply_options({ time_visible: time_visible_toggle.checked });
+});
+seconds_visible_toggle.addEventListener("change", () => {
+  chart.time_scale().apply_options({ seconds_visible: seconds_visible_toggle.checked });
+});
+time_locale_select.addEventListener("change", () => {
+  chart.apply_options({ localization: { locale: time_locale_select.value } });
+  refresh_date_format_options();
 });
 
 // ---- watermark (reference v4 shape) — drawn on the overlay above the series ----
