@@ -1938,6 +1938,9 @@ export type series_change_handler = (event: series_change_event) => void;
 /** Receives the patch passed to {@link chart_api.apply_options} (theme/border retokening). */
 export type options_change_handler = (options: deep_partial<chart_options>) => void;
 
+/** Hour display convention for time-scale ticks, crosshair time readouts, tooltips, and clocks. */
+export type time_hours_format = "24-hours" | "12-hours";
+
 export interface time_scale_options {
   /** Distance between adjacent bars in CSS pixels. */
   bar_spacing: number;
@@ -1953,6 +1956,10 @@ export interface time_scale_options {
   time_visible?: boolean;
   /** Include seconds when the time is shown (reference `secondsVisible`). */
   seconds_visible?: boolean;
+  /** Prepend the localized short weekday name (e.g. `Mon `) to time-scale date labels (default `false`). */
+  day_of_week_on_labels?: boolean;
+  /** Hour display convention (`"24-hours"` default or `"12-hours"` with AM/PM). */
+  time_hours_format?: time_hours_format;
   /** Prevent scrolling past the first data point on the left (reference `fixLeftEdge`). */
   fix_left_edge?: boolean;
   /** Prevent scrolling past the last data point on the right (reference `fixRightEdge`). */
@@ -2098,9 +2105,9 @@ export interface localization_options {
    */
   locale?: string;
   /**
-   * Date formatting string. Can contain `yyyy`, `yy`, `MMMM`, `MMM`, `MM` and `dd` literals
-   * which will be replaced with the corresponding date's value. Ignored when `time_formatter`
-   * is specified (reference `localization.dateFormat`, default `'dd MMM \'yy'`).
+   * Date formatting string. Can contain `yyyy`, `yy`, `qq` (quarter `Q1`–`Q4`), `MMMM`, `MMM`,
+   * `MM`, `M`, `dd`, and `d` tokens (with `'…'` quoted literals) which will be replaced with the
+   * corresponding date's value. Ignored when `time_formatter` is specified (default `'dd MMM \'yy'`).
    */
   date_format?: string;
   /** Format any non-percentage price label (axis ticks, last-value badge, crosshair, price lines). */
@@ -4633,6 +4640,10 @@ export interface chart_api {
   clear_session_zones(): boolean;
   /** Built-in TradingView-parity IANA timezone identifiers (any valid IANA timezone is also accepted by `set_session_zones`). */
   supported_time_zones(): string[];
+  /** Built-in date-format pattern presets for time-scale crosshair and anchor labels. */
+  supported_date_formats(): string[];
+  /** Format the canonical sample date (`1997-09-29`, Monday, Q3) with `pattern` and the chart's current weekday/locale settings. */
+  format_date_format_sample(pattern: string): string;
   /** Add a Multi-Timeframe (MTF) indicator computed on UTC-aligned `interval_seconds` bars and projected as non-repainting steps (zero lookahead). */
   add_mtf_indicator(
     source: series_api,

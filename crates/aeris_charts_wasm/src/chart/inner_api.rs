@@ -1629,19 +1629,40 @@ impl ChartInner {
         self.engine.set_allow_bold_labels(allow);
     }
 
-    /// reference `localization.dateFormat` (default `dd MMM \'yy`): the crosshair time-label
-    /// pattern. Tokens `dd`/`d`, `MM`/`M`/`MMM`/`MMMM`, `yy`/`yyyy` with `'…'` quoting.
+    /// `localization.dateFormat` (default `dd MMM \'yy`): the crosshair time-label
+    /// pattern. Tokens `dd`/`d`, `MM`/`M`/`MMM`/`MMMM`, `qq`, `yy`/`yyyy` with `'…'` quoting.
     pub fn set_date_format(&mut self, pattern: &str) {
         self.engine.set_date_format(pattern);
     }
 
-    /// reference `localization.locale` (default the browser language): switch the engine's display
+    /// Prepend the localized short weekday name (e.g. `Mon `) to time-scale date labels.
+    pub fn set_day_of_week_on_labels(&mut self, enabled: bool) {
+        self.engine.set_day_of_week_on_labels(enabled);
+    }
+
+    /// Set the hour display convention (`"24-hours"` or `"12-hours"`).
+    pub fn set_time_hours_format(&mut self, format: &str) -> bool {
+        let Some(parsed) = aeris_charts_engine::TimeHoursFormat::parse(format) else {
+            web_sys::console::warn_1(
+                &format!(
+                    "aeris_charts: set_time_hours_format ignored unsupported format {format:?}"
+                )
+                .into(),
+            );
+            return false;
+        };
+        self.engine.set_time_hours_format(parsed);
+        true
+    }
+
+    /// `localization.locale` (default the browser language): switch the engine's display
     /// language from the primary subtag of the BCP 47 tag, case-insensitively (`en`, `de`,
     /// `es`, `fr`, `pt`, `ru`, `hi`, `zh`, `ja` or `ko`, so `pt-BR` selects Portuguese and
-    /// `zh-Hans-CN` Simplified Chinese; any other tag selects English), then regenerate the engine's month-name tables (12 short + 12 long) from
-    /// `Intl.DateTimeFormat` so the date-format `MMM`/`MMMM` tokens and the month tick labels
+    /// `zh-Hans-CN` Simplified Chinese; any other tag selects English), then regenerate the
+    /// engine's month-name tables (12 short + 12 long) and short weekday names (7) from
+    /// `Intl.DateTimeFormat` so the date-format tokens, weekday prefixes, and month tick labels
     /// follow the exact browser locale. An invalid/unsupported tag still switches the engine
-    /// language, then warns and keeps the language's built-in month tables.
+    /// language, then warns and keeps the language's built-in tables.
     pub fn set_locale(&mut self, locale: &str) {
         self.engine
             .set_language(aeris_charts_engine::ChartLanguage::from_tag(locale));
@@ -1652,6 +1673,9 @@ impl ChartInner {
             return;
         };
         self.engine.set_month_names(short, long);
+        if let Some(weekdays) = locale_weekday_names(locale) {
+            self.engine.set_weekday_names(weekdays);
+        }
     }
 
     /// reference v5.2 `ISeriesApi.pop(count)`: remove the last `count` data points (clamped to the
@@ -2847,6 +2871,51 @@ fn locale_month_names(locale: &str) -> Option<([String; 12], [String; 12])> {
             .and_then(|v| v.as_string())?;
     }
     Some((short, long))
+}
+
+/// Build a weekday-formatting `Intl.DateTimeFormat` for `locale` (`{weekday: "short", timeZone: "UTC"}`).
+fn intl_weekday_format(locale: &str) -> Option<js_sys::Intl::DateTimeFormat> {
+    let intl = js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str("Intl")).ok()?;
+    let ctor = js_sys::Reflect::get(&intl, &JsValue::from_str("DateTimeFormat"))
+        .ok()?
+        .dyn_into::<js_sys::Function>()
+        .ok()?;
+    let options = js_sys::Object::new();
+    js_sys::Reflect::set(
+        &options,
+        &JsValue::from_str("weekday"),
+        &JsValue::from_str("short"),
+    )
+    .ok()?;
+    js_sys::Reflect::set(
+        &options,
+        &JsValue::from_str("timeZone"),
+        &JsValue::from_str("UTC"),
+    )
+    .ok()?;
+    let locales = js_sys::Array::of1(&JsValue::from_str(locale));
+    let args = js_sys::Array::of2(&locales, &options);
+    js_sys::Reflect::construct(&ctor, &args)
+        .ok()?
+        .dyn_into::<js_sys::Intl::DateTimeFormat>()
+        .ok()
+}
+
+/// The 7 short weekday names (Sunday through Saturday) for `locale` from `Intl.DateTimeFormat`.
+fn locale_weekday_names(locale: &str) -> Option<[String; 7]> {
+    let fmt = intl_weekday_format(locale)?;
+    let fmt_fn = fmt.format();
+    let mut short: [String; 7] = Default::default();
+    // 2024-01-01 was Monday; +6 days is Sunday 2024-01-07T12:00:00Z.
+    for (day, slot) in short.iter_mut().enumerate() {
+        let ms = LOCALE_MONTH_YEAR0_MS + (6.5 + day as f64) * 86_400_000.0;
+        let date = js_sys::Date::new(&JsValue::from_f64(ms));
+        *slot = fmt_fn
+            .call1(&JsValue::UNDEFINED, &date)
+            .ok()
+            .and_then(|v| v.as_string())?;
+    }
+    Some(short)
 }
 
 /// Fire a detached primitive's `detached` hook (shared by the series-primitive detach paths);

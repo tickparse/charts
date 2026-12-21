@@ -5,7 +5,7 @@ use crate::native_primitives::{
     NativeSeriesPrimitiveKind, OverlayPriceScaleSide,
 };
 use aeris_charts_core::format::time_formatter::{
-    TickMarkType, format_date_pattern_with_time_zone, format_tick_label_with_time_zone,
+    TickMarkType, format_date_pattern_with_time_zone, format_tick_label_with_options,
 };
 use aeris_charts_render::draw_list::TextAlign;
 
@@ -252,11 +252,12 @@ impl ChartEngine {
                         ),
                     ];
                     if state.options.show_time {
-                        lines.push(format_tick_label_with_time_zone(
+                        lines.push(format_tick_label_with_options(
                             item.3,
                             TickMarkType::Time,
                             &self.month_names,
                             self.time_zone,
+                            self.time_hours_format,
                         ));
                     }
                     lines

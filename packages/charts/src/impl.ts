@@ -3727,6 +3727,10 @@ class time_scale_impl implements time_scale_api {
     if (options.right_offset_pixels !== undefined) this.chart.wasm.set_right_offset_pixels(options.right_offset_pixels);
     if (options.time_visible !== undefined) this.chart.wasm.set_time_visible(options.time_visible);
     if (options.seconds_visible !== undefined) this.chart.wasm.set_seconds_visible(options.seconds_visible);
+    if (options.day_of_week_on_labels !== undefined)
+      this.chart.wasm.set_day_of_week_on_labels(options.day_of_week_on_labels);
+    if (options.time_hours_format !== undefined)
+      this.chart.wasm.set_time_hours_format(options.time_hours_format);
     if (options.fix_left_edge !== undefined) this.chart.wasm.set_fix_left_edge(options.fix_left_edge);
     if (options.fix_right_edge !== undefined) this.chart.wasm.set_fix_right_edge(options.fix_right_edge);
     if (options.lock_visible_time_range_on_resize !== undefined)
@@ -6619,6 +6623,12 @@ export class chart_impl implements chart_api {
   }
   supported_time_zones(): string[] {
     return JSON.parse(this.wasm.supported_time_zones_json()) as string[];
+  }
+  supported_date_formats(): string[] {
+    return JSON.parse(this.wasm.supported_date_formats_json()) as string[];
+  }
+  format_date_format_sample(pattern: string): string {
+    return this.wasm.format_date_format_sample(pattern);
   }
   add_mtf_indicator(
     source: series_api,

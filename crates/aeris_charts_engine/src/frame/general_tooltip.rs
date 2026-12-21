@@ -231,15 +231,20 @@ impl ChartEngine {
             &self.month_names,
             self.time_zone,
         );
-        let time = format_tick_label_with_time_zone(
-            seconds,
-            TickMarkType::Time,
-            &self.month_names,
-            self.time_zone,
+        let is_midnight = self.time_zone.local_parts(seconds).map_or_else(
+            || seconds.rem_euclid(86_400) < 60,
+            |parts| parts.hour == 0 && parts.minute == 0,
         );
-        Some(if time == "00:00" {
+        Some(if is_midnight {
             date
         } else {
+            let time = format_tick_label_with_options(
+                seconds,
+                TickMarkType::Time,
+                &self.month_names,
+                self.time_zone,
+                self.time_hours_format,
+            );
             format!("{date}   {time}")
         })
     }

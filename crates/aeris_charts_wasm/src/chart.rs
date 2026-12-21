@@ -4663,6 +4663,21 @@ impl AerisChart {
             .unwrap_or_else(|_| "[]".to_string())
     }
 
+    /// Built-in date-format pattern presets as a JSON string array.
+    pub fn supported_date_formats_json(&self) -> String {
+        serde_json::to_string(aeris_charts_engine::SUPPORTED_DATE_FORMATS)
+            .unwrap_or_else(|_| "[]".to_string())
+    }
+
+    /// Format the canonical sample date (`1997-09-29`, Monday, Q3) using `pattern` and the
+    /// chart's current `day_of_week_on_labels`, month names, and weekday names.
+    pub fn format_date_format_sample(&self, pattern: &str) -> String {
+        self.inner
+            .borrow()
+            .engine
+            .format_date_format_sample(pattern)
+    }
+
     /// reference `timeScale.minBarSpacing` (CSS px).
     pub fn set_min_bar_spacing(&mut self, spacing: f64) {
         self.inner.borrow_mut().set_min_bar_spacing(spacing);
@@ -4736,6 +4751,16 @@ impl AerisChart {
     /// pattern. Tokens: `dd`/`d`, `MM`/`M`/`MMM`/`MMMM`, `yy`/`yyyy`, `'…'` quoted literals.
     pub fn set_date_format(&mut self, pattern: &str) {
         self.inner.borrow_mut().set_date_format(pattern);
+    }
+
+    /// Prepend the localized short weekday name (e.g. `Mon `) to time-scale date labels.
+    pub fn set_day_of_week_on_labels(&mut self, enabled: bool) {
+        self.inner.borrow_mut().set_day_of_week_on_labels(enabled);
+    }
+
+    /// Set the hour display convention (`"24-hours"` or `"12-hours"`).
+    pub fn set_time_hours_format(&mut self, format: &str) -> bool {
+        self.inner.borrow_mut().set_time_hours_format(format)
     }
 
     /// reference `localization.locale`: regenerate the engine's month-name tables from

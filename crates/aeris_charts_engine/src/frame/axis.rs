@@ -554,12 +554,15 @@ impl ChartEngine {
         {
             return s;
         }
-        format_crosshair_time_with_time_zone(
+        format_crosshair_time_with_options(
             ts,
             self.time_visible,
             self.seconds_visible,
             &self.date_format,
+            self.day_of_week_on_labels,
+            self.time_hours_format,
             &self.month_names,
+            &self.weekday_names,
             self.time_zone,
         )
     }
@@ -790,7 +793,13 @@ impl ChartEngine {
                     .and_then(|formatter| formatter(ts, kind as u8));
                 let built_in = custom_text.is_none();
                 let text = custom_text.unwrap_or_else(|| {
-                    format_tick_label_with_time_zone(ts, kind, &self.month_names, self.time_zone)
+                    format_tick_label_with_options(
+                        ts,
+                        kind,
+                        &self.month_names,
+                        self.time_zone,
+                        self.time_hours_format,
+                    )
                 });
                 if kind == TickMarkType::Year
                     && built_in

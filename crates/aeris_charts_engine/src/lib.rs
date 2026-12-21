@@ -313,7 +313,12 @@ pub use workspace::{SplitDirection, Workspace, WorkspaceError, WorkspaceLayout};
 
 use aeris_charts_core::TimePointIndex;
 use aeris_charts_core::format::price_formatter::PriceFormatter;
-use aeris_charts_core::format::time_formatter::{DEFAULT_DATE_FORMAT, MonthNames};
+use aeris_charts_core::format::time_formatter::{
+    DEFAULT_DATE_FORMAT, MonthNames, format_clock, format_date_preset_sample,
+};
+pub use aeris_charts_core::format::time_formatter::{
+    SUPPORTED_DATE_FORMATS, TimeHoursFormat, WeekdayNames,
+};
 pub use aeris_charts_core::language::ChartLanguage;
 use aeris_charts_core::model::data_layer::{
     DataLayer, DataLayerMemoryUsage, MergedTimeMapping, SeriesId, SeriesIdError,
@@ -2194,16 +2199,23 @@ pub struct ChartEngine {
     synced_time_points_generation: u64,
     synced_last_time: Option<i64>,
     synced_first_time: Option<i64>,
-    /// reference `localization.dateFormat` (default `dd MMM \'yy`): drives the crosshair time label.
+    /// `localization.dateFormat` (default `dd MMM \'yy`): drives the crosshair time label.
     pub date_format: String,
+    /// Prepend the localized short weekday name (e.g. `Mon `) to time-scale date labels.
+    pub day_of_week_on_labels: bool,
+    /// Hour convention (`24-hours` or `12-hours`) for time-scale ticks, crosshair time readouts,
+    /// tooltips, and host clocks.
+    pub time_hours_format: TimeHoursFormat,
     /// The display language of every engine-generated text (drawing and indicator labels,
     /// trading overlay, measure and countdown text, legend fallbacks). English is the default.
     pub(crate) language: ChartLanguage,
-    /// Per-locale month-name tables (reference `localization.locale`) used by the date-format
+    /// Per-locale month-name tables (`localization.locale`) used by the date-format
     /// `MMM`/`MMMM` tokens and the month tick labels. `set_language` installs the
     /// language's built-in tables; hosts may then inject locale-derived names (the wasm host
     /// builds them from `Intl.DateTimeFormat`).
     pub month_names: MonthNames,
+    /// Per-locale short weekday names (`Sun`..`Sat`) used when `day_of_week_on_labels` is true.
+    pub weekday_names: WeekdayNames,
     /// Series ids in stable order, bottom to top (topmost LAST — the reference's z-order, pane.ts
     /// `orderedSources`/`setSeriesOrder`). Live series only: removed slots leave the list.
     /// This is the saved ordering: insertion order until an explicit `set_series_order`
@@ -2472,8 +2484,11 @@ impl ChartEngine {
             synced_last_time: None,
             synced_first_time: None,
             date_format: DEFAULT_DATE_FORMAT.to_string(),
+            day_of_week_on_labels: false,
+            time_hours_format: TimeHoursFormat::default(),
             language: ChartLanguage::default(),
             month_names: MonthNames::default(),
+            weekday_names: WeekdayNames::default(),
             series_order,
             series_order_explicit: false,
             hovered_series: None,
@@ -3458,28 +3473,88 @@ impl ChartEngine {
         let Some(parts) = self.time_zone.local_parts(utc_seconds) else {
             return "--:--".to_string();
         };
-        let clock = if show_seconds {
-            format!("{:02}:{:02}:{:02}", parts.hour, parts.minute, parts.second)
-        } else {
-            format!("{:02}:{:02}", parts.hour, parts.minute)
-        };
+        let clock = format_clock(
+            parts.hour,
+            parts.minute,
+            show_seconds.then_some(parts.second),
+            self.time_hours_format,
+        );
         format!("{clock} {}", self.time_zone.abbreviation(utc_seconds))
     }
 
-    /// reference `localization.dateFormat` (default `dd MMM \'yy`): the pattern driving the
-    /// crosshair time label. Ignored while a host `timeFormatter` is installed (reference parity).
+    /// Current `localization.dateFormat` pattern.
+    #[must_use]
+    pub fn date_format(&self) -> &str {
+        &self.date_format
+    }
+
+    /// `localization.dateFormat` (default `dd MMM \'yy`): the pattern driving the
+    /// crosshair time label. Ignored while a host `timeFormatter` is installed.
     pub fn set_date_format(&mut self, pattern: &str) {
+        if self.date_format == pattern {
+            return;
+        }
         self.date_format = pattern.to_string();
         self.invalidate_frame_overlay();
     }
 
-    /// Inject per-locale month-name tables (reference `localization.locale`): the 12 short and 12
+    /// Whether short weekday names (e.g. `Mon `) are prepended to time-scale date labels.
+    #[must_use]
+    pub const fn day_of_week_on_labels(&self) -> bool {
+        self.day_of_week_on_labels
+    }
+
+    /// Toggle short weekday prefixes on time-scale crosshair and anchor date labels.
+    pub fn set_day_of_week_on_labels(&mut self, enabled: bool) {
+        if self.day_of_week_on_labels == enabled {
+            return;
+        }
+        self.day_of_week_on_labels = enabled;
+        self.invalidate_frame_overlay();
+    }
+
+    /// Current hour display convention (`24-hours` or `12-hours`).
+    #[must_use]
+    pub const fn time_hours_format(&self) -> TimeHoursFormat {
+        self.time_hours_format
+    }
+
+    /// Set the hour display convention for time-scale ticks, crosshair time readouts, tooltips,
+    /// and host clocks.
+    pub fn set_time_hours_format(&mut self, format: TimeHoursFormat) {
+        if self.time_hours_format == format {
+            return;
+        }
+        self.time_hours_format = format;
+        self.invalidate_frame_scene();
+    }
+
+    /// Format the canonical sample date (`1997-09-29`, Monday, Q3) using `pattern` and the
+    /// chart's current `day_of_week_on_labels`, month names, and weekday names.
+    #[must_use]
+    pub fn format_date_format_sample(&self, pattern: &str) -> String {
+        format_date_preset_sample(
+            pattern,
+            self.day_of_week_on_labels,
+            &self.month_names,
+            &self.weekday_names,
+        )
+    }
+
+    /// Inject per-locale month-name tables (`localization.locale`): the 12 short and 12
     /// long month names used by the date-format `MMM`/`MMMM` tokens and the month tick
     /// labels. The engine stays headless — hosts derive the names (the wasm host uses
     /// `Intl.DateTimeFormat`); the default is the chart language's built-in table.
     pub fn set_month_names(&mut self, short: [String; 12], long: [String; 12]) {
         self.month_names = MonthNames { short, long };
         self.invalidate_frame_scene();
+    }
+
+    /// Inject per-locale short weekday names (Sunday through Saturday) used when
+    /// `day_of_week_on_labels` is enabled.
+    pub fn set_weekday_names(&mut self, short: [String; 7]) {
+        self.weekday_names = WeekdayNames { short };
+        self.invalidate_frame_overlay();
     }
 
     /// The chart's display language. English is the default.
@@ -3489,10 +3564,10 @@ impl ChartEngine {
 
     /// Set the display language of every engine-generated text: drawing and indicator titles and
     /// settings labels, the trading overlay, measure and countdown text, legend fallbacks, and
-    /// the built-in month-name tables (installed here; a host can still override them through
-    /// [`Self::set_month_names`]). A no-op when unchanged. Host-supplied strings — series titles
-    /// set through options, drawing text, category labels — are never translated, and an
-    /// indicator title the host overrode survives the switch.
+    /// the built-in month/weekday name tables (installed here; a host can still override them
+    /// through [`Self::set_month_names`] and [`Self::set_weekday_names`]). A no-op when unchanged.
+    /// Host-supplied strings — series titles set through options, drawing text, category labels —
+    /// are never translated, and an indicator title the host overrode survives the switch.
     pub fn set_language(&mut self, language: ChartLanguage) {
         if self.language == language {
             return;
@@ -3500,6 +3575,7 @@ impl ChartEngine {
         let previous = self.language;
         self.language = language;
         self.month_names = MonthNames::of(language);
+        self.weekday_names = WeekdayNames::of(language);
         self.retitle_language_owned_series(previous);
         // Label widths change with the language, so host-measured drawing text and trading
         // chips must be measured again.
@@ -6340,6 +6416,16 @@ impl ChartEngine {
         if let Some(allow) = flag("allowBoldLabels") {
             self.set_allow_bold_labels(allow);
         }
+        if let Some(enabled) = flag("dayOfWeekOnLabels") {
+            self.set_day_of_week_on_labels(enabled);
+        }
+        if let Some(hours_format) = time_scale
+            .get("timeHoursFormat")
+            .and_then(serde_json::Value::as_str)
+            .and_then(TimeHoursFormat::parse)
+        {
+            self.set_time_hours_format(hours_format);
+        }
     }
 
     /// Route a `localization` options patch: `dateFormat` drives the crosshair time label
@@ -6423,6 +6509,8 @@ impl ChartEngine {
             "right_offset_pixels": options.right_offset_pixels,
             "time_visible": self.time_visible,
             "seconds_visible": self.seconds_visible,
+            "day_of_week_on_labels": self.day_of_week_on_labels,
+            "time_hours_format": self.time_hours_format.as_str(),
             "time_zone": self.time_zone_id(),
             "visible": self.time_axis_visible,
             "ticks_visible": self.time_ticks_visible,

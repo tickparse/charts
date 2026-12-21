@@ -4464,6 +4464,109 @@ fn injected_locale_month_names_drive_labels() {
     );
 }
 
+#[test]
+fn day_of_week_quarter_and_twelve_hour_formats_drive_axis_crosshair_and_clock() {
+    // 2026-12-21T07:30:00Z (Monday) and 2026-12-21T14:30:45Z (Monday).
+    let ts_am = 1_797_838_200.0;
+    let ts_pm = 1_797_863_445.0;
+    let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+    chart
+        .set_series_data(
+            0,
+            &[ts_am, ts_am + 3600.0, ts_pm],
+            &[10.0, 11.0, 12.0],
+            &[10.0, 11.0, 12.0],
+            &[10.0, 11.0, 12.0],
+            &[10.0, 11.0, 12.0],
+        )
+        .unwrap();
+    chart.time_scale.set_width(800.0);
+    chart.fit_content();
+
+    // Defaults remain unchanged.
+    assert!(!chart.day_of_week_on_labels());
+    assert_eq!(chart.time_hours_format(), TimeHoursFormat::TwentyFourHours);
+    assert_eq!(chart.date_format(), "dd MMM 'yy");
+    assert_eq!(SUPPORTED_DATE_FORMATS.len(), 19);
+
+    // Screenshot 3 & 4 patterns with day-of-week enabled.
+    chart.set_day_of_week_on_labels(true);
+    chart.set_date_format("dd/MM/yy");
+    assert_eq!(
+        crosshair_time_label(&mut chart, ts_am).as_deref(),
+        Some("Mon 21/12/26   07:30")
+    );
+    chart.set_date_format("MMM dd, yyyy");
+    assert_eq!(
+        crosshair_time_label(&mut chart, ts_am).as_deref(),
+        Some("Mon Dec 21, 2026   07:30")
+    );
+    chart.set_date_format("qq 'yy");
+    assert_eq!(
+        crosshair_time_label(&mut chart, ts_am).as_deref(),
+        Some("Mon Q4 '26   07:30")
+    );
+
+    // Switch to 12-hours via apply_options and verify crosshair, ticks, clock, and options JSON.
+    chart
+        .apply_options(r#"{"timeScale":{"dayOfWeekOnLabels":true,"timeHoursFormat":"12-hours"}}"#)
+        .unwrap();
+    assert_eq!(chart.time_hours_format(), TimeHoursFormat::TwelveHours);
+    assert_eq!(
+        crosshair_time_label(&mut chart, ts_pm).as_deref(),
+        Some("Mon Q4 '26   02:30 PM")
+    );
+    chart.set_seconds_visible(true);
+    assert_eq!(
+        crosshair_time_label(&mut chart, ts_pm).as_deref(),
+        Some("Mon Q4 '26   02:30:45 PM")
+    );
+    assert_eq!(
+        chart.time_zone_clock_text(ts_pm as i64, true),
+        "02:30:45 PM UTC"
+    );
+    assert_eq!(chart.axis_label_width_cap(), 110.0);
+
+    // Intraday bottom-axis ticks also use 12-hour formatting.
+    chart.set_seconds_visible(false);
+    let axis = chart.build_axis_frame(
+        chart.axis_label_width_cap(),
+        |t, _| t.len() as f64 * 7.0,
+        |t, _| t.len() as f64 * 6.0,
+    );
+    let tick_texts: Vec<&str> = axis
+        .labels
+        .iter()
+        .filter(|label| label.background.is_none() && label.y > chart.pane_h)
+        .map(|label| label.text.as_str())
+        .collect();
+    assert!(
+        tick_texts
+            .iter()
+            .any(|text| text.ends_with(" AM") || text.ends_with(" PM")),
+        "expected 12-hour AM/PM time ticks, got {tick_texts:?}"
+    );
+
+    let options: serde_json::Value =
+        serde_json::from_str(&chart.time_scale_options_json()).unwrap();
+    assert_eq!(options["day_of_week_on_labels"], true);
+    assert_eq!(options["time_hours_format"], "12-hours");
+
+    // Language switch updates built-in weekday names and dropdown sample previews; host override wins.
+    chart.set_language(ChartLanguage::German);
+    assert_eq!(chart.format_date_format_sample("qq 'yy"), "Mo Q3 '97");
+    chart.set_weekday_names([
+        "Su".into(),
+        "Mn".into(),
+        "Tu".into(),
+        "We".into(),
+        "Th".into(),
+        "Fr".into(),
+        "Sa".into(),
+    ]);
+    assert_eq!(chart.format_date_format_sample("qq yyyy"), "Mn Q3 1997");
+}
+
 // ---- last-price pulse defaults ----
 
 #[test]

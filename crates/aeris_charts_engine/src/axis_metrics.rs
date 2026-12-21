@@ -148,8 +148,16 @@ impl crate::ChartEngine {
 
     /// Reference cap for a time-axis label, measured at the font size actually painted.
     pub fn axis_label_width_cap(&self) -> f64 {
-        (self.axis_font_size() + 4.0) * 5.0 / 8.0
-            * f64::from(self.tick_mark_max_character_length.max(1))
+        let max_chars = if self.time_hours_format == crate::TimeHoursFormat::TwelveHours
+            && self.time_visible
+            && self.seconds_visible
+            && self.tick_mark_max_character_length == 8
+        {
+            11
+        } else {
+            self.tick_mark_max_character_length.max(1)
+        };
+        (self.axis_font_size() + 4.0) * 5.0 / 8.0 * f64::from(max_chars)
     }
 
     /// Resolved countdown text size in CSS px (10 at the default). Hosts measure countdown
