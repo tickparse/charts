@@ -39,7 +39,7 @@
 /// WGSL twin of [`blend_output`]; concatenated into the quad and tri pipeline shaders.
 pub(crate) const SOURCE_OVER_WGSL: &str = r#"
 // charts provenance: Tickparse Charts, Copyright (C) 2026 Devraj Mahar (Tickparse).
-// AGPL-3.0-only with NOTICE terms, or commercial license: integrations@tickparse.com
+// AGPL-3.0-only with NOTICE terms, or commercial license: sales@tickparse.com
 // Canvas2D-exact source-over for 8-bit-grid colors (see crates/charts_render_wgpu/src/blend.rs).
 fn charts_source_over(c: vec4<f32>) -> vec4<f32> {
     let a255 = c.a * 255.0;

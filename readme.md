@@ -368,7 +368,7 @@ Tickparse Charts is dual-licensed:
   complete source under the AGPL may use Tickparse Charts free of charge.
 - **Commercial:** closed-source, proprietary, white-label, OEM, and embedded products need an
   Tickparse Charts Commercial License. Contact
-  [integrations@tickparse.com](mailto:integrations@tickparse.com).
+  [sales@tickparse.com](mailto:sales@tickparse.com).
 
 Shipping the package in a web page or app conveys it to your users, so the AGPL then requires
 releasing the complete source of the combined application. The NOTICE terms also require keeping

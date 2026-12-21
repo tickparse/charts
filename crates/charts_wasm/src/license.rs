@@ -2,7 +2,7 @@
 //! required legal notice; only commercial licensees may suppress it through `licenseKey`.
 
 pub(crate) const NOTICE: &str = "Powered by Tickparse Charts (AGPL-3.0-only). Commercial license \
-     required for closed-source deployment: integrations@tickparse.com | \
+     required for closed-source deployment: sales@tickparse.com | \
      https://tickparse.com";
 
 /// True at most once per module instance, and never for a licensed caller.
@@ -34,6 +34,6 @@ mod tests {
 
     #[test]
     fn notice_carries_commercial_contact() {
-        assert!(NOTICE.contains("integrations@tickparse.com"));
+        assert!(NOTICE.contains("sales@tickparse.com"));
     }
 }

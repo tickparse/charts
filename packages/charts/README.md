@@ -4,7 +4,7 @@ High-performance financial and general charting SDK powered by Rust and WebAssem
 
 - **Website:** [tickparse.com](https://tickparse.com)
 - **Repository:** [github.com/tickparse/charts](https://github.com/tickparse/charts)
-- **License:** `AGPL-3.0-only` (dual-licensed; commercial license via [integrations@tickparse.com](mailto:integrations@tickparse.com))
+- **License:** `AGPL-3.0-only` (dual-licensed; commercial license via [sales@tickparse.com](mailto:sales@tickparse.com))
 
 ## Install
 
@@ -109,4 +109,4 @@ Import `@tickparse/charts/design.css` once. Light is the default; set `data-them
 Tickparse Charts is dual-licensed:
 
 - **Open source:** [GNU Affero General Public License v3.0](https://github.com/tickparse/charts/blob/main/LICENSE) (`AGPL-3.0-only`) with the additional Section 7 terms in `NOTICE`.
-- **Commercial:** Closed-source, proprietary, white-label, OEM, and embedded products require a Tickparse Charts Commercial License. Contact [integrations@tickparse.com](mailto:integrations@tickparse.com) or visit [tickparse.com](https://tickparse.com). Commercial licensees suppress the console notice and attribution pill via the `licenseKey` chart option.
+- **Commercial:** Closed-source, proprietary, white-label, OEM, and embedded products require a Tickparse Charts Commercial License. Contact [sales@tickparse.com](mailto:sales@tickparse.com) or visit [tickparse.com](https://tickparse.com). Commercial licensees suppress the console notice and attribution pill via the `licenseKey` chart option.
