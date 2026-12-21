@@ -7,7 +7,7 @@ const wcag_tags = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 
 async function assert_descriptions(page) {
   const descriptions = await page.evaluate(() =>
-    [...document.querySelectorAll(".aeris_charts-a11y-layer[aria-describedby]")].map((layer) => {
+    [...document.querySelectorAll(".charts-a11y-layer[aria-describedby]")].map((layer) => {
       const id = layer.getAttribute("aria-describedby");
       const targets = document.querySelectorAll(`#${CSS.escape(id)}`);
       return { id, target_count: targets.length, owns_target: layer.contains(targets[0]) };
@@ -41,8 +41,8 @@ for (const theme of ["light", "dark"]) {
       await expect(page.locator("#controls_strip")).toHaveAttribute("aria-label", /.+/);
 
       if (scenario === "General") {
-        await expect(page.locator(".general-chart-host .aeris_charts-a11y-layer").first()).toBeVisible();
-        await page.waitForFunction(() => document.querySelectorAll(".general-chart-host .aeris_charts-a11y-layer").length >= 2);
+        await expect(page.locator(".general-chart-host .charts-a11y-layer").first()).toBeVisible();
+        await page.waitForFunction(() => document.querySelectorAll(".general-chart-host .charts-a11y-layer").length >= 2);
         for (const host of await page.locator(".general-chart-host").all()) {
           await expect(host).toHaveAttribute("role", "group");
           await expect(host).toHaveAttribute("aria-label", /.+/);
@@ -58,9 +58,9 @@ for (const theme of ["light", "dark"]) {
       }
       if (scenario === "chart-focused shortcuts panel") {
         await page.evaluate(() => window.__chart.accessibility().apply_options({ show_shortcuts: true }));
-        await page.locator("#chart_container .aeris_charts-a11y-layer").first().focus();
+        await page.locator("#chart_container .charts-a11y-layer").first().focus();
         await page.keyboard.press("h");
-        await expect(page.locator(".aeris_charts-a11y-shortcuts-panel").first()).toBeVisible();
+        await expect(page.locator(".charts-a11y-shortcuts-panel").first()).toBeVisible();
       }
       if (scenario === "390px mobile layout") {
         for (const mode of ["financial", "general"]) {

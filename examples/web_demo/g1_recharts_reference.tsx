@@ -501,7 +501,7 @@ function App() {
   }, []);
   return <main>
     <header>
-      <p>Private comparison fixture, not shipped in the Aeris package</p>
+      <p>Private comparison fixture, not shipped in the subject package</p>
       <h1>Recharts {matrix.reference.version}</h1>
       <code>{matrix.reference.sourceRevision}</code>
     </header>

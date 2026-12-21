@@ -1,9 +1,9 @@
-import { createChart } from "@aeristerminal/aeris-charts";
+import { createChart } from "@tickparse/charts";
 
 const container = document.querySelector("#chart");
 if (!(container instanceof HTMLElement)) throw new Error("missing #chart container");
 
-// Recharts Sankey uses node indexes in links; Aeris uses stable node IDs so a data update
+// Recharts Sankey uses node indexes in links; Tickparse Charts uses stable node IDs so a data update
 // can reorder nodes without silently redirecting a link.
 const chart = await createChart(container, {
   autoSize: true,

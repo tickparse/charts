@@ -40,7 +40,7 @@ async function blank_page(page) {
 for (const backend of ["canvas2d", "webgpu"]) test(`choropleth renders, fills by value and answers hit tests through ${backend}`, async ({ page }) => {
   await blank_page(page);
   const report = await page.evaluate(async ({ backend, map_data, series_color }) => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:relative;width:420px;height:320px";
     document.body.append(host);
@@ -120,7 +120,7 @@ for (const backend of ["canvas2d", "webgpu"]) test(`choropleth renders, fills by
 for (const backend of ["canvas2d", "webgpu"]) test(`choropleth hover tooltip, keyboard focus and legend run through the ${backend} host`, async ({ page }) => {
   await blank_page(page);
   const setup = await page.evaluate(async ({ backend, map_data, series_color }) => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     Object.assign(host.style, { width: "420px", height: "320px", position: "fixed", left: "0px", top: "0px", zIndex: "9999" });
     host.id = "g13-host";
@@ -175,9 +175,9 @@ for (const backend of ["canvas2d", "webgpu"]) test(`choropleth hover tooltip, ke
     return window.__g13.chart.take_screenshot().toDataURL();
   });
   await page.keyboard.press("ArrowRight");
-  await expect(page.locator("#g13-host .aeris_charts-a11y-live-region")).toContainText("West");
+  await expect(page.locator("#g13-host .charts-a11y-live-region")).toContainText("West");
   await page.keyboard.press("ArrowRight");
-  await expect(page.locator("#g13-host .aeris_charts-a11y-live-region")).toContainText("Central");
+  await expect(page.locator("#g13-host .charts-a11y-live-region")).toContainText("Central");
   const focus_changed = await page.evaluate(async (before) => {
     window.__g13.chart.render();
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -213,7 +213,7 @@ for (const backend of ["canvas2d", "webgpu"]) test(`choropleth hover tooltip, ke
 test("choropleth data validates atomically, accepts TopoJSON and survives persistence", async ({ page }) => {
   await blank_page(page);
   const result = await page.evaluate(async ({ map_data, topology }) => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:relative;width:420px;height:320px";
     document.body.append(host);
@@ -325,7 +325,7 @@ test("choropleth data validates atomically, accepts TopoJSON and survives persis
 for (const backend of ["canvas2d", "webgpu"]) test(`bubble and flow maps share the base projection and pan and zoom under the mouse through ${backend}`, async ({ page }) => {
   await blank_page(page);
   const setup = await page.evaluate(async ({ backend, map_data, points, links, mark_color }) => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     Object.assign(host.style, { width: "420px", height: "320px", position: "fixed", left: "0px", top: "0px", zIndex: "9999" });
     document.body.append(host);
@@ -439,7 +439,7 @@ for (const backend of ["canvas2d", "webgpu"]) test(`bubble and flow maps share t
 
   const restored = await page.evaluate(async () => {
     const { chart, host, scan } = window.__g13_marks;
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const state = JSON.stringify(chart.export_state());
     const own = scan();
     const restored_host = document.createElement("div");

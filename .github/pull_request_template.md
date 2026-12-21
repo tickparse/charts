@@ -8,4 +8,4 @@
 
 ## Contributor License Agreement
 
-- [ ] I have read and agree to the Aeris Charts Contributor License Agreement in CONTRIBUTING.md.
+- [ ] I have read and agree to the Tickparse Charts Contributor License Agreement in CONTRIBUTING.md.

@@ -10,7 +10,7 @@ import {
   default_theme_name,
   enable_brushable_area_interaction,
   theme_palette,
-} from "./dist/aeris_charts_financial.js";
+} from "./dist/charts_financial.js";
 import { hydrate_icons } from "./demo_icons.js";
 
 const DEMO_PALETTE = theme_palette(default_theme_name);

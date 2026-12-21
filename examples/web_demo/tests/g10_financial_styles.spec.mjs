@@ -64,7 +64,7 @@ for (const backend of ["canvas2d", "webgpu"]) {
       // The transform definition round-trips through state persistence; a fresh chart restores
       // the owner, and installing the same source reproduces the projection.
       const state = chart.export_state();
-      const { create_chart } = await import("/dist/aeris_charts_financial.js");
+      const { create_chart } = await import("/dist/charts_financial.js");
       const host = document.createElement("div");
       host.style.cssText = "position:absolute;left:-10000px;width:400px;height:300px";
       document.body.append(host);

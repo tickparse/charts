@@ -21,7 +21,7 @@ async function open_blank(page) {
 
 async function mount(page, id, accessibility) {
   await page.evaluate(async ({ id, entry, accessibility }) => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const section = document.createElement("section");
     section.id = `fx-${id}`;
     section.setAttribute("aria-label", `${id} fixture`);
@@ -141,7 +141,7 @@ test("Cartesian chart: focus entry, series/row navigation, legend toggles and br
   const [north, south] = rows;
   const chart = fixture.getByRole("group", { name: "General chart" });
   const surface = chart.getByRole("application");
-  const live = fixture.locator(".aeris_charts-a11y-live-region");
+  const live = fixture.locator(".charts-a11y-live-region");
 
   await expect(surface).toHaveAccessibleName("Interactive chart. 3 series. Press H for keyboard help.");
   await expect(surface).toHaveAttribute("aria-roledescription", "Interactive chart pane");
@@ -216,13 +216,13 @@ test("polar charts: slice and multi-series navigation, legend slice list", async
   const pie = await mount(page, "pie");
   const radar = await mount(page, "radar");
   const slices = example("pie").series[0].data;
-  const [aeris, baseline] = example("radar").series;
+  const [subject, baseline] = example("radar").series;
 
   const pie_surface = pie.getByRole("application");
   await expect(pie_surface).toHaveAccessibleName("Interactive chart. Traffic source. Press H for keyboard help.");
   await expect(pie.getByRole("group", { name: "General chart" }).getByRole("button")).toHaveCount(0);
   await expect_canvases_hidden(pie);
-  const pie_live = pie.locator(".aeris_charts-a11y-live-region");
+  const pie_live = pie.locator(".charts-a11y-live-region");
   await page.locator("#before").focus();
   await page.keyboard.press("Tab");
   await expect_focus_visible(pie_surface);
@@ -241,14 +241,14 @@ test("polar charts: slice and multi-series navigation, legend slice list", async
 
   const radar_surface = radar.getByRole("application");
   await expect(radar_surface).toHaveAccessibleName("Interactive chart. 2 series. Press H for keyboard help.");
-  const radar_live = radar.locator(".aeris_charts-a11y-live-region");
+  const radar_live = radar.locator(".charts-a11y-live-region");
   await radar_surface.focus();
-  await press(page, radar_live, "ArrowRight", `Aeris ${aeris.data[0].y}, ${aeris.data[0].x}. Point 1 of ${aeris.data.length}.`);
+  await press(page, radar_live, "ArrowRight", `subject ${subject.data[0].y}, ${subject.data[0].x}. Point 1 of ${subject.data.length}.`);
   await press(page, radar_live, "ArrowDown",
     `Baseline, series 2 of 2. Baseline ${baseline.data[0].y}, ${baseline.data[0].x}. Point 1 of ${baseline.data.length}.`);
   await press(page, radar_live, "ArrowUp",
-    `Aeris, series 1 of 2. Aeris ${aeris.data[0].y}, ${aeris.data[0].x}. Point 1 of ${aeris.data.length}.`);
-  await expect(radar.getByRole("group", { name: "Chart legend" }).getByRole("button")).toHaveText(["Aeris", "Baseline"]);
+    `subject, series 1 of 2. subject ${subject.data[0].y}, ${subject.data[0].x}. Point 1 of ${subject.data.length}.`);
+  await expect(radar.getByRole("group", { name: "Chart legend" }).getByRole("button")).toHaveText(["subject", "Baseline"]);
   await expect_no_exposed_graphics(page);
 
   await expect_no_axe_violations(page);
@@ -270,7 +270,7 @@ test("layout charts: Sankey title and description, node/link navigation, exact t
   await expect(surface).toHaveAccessibleDescription(description);
   await expect(sankey.getByRole("group", { name: "General chart" }).getByRole("button")).toHaveCount(0);
   await expect_canvases_hidden(sankey);
-  const live = sankey.locator(".aeris_charts-a11y-live-region");
+  const live = sankey.locator(".charts-a11y-live-region");
   await page.locator("#before").focus();
   await page.keyboard.press("Tab");
   await expect_focus_visible(surface);
@@ -291,7 +291,7 @@ test("layout charts: Sankey title and description, node/link navigation, exact t
   const series = example("treemap").layout_series[0];
   await expect(treemap_surface).toHaveAccessibleName(`Interactive chart. ${series.title}. Press H for keyboard help.`);
   await treemap_surface.focus();
-  const treemap_live = treemap.locator(".aeris_charts-a11y-live-region");
+  const treemap_live = treemap.locator(".charts-a11y-live-region");
   // The root is the engine's floating-point sum of its leaves; it is announced without noise.
   const leaves = series.data.nodes.filter((node) => node.value !== null);
   const root_total = Number(leaves.reduce((sum, node) => sum + node.value, 0).toPrecision(15));
@@ -333,7 +333,7 @@ test("mixed financial and general chart: per-pane surfaces, axis targets and ann
     "BODY",
   ]);
 
-  const [financial_live, general_live] = [0, 1].map((index) => fixture.locator(".aeris_charts-a11y-live-region").nth(index));
+  const [financial_live, general_live] = [0, 1].map((index) => fixture.locator(".charts-a11y-live-region").nth(index));
   await financial.focus();
   await expect_focus_visible(financial);
   await press(page, financial_live, "ArrowRight",

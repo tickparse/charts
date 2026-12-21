@@ -10,8 +10,8 @@ export const WASM_RUST_OPT_LEVEL = "z";
  * through `import.meta.url`, so each JavaScript entry loads its own module.
  */
 export const WASM_BUILDS = Object.freeze([
-  Object.freeze({ variant: "standard", out_dir: "pkg", out_name: "aeris_charts_wasm", features: Object.freeze([]) }),
-  Object.freeze({ variant: "complete", out_dir: "pkg_complete", out_name: "aeris_charts_wasm_complete", features: Object.freeze(["complete"]) }),
+  Object.freeze({ variant: "standard", out_dir: "pkg", out_name: "charts_wasm", features: Object.freeze([]) }),
+  Object.freeze({ variant: "complete", out_dir: "pkg_complete", out_name: "charts_wasm_complete", features: Object.freeze(["complete"]) }),
 ]);
 
 export function wasm_build_environment(environment = process.env) {
@@ -24,7 +24,7 @@ export function wasm_build_environment(environment = process.env) {
 export function wasm_pack_arguments({ out_dir, out_name, features }) {
   const args = [
     "build",
-    "../../crates/aeris_charts_wasm",
+    "../../crates/charts_wasm",
     "--target",
     "web",
     "--out-dir",

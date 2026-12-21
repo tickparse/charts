@@ -12,7 +12,7 @@ const BORDER = [51, 51, 51]; // #333333 - dark axis border (`--border-primary`)
 const ROW = 17; // 12px axis text + 2.5px padding on each side
 const ROW_CD = 14; // 10px countdown text + 2*2 padding
 
-const test_port = Number.parseInt(process.env.AERIS_CHARTS_TEST_PORT ?? "4174", 10);
+const test_port = Number.parseInt(process.env.CHARTS_TEST_PORT ?? "4174", 10);
 const test_base_url = `http://127.0.0.1:${test_port}`;
 
 // Geometry probes default to DPR 1; alignment coverage overrides it when needed. With
@@ -270,7 +270,7 @@ function region_diff(a, b, box) {
 
 test("last-value cluster paints chip, price, and countdown rows; the chip matches the label color", async ({ browser }) => {
   const { context, page } = await open_cluster_page(browser, {
-    title: "Aeris",
+    title: "subject",
     title_visible: true,
     countdown_visible: true,
   });
@@ -316,7 +316,7 @@ test("last-value cluster paints chip, price, and countdown rows; the chip matche
 test("explicit light price-line color unifies the live cluster and selects dark text", async ({ browser }) => {
   const LIVE = [240, 230, 140];
   const { context, page } = await open_cluster_page(browser, {
-    title: "Aeris",
+    title: "subject",
     title_visible: true,
     countdown_visible: true,
     price_line_color: "#f0e68c",
@@ -614,7 +614,7 @@ test("precision-zero daily countdown reserves the complete live-label width", as
 
 test("cluster parts toggle independently", async ({ browser }) => {
   const { context, page } = await open_cluster_page(browser, {
-    title: "Aeris",
+    title: "subject",
     title_visible: true,
     countdown_visible: true,
   });
@@ -665,7 +665,7 @@ test("countdown row ticks on every wall-clock second", async ({ browser }) => {
   // The countdown timer starts 200 ms into a second on a paused fake clock, so the tick phase
   // is fixed: a timer tied to its own start phase would tick 200 ms late every second.
   const { context, page } = await open_cluster_page(browser, {
-    title: "Aeris",
+    title: "subject",
     title_visible: true,
     countdown_visible: true,
   }, 1, "", { pause_at_ms: 200 });
@@ -703,7 +703,7 @@ test("price and countdown chips share an exact edge at any DPR (no attachment ga
       const close = last.close - 2;
       window.__cluster_close = close;
       window.__main.update({ time: now, open: last.close, high: last.close + 0.6, low: close - 0.6, close });
-      window.__main.apply_options({ down_color: "#f7525f", title: "Aeris", title_visible: true, countdown_visible: true, price_line_visible: false });
+      window.__main.apply_options({ down_color: "#f7525f", title: "subject", title_visible: true, countdown_visible: true, price_line_visible: false });
     });
     // Isolate the cluster under test: a second visible series' own cluster would share the
     // strip (and its white glyphs would cross the probe column), so hide the demo SMA.
@@ -753,7 +753,7 @@ test("cluster rounds its axis-facing corners and keeps the chart-facing side sha
   // The canonical radius is 1 CSS px. At DPR 1 a correct arc can fully cover the one extreme
   // sample depending on rasterizer/MSAA rules, so probe at DPR 2 and compare painted row extents.
   const { context, page } = await open_cluster_page(browser, {
-    title: "Aeris",
+    title: "subject",
     title_visible: true,
     countdown_visible: true,
   }, 2, "?backend=canvas2d");

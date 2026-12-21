@@ -1,5 +1,5 @@
 /** Stable machine-readable categories for public API failures. */
-export type AerisChartsErrorCode =
+export type ChartErrorCode =
   | "disposed"
   | "invalid_handle"
   | "stale_handle"
@@ -17,13 +17,13 @@ export type AerisChartsErrorCode =
   | "license_required";
 
 /** Public error thrown for predictable chart, handle, validation, persistence, and platform failures. */
-export class AerisChartsError extends Error {
-  override readonly name = "AerisChartsError";
+export class ChartError extends Error {
+  override readonly name = "ChartError";
 
   constructor(
-    readonly code: AerisChartsErrorCode,
+    readonly code: ChartErrorCode,
     message: string,
   ) {
-    super(`aeris_charts: ${message}`);
+    super(`charts: ${message}`);
   }
 }

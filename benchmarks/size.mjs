@@ -7,11 +7,20 @@ import { repository_root } from "./core.mjs";
 import { dataset_metadata, metric } from "./shared.mjs";
 
 const package_root = path.join(repository_root, "packages", "charts");
-const executable = process.platform === "win32" ? "npm.cmd" : "npm";
+const bun = process.platform === "win32" ? "bun.exe" : "bun";
 
 function run(file, args, cwd) {
-  const command = process.platform === "win32" && file.endsWith(".cmd") ? ["cmd.exe", ["/d", "/s", "/c", file, ...args]] : [file, args];
-  return execFileSync(command[0], command[1], { cwd, encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "inherit"] });
+  return execFileSync(file, args, { cwd, encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "inherit"] });
+}
+
+async function directory_bytes(directory) {
+  let total = 0;
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const filename = path.join(directory, entry.name);
+    if (entry.isDirectory()) total += await directory_bytes(filename);
+    else total += (await stat(filename)).size;
+  }
+  return total;
 }
 
 async function compressed_metrics(prefix, filename, visibility = "public_candidate") {
@@ -37,17 +46,17 @@ async function consumer_bundle(kind, source, temporary) {
   const entry = path.join(temporary, `${kind}.mjs`);
   const output = path.join(temporary, `${kind}.js`);
   await writeFile(entry, source);
-  run(executable, ["exec", "--", "esbuild", entry, "--bundle", "--minify", "--format=esm", `--outfile=${output}`], package_root);
+  run(bun, ["x", "esbuild", entry, "--bundle", "--minify", "--format=esm", `--outfile=${output}`], package_root);
   return compressed_metrics(`consumer_${kind}_js_bundle`, output);
 }
 
 export async function prepare_browser_artifacts({ build = false } = {}) {
-  if (build) run(executable, ["run", "build"], package_root);
+  if (build) run(bun, ["run", "build"], package_root);
   const demo_dist = path.join(repository_root, "examples", "web_demo", "dist");
   await mkdir(demo_dist, { recursive: true });
-  await copyFile(path.join(package_root, "dist", "index.js"), path.join(demo_dist, "aeris_charts_financial.js"));
+  await copyFile(path.join(package_root, "dist", "index.js"), path.join(demo_dist, "charts_financial.js"));
   await copyFile(path.join(package_root, "dist", "index.js.map"), path.join(demo_dist, "index.js.map"));
-  await copyFile(path.join(package_root, "dist", "aeris_charts_wasm_bg.wasm"), path.join(demo_dist, "aeris_charts_wasm_bg.wasm"));
+  await copyFile(path.join(package_root, "dist", "charts_wasm_bg.wasm"), path.join(demo_dist, "charts_wasm_bg.wasm"));
 }
 
 export function parse_pack_manifest(output) {
@@ -60,22 +69,30 @@ export function parse_pack_manifest(output) {
 
 export async function measure_size({ build = true } = {}) {
   const started = performance.now();
-  if (build) run(executable, ["run", "build"], package_root);
-  const pack = parse_pack_manifest(run(executable, ["pack", "--json", "--dry-run"], package_root));
+  if (build) run(bun, ["run", "build"], package_root);
   const dist = path.join(package_root, "dist");
-  const temporary = await mkdtemp(path.join(os.tmpdir(), "aeris_charts-bundle-"));
+  const temporary = await mkdtemp(path.join(os.tmpdir(), "charts-bundle-"));
   try {
+    const tgz_path = path.join(temporary, "package.tgz");
+    const unpacked_dir = path.join(temporary, "unpacked");
+    run(bun, ["pm", "pack", "--quiet", "--filename", tgz_path], package_root);
+    await mkdir(unpacked_dir, { recursive: true });
+    run("tar", ["-xf", tgz_path, "-C", unpacked_dir], temporary);
+    const pack = {
+      size: (await stat(tgz_path)).size,
+      unpackedSize: await directory_bytes(unpacked_dir),
+    };
     await copyFile(path.join(dist, "index.js"), path.join(temporary, "package.js"));
     const package_url = "./package.js";
     const metrics = {
-      npm_tarball_bytes: metric([pack.size], "bytes", "lower_is_better", "public_candidate", "npm pack --json --dry-run size for the publishable production tarball."),
-      npm_unpacked_bytes: metric([pack.unpackedSize], "bytes", "lower_is_better", "public_candidate", "npm pack --json --dry-run unpackedSize for exactly the files npm would publish."),
+      npm_tarball_bytes: metric([pack.size], "bytes", "lower_is_better", "public_candidate", "Packed tarball size for the publishable production package."),
+      npm_unpacked_bytes: metric([pack.unpackedSize], "bytes", "lower_is_better", "public_candidate", "Unpacked size for exactly the files shipped in the publishable package."),
       typescript_declarations_bytes: metric([await declaration_bytes(dist)], "bytes", "lower_is_better", "public_candidate", "Sum of .d.ts files in the production dist directory."),
       ...await compressed_metrics("javascript", path.join(dist, "index.js")),
-      ...await compressed_metrics("wasm", path.join(dist, "aeris_charts_wasm_bg.wasm")),
+      ...await compressed_metrics("wasm", path.join(dist, "charts_wasm_bg.wasm")),
       ...await compressed_metrics("javascript_complete", path.join(dist, "complete.js")),
-      ...await compressed_metrics("wasm_complete", path.join(dist, "aeris_charts_wasm_complete_bg.wasm")),
-      ...await consumer_bundle("minimal", `import { AerisChartsError } from ${JSON.stringify(package_url)}; console.log(AerisChartsError);`, temporary),
+      ...await compressed_metrics("wasm_complete", path.join(dist, "charts_wasm_complete_bg.wasm")),
+      ...await consumer_bundle("minimal", `import { ChartError } from ${JSON.stringify(package_url)}; console.log(ChartError);`, temporary),
       ...await consumer_bundle("typical", `import { create_chart, init_wasm } from ${JSON.stringify(package_url)}; console.log(create_chart, init_wasm);`, temporary),
       ...await consumer_bundle("full", `import * as charts from ${JSON.stringify(package_url)}; console.log(charts);`, temporary),
     };
@@ -84,9 +101,9 @@ export async function measure_size({ build = true } = {}) {
       version: 1,
       status: "passed",
       error: null,
-      reproduction_command: "node benchmarks/benchmark.mjs size",
+      reproduction_command: "bun benchmarks/benchmark.mjs size",
       dataset: dataset_metadata(0, 0, { series_count: 0, pane_count: 0 }),
-      execution: { warmup_runs: 0, measured_runs: 1, benchmark_duration_ms: performance.now() - started, sampling_method: "filesystem bytes from the production npm build and npm pack manifest", forced_gc: false },
+      execution: { warmup_runs: 0, measured_runs: 1, benchmark_duration_ms: performance.now() - started, sampling_method: "filesystem bytes from the production package build and packed tarball", forced_gc: false },
       capabilities: { npm_pack_manifest: true, brotli: true, consumer_bundle_excludes_external_wasm: true },
       metrics,
     };

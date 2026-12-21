@@ -1,9 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const port = Number.parseInt(process.env.AERIS_CHARTS_TEST_PORT ?? "4174", 10);
-const portable_browser = process.env.AERIS_CHARTS_PORTABLE_BROWSER === "1";
+const port = Number.parseInt(process.env.CHARTS_TEST_PORT ?? "4174", 10);
+const portable_browser = process.env.CHARTS_PORTABLE_BROWSER === "1";
 // A second server answers the shared bundle path with the complete build (see test_server.mjs).
-const complete_port = Number.parseInt(process.env.AERIS_CHARTS_COMPLETE_TEST_PORT ?? String(port + 1), 10);
+const complete_port = Number.parseInt(process.env.CHARTS_COMPLETE_TEST_PORT ?? String(port + 1), 10);
 const chromium_webgpu = {
   channel: "chromium",
   launchOptions: {
@@ -59,7 +59,7 @@ export default defineConfig({
       use: chromium_webgpu,
     },
     {
-      // The complete build (`@aeristerminal/aeris-charts/complete`) runs a representative slice of
+      // The complete build (`@tickparse/charts/complete`) runs a representative slice of
       // the shared suite: families both builds contain must behave identically in it.
       name: "chromium-complete",
       testMatch: /[\\/](build_variant|general_charts|g8_defaults|accessibility|license_attribution|g11_statistics|g12_relationships|g13_maps|g14_3d)\.spec\.mjs$/,
@@ -81,15 +81,15 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: "node test_server.mjs",
+      command: "bun test_server.mjs",
       url: `http://127.0.0.1:${port}`,
       reuseExistingServer: !process.env.CI,
       timeout: 30_000,
     },
     {
-      command: "node test_server.mjs",
+      command: "bun test_server.mjs",
       url: `http://127.0.0.1:${complete_port}`,
-      env: { ...process.env, AERIS_CHARTS_TEST_PORT: String(complete_port), AERIS_CHARTS_BUILD: "complete" },
+      env: { ...process.env, CHARTS_TEST_PORT: String(complete_port), CHARTS_BUILD: "complete" },
       reuseExistingServer: !process.env.CI,
       timeout: 30_000,
     },

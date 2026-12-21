@@ -1,5 +1,5 @@
 /**
- * Public data, option, and handle types for `@aeristerminal/aeris-charts`. The original snake-case
+ * Public data, option, and handle types for `@tickparse/charts`. The original snake-case
  * methods remain canonical and supported; common browser lifecycle methods also expose camel-case
  * aliases on the same handles. Extracted from `index.ts`.
  */
@@ -2032,7 +2032,7 @@ export interface price_scale_options {
    */
   text_color?: string;
   /**
-   * Aeris extension (industry-standard, default true): draw round-figure tick labels in the bold
+   * Engine extension (industry-standard, default true): draw round-figure tick labels in the bold
    * font — multiples of step×10 on uniform ticks, exact powers of ten on log ticks.
    */
   bold_round_labels?: boolean;
@@ -2070,7 +2070,7 @@ export type deep_partial<T> = { [K in keyof T]?: deep_partial<T[K]> };
 export interface grid_line_options {
   color: string;
   style: number;
-  /** Show the grid lines (Aeris default `true`; the canonical default style is dashed). */
+  /** Show the grid lines (engine default `true`; the canonical default style is dashed). */
   visible: boolean;
 }
 
@@ -2179,7 +2179,7 @@ export interface chart_price_scale_options {
   minimumWidth?: number;
   /** Price scale text color (reference `textColor`); when unset, the scale follows `layout.textColor`. */
   textColor?: string;
-  /** Bold round-figure tick labels (Aeris extension, industry-standard, default `true`). */
+  /** Bold round-figure tick labels (Engine extension, industry-standard, default `true`). */
   boldRoundLabels?: boolean;
 }
 
@@ -2198,10 +2198,10 @@ export interface tracking_mode_options {
 export type chart_branding_icon = string | { light: string; dark: string };
 
 /**
- * Custom chart branding pill (Aeris Charts Commercial License required). Replaces the default
- * bottom-left Aeris Terminal attribution pill with the licensee's own icon, hover-revealed
+ * Custom chart branding pill (Tickparse Charts Commercial License required). Replaces the default
+ * bottom-left Tickparse attribution pill with the licensee's own icon, hover-revealed
  * branding text, and optional link. Setting `visible: false` hides the pill. Passing `branding`
- * without a commercial `licenseKey` throws `AerisChartsError("license_required")`.
+ * without a commercial `licenseKey` throws `ChartError("license_required")`.
  */
 export interface chart_branding_options {
   /** Whether to display the custom branding pill. Defaults to `true` when provided. */
@@ -2259,7 +2259,7 @@ export interface chart_options {
   timeScale: { borderVisible: boolean; borderColor: string };
   /**
    * Large text label painted inside the pane (reference v4 `watermark`). `color` is any CSS color
-   * (include alpha for a faint mark; the default is fully transparent). Aeris draws it on the shared
+   * (include alpha for a faint mark; the default is fully transparent). The engine draws it on the shared
    * overlay above the series — a deliberate divergence needed to stay pixel-identical across the
    * WebGPU and Canvas2D backends.
    */
@@ -2276,19 +2276,19 @@ export interface chart_options {
   /** Install a ResizeObserver so the chart tracks its container's size. Default `false` (reference parity). */
   autoSize: boolean;
   /**
-   * Aeris Charts Commercial License key. Any non-empty key hides the once-per-page license notice
-   * in the browser console and the bottom-left Aeris Terminal attribution pill that charts with a
+   * Tickparse Charts Commercial License key. Any non-empty key hides the once-per-page license notice
+   * in the browser console and the bottom-left Tickparse attribution pill that charts with a
    * financial pane display (general-only charts carry no logo), and unlocks custom {@link branding}.
    * Only commercial licensees may set it; AGPL use must keep both (see NOTICE). Package-level: read
    * at chart creation and never forwarded to the engine.
    */
   licenseKey: string;
   /**
-   * Custom branding pill rendered in the bottom-left chart corner (Aeris Charts Commercial License
+   * Custom branding pill rendered in the bottom-left chart corner (Tickparse Charts Commercial License
    * required). Omit or pass `false` to hide the pill on commercially licensed charts; pass an
    * object with `icon` and/or `text` (and optional `href`) to render your own secondary-surface
    * full-radius pill with animated hover text. Passing this option without a commercial
-   * `licenseKey` throws `AerisChartsError("license_required")`. Package-level; never forwarded to
+   * `licenseKey` throws `ChartError("license_required")`. Package-level; never forwarded to
    * the engine.
    */
   branding: chart_branding_options | false;
@@ -2328,7 +2328,7 @@ export interface chart_options {
   /**
    * Wheel/trackpad policy. `auto` zooms vertically and pans horizontally or with Shift.
    * It suppresses minor drift while preserving intentional diagonal gestures.
-   * `pan` and `zoom` are explicit Aeris extensions.
+   * `pan` and `zoom` are explicit Engine extensions.
    */
   wheel_behavior: "auto" | "pan" | "zoom";
   /** Zoom the hovered price axis in auto wheel mode. Default `true`. Package-level. */
@@ -2497,7 +2497,7 @@ export interface series_options {
   line_visible?: boolean;
   /** Point-marker disc radius in CSS px (reference `pointMarkersRadius`); unset = auto. */
   point_markers_radius?: number;
-  /** Show the crosshair marker on this series or indicator output (Aeris default `false`). */
+  /** Show the crosshair marker on this series or indicator output (engine default `false`). */
   crosshair_marker_visible?: boolean;
   /** Crosshair marker radius in CSS px (reference `crosshairMarkerRadius`, default 4). */
   crosshair_marker_radius?: number;
@@ -2826,7 +2826,7 @@ export function is_tpo_series_kind(kind: series_kind): kind is "tpo" {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Drawing tools (engine-owned drawing objects; aeris_charts_engine drawings.rs)
+// Drawing tools (engine-owned drawing objects; charts_engine drawings.rs)
 // ---------------------------------------------------------------------------------------------
 
 /**
@@ -3315,7 +3315,7 @@ export interface persisted_drawing_v1 {
 
 /** Versioned chart persistence V1: pane topology and built-in drawings only. */
 export interface chart_state_v1 {
-  schema: "aeris_charts-state";
+  schema: "charts-state";
   schema_version: 1;
   panes: persisted_pane_v1[];
   drawings: persisted_drawing_v1[];
@@ -3367,7 +3367,7 @@ export type replay_change_handler = (state: replay_state) => void;
 
 /** V2 adds engine-owned general pane, axis, dataset, and series state. */
 export interface chart_state_v2 {
-  schema: "aeris_charts-state";
+  schema: "charts-state";
   schema_version: 2;
   panes: (persisted_pane_v1 & { horizontal_domain: unknown })[];
   drawings: persisted_drawing_v1[];
@@ -3463,7 +3463,7 @@ export interface chart_state_v2 {
 }
 
 export interface chart_state_v3 {
-  schema: "aeris_charts-state";
+  schema: "charts-state";
   schema_version: 3;
   panes: persisted_pane_v1[];
   drawings: persisted_drawing_v1[];
@@ -4044,7 +4044,7 @@ export type alert_condition =
 /**
  * Alert evaluation frequency retained by the chart for visual fidelity. Regular live-price
  * alerts normally use `only_once` or `every_time`; interval-dependent hosts may also expose the
- * per-bar and per-minute modes. Aeris does not evaluate or deliver alerts.
+ * per-bar and per-minute modes. The engine does not evaluate or deliver alerts.
  */
 export type alert_frequency =
   | "only_once"
@@ -4093,7 +4093,7 @@ export type alert_remove_request_handler = (request: alert_remove_request) => vo
 
 /**
  * Alert presentation boundary. The host owns dialogs, persistence, condition evaluation,
- * expiration, notifications, and server/background delivery; Aeris owns the backend-neutral
+ * expiration, notifications, and server/background delivery; the engine owns the backend-neutral
  * line indicators. The multipurpose crosshair action button belongs to {@link chart_api}.
  */
 export interface alert_api {
@@ -4780,7 +4780,7 @@ export interface chart_api {
    */
   swap_panes(first: number, second: number): boolean;
   /**
-   * Restore Aeris-owned chart and series styling to the canonical defaults for this chart's
+   * Restore engine-owned chart and series styling to the canonical defaults for this chart's
    * selected theme. This does not reset the view: data, panes, drawings, indicators, series
    * visibility/metadata, price formatting, scale bindings/ranges/modes/margins, zoom, and scroll
    * position are preserved. Semantic follow/unset states are restored instead of pinning effective
@@ -4925,7 +4925,7 @@ export interface chart_api {
   /**
    * Atomically restore V1/V2/V3 into a compatible fresh chart.
    * V2 accepts financial-default or matching general-first targets.
-   * Throws {@link AerisChartsError} on failure.
+   * Throws {@link ChartError} on failure.
    */
   import_state(state: chart_state | string): persistence_restore_result;
   /** Remove every drawing (the "clear all" action) and repaint. */
@@ -5007,10 +5007,10 @@ export interface chart_api {
   /** Whether the `autoSize` option is enabled and active (reference `autoSizeActive`). */
   auto_size_active(): boolean;
   /**
-   * Configure or hide custom chart branding (Aeris Charts Commercial License required).
+   * Configure or hide custom chart branding (Tickparse Charts Commercial License required).
    * Pass a {@link chart_branding_options} object to display a custom bottom-left full-radius pill
    * with hover-revealed text, or `false`/`null` to hide it. Throws
-   * `AerisChartsError("license_required")` on charts created without a commercial `licenseKey`.
+   * `ChartError("license_required")` on charts created without a commercial `licenseKey`.
    */
   set_branding(branding: chart_branding_options | false | null): void;
   /** The container element passed to {@link create_chart} (reference `chartElement`). */

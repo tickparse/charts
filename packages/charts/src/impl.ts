@@ -4,12 +4,12 @@
  */
 
 // @ts-ignore -- pkg is a build artifact, present after build:wasm
-import init, { AerisChart, license_notice } from "../pkg/aeris_charts_wasm.js";
+import init, { Chart, license_notice } from "../pkg/charts_wasm.js";
 
 import { install_gestures } from "./gestures.js";
-import logo_light_theme from "./assets/brand/aeris_logo_light_theme.png";
-import logo_dark_theme from "./assets/brand/aeris_logo_dark_theme.png";
-import style_tokens from "../../../crates/aeris_charts_core/style_tokens.json";
+import logo_light_theme from "./assets/brand/brand_logo_light.png";
+import logo_dark_theme from "./assets/brand/brand_logo_dark.png";
+import style_tokens from "../../../crates/charts_core/style_tokens.json";
 import type { pane_primitive, pane_primitive_handle, series_primitive, series_primitive_handle } from "./primitives.js";
 import type { canvas_primitive, canvas_primitive_handle, canvas_pane_view } from "./canvas_plugins.js";
 import { create_canvas_render_target } from "./canvas_plugins.js";
@@ -19,8 +19,8 @@ import {
   type accessibility_handle,
   type accessibility_options,
 } from "./accessibility.js";
-import { AerisChartsError } from "./errors.js";
-import type { AerisChartsErrorCode } from "./errors.js";
+import { ChartError } from "./errors.js";
+import type { ChartErrorCode } from "./errors.js";
 import {
   build_variant, COMPLETE_BUILD_ENTRY, record_loaded_build, require_family_in_build,
 } from "./build_variant.js";
@@ -86,10 +86,10 @@ const DRAWING_KIND_FROM_U8: ReadonlyMap<number, drawing_kind> = new Map(
  */
 function require_options_in_build(options: { readonly stats?: unknown } | undefined): void {
   if (options?.stats === undefined || build_variant() === "complete") return;
-  throw new AerisChartsError(
+  throw new ChartError(
     "complete_build_required",
     `statistics options are only in the complete build; import from "${COMPLETE_BUILD_ENTRY}" `
-      + `(React: "${COMPLETE_BUILD_ENTRY}/react") instead of "@aeristerminal/aeris-charts"`,
+      + `(React: "${COMPLETE_BUILD_ENTRY}/react") instead of "@tickparse/charts"`,
   );
 }
 
@@ -107,23 +107,23 @@ function require_layout_options_in_build(options: Partial<layout_series_options>
   if (build_variant() === "complete" || options === undefined) return;
   const key = COMPLETE_LAYOUT_OPTIONS.find((name) => options[name] !== undefined);
   if (key === undefined) return;
-  throw new AerisChartsError(
+  throw new ChartError(
     "complete_build_required",
     `${key} is only in the complete build; import from "${COMPLETE_BUILD_ENTRY}" `
-      + `(React: "${COMPLETE_BUILD_ENTRY}/react") instead of "@aeristerminal/aeris-charts"`,
+      + `(React: "${COMPLETE_BUILD_ENTRY}/react") instead of "@tickparse/charts"`,
   );
 }
 
 type persistence_error_result = {
   ok: false;
-  error: { code: AerisChartsErrorCode; message: string };
+  error: { code: ChartErrorCode; message: string };
 };
 
 function throw_persistence_error(result: persistence_error_result): never {
-  throw new AerisChartsError(result.error.code, result.error.message);
+  throw new ChartError(result.error.code, result.error.message);
 }
 
-/** Whether the host supplied an Aeris Charts Commercial License key. */
+/** Whether the host supplied an Tickparse Charts Commercial License key. */
 export function has_license_key(license_key: unknown): boolean {
   return typeof license_key === "string" && license_key.trim().length > 0;
 }
@@ -134,22 +134,22 @@ export function announce_license(license_key: unknown): void {
 }
 
 const ATTRIBUTION_INSET_PX = 8;
-const DEFAULT_ATTRIBUTION_HREF = "https://aeristerminal.com/";
-const DEFAULT_ATTRIBUTION_TEXT = "Charts by Aeris Terminal";
+const DEFAULT_ATTRIBUTION_HREF = "https://tickparse.com/";
+const DEFAULT_ATTRIBUTION_TEXT = "Charts by Tickparse";
 const MAX_BRANDING_TEXT_LENGTH = 120;
-const ATTRIBUTION_STYLE_ATTR = "data-aeris-charts-attribution-style";
+const ATTRIBUTION_STYLE_ATTR = "data-charts-attribution-style";
 const ATTRIBUTION_STYLE_CSS = [
-  ".aeris_charts-attribution{position:absolute;box-sizing:border-box;display:inline-flex;align-items:center;height:28px;padding:0 4px;border:1px solid var(--aeris-attr-border);border-radius:9999px;background:var(--aeris-attr-bg);box-shadow:var(--aeris-attr-shadow,none);color:var(--aeris-attr-text);font-family:var(--aeris-attr-font-family,system-ui,-apple-system,sans-serif);font-size:12px;font-weight:500;line-height:16px;text-decoration:none;user-select:none;overflow:hidden;transform:translateZ(0);transition:background-color 150ms ease,border-color 150ms ease,color 150ms ease;}",
-  ".aeris_charts-attribution:hover{background:var(--aeris-attr-bg-hover);border-color:var(--aeris-attr-border-hover);}",
-  ".aeris_charts-attribution:active{background:var(--aeris-attr-bg-active);border-color:var(--aeris-attr-border-hover);}",
-  ".aeris_charts-attribution:focus-visible{border-color:var(--aeris-attr-ring);outline:none;}",
-  ".aeris_charts-attribution__icon{display:inline-flex;flex:0 0 18px;align-items:center;justify-content:center;width:18px;height:18px;border-radius:9999px;overflow:hidden;}",
-  ".aeris_charts-attribution__icon img{display:block;width:18px;height:18px;object-fit:contain;}",
-  ".aeris_charts-attribution__label-wrap{display:grid;grid-template-columns:0fr;opacity:0;transition:grid-template-columns 220ms cubic-bezier(0.2,0,0,1),opacity 180ms ease;}",
-  ".aeris_charts-attribution__label-inner{overflow:hidden;min-width:0;white-space:nowrap;}",
-  ".aeris_charts-attribution__label{display:inline-block;padding:0 6px;}",
-  ".aeris_charts-attribution:hover .aeris_charts-attribution__label-wrap,.aeris_charts-attribution:focus-visible .aeris_charts-attribution__label-wrap,.aeris_charts-attribution[data-text-only=\"true\"] .aeris_charts-attribution__label-wrap{grid-template-columns:1fr;opacity:1;}",
-  "@media (prefers-reduced-motion:reduce){.aeris_charts-attribution,.aeris_charts-attribution__label-wrap{transition-duration:0.01ms!important;}}",
+  ".charts-attribution{position:absolute;box-sizing:border-box;display:inline-flex;align-items:center;height:28px;padding:0 4px;border:1px solid var(--charts-attr-border);border-radius:9999px;background:var(--charts-attr-bg);box-shadow:var(--charts-attr-shadow,none);color:var(--charts-attr-text);font-family:var(--charts-attr-font-family,system-ui,-apple-system,sans-serif);font-size:12px;font-weight:500;line-height:16px;text-decoration:none;user-select:none;overflow:hidden;transform:translateZ(0);transition:background-color 150ms ease,border-color 150ms ease,color 150ms ease;}",
+  ".charts-attribution:hover{background:var(--charts-attr-bg-hover);border-color:var(--charts-attr-border-hover);}",
+  ".charts-attribution:active{background:var(--charts-attr-bg-active);border-color:var(--charts-attr-border-hover);}",
+  ".charts-attribution:focus-visible{border-color:var(--charts-attr-ring);outline:none;}",
+  ".charts-attribution__icon{display:inline-flex;flex:0 0 18px;align-items:center;justify-content:center;width:18px;height:18px;border-radius:9999px;overflow:hidden;}",
+  ".charts-attribution__icon img{display:block;width:18px;height:18px;object-fit:contain;}",
+  ".charts-attribution__label-wrap{display:grid;grid-template-columns:0fr;opacity:0;transition:grid-template-columns 220ms cubic-bezier(0.2,0,0,1),opacity 180ms ease;}",
+  ".charts-attribution__label-inner{overflow:hidden;min-width:0;white-space:nowrap;}",
+  ".charts-attribution__label{display:inline-block;padding:0 6px;}",
+  ".charts-attribution:hover .charts-attribution__label-wrap,.charts-attribution:focus-visible .charts-attribution__label-wrap,.charts-attribution[data-text-only=\"true\"] .charts-attribution__label-wrap{grid-template-columns:1fr;opacity:1;}",
+  "@media (prefers-reduced-motion:reduce){.charts-attribution,.charts-attribution__label-wrap{transition-duration:0.01ms!important;}}",
 ].join("");
 
 interface resolved_branding {
@@ -159,7 +159,7 @@ interface resolved_branding {
   readonly aria_label: string;
 }
 
-const DEFAULT_AERIS_BRANDING: resolved_branding = {
+const DEFAULT_BRANDING: resolved_branding = {
   text: DEFAULT_ATTRIBUTION_TEXT,
   icon: { light: logo_light_theme, dark: logo_dark_theme },
   href: DEFAULT_ATTRIBUTION_HREF,
@@ -176,15 +176,15 @@ function has_control_char(value: string): boolean {
 
 function validate_icon_url(raw: unknown, field: string): string {
   if (typeof raw !== "string") {
-    throw new AerisChartsError("invalid_options", `${field} must be a non-empty URL string`);
+    throw new ChartError("invalid_options", `${field} must be a non-empty URL string`);
   }
   const value = raw.trim();
   if (value.length === 0 || has_control_char(value)) {
-    throw new AerisChartsError("invalid_options", `${field} must be a non-empty safe image URL`);
+    throw new ChartError("invalid_options", `${field} must be a non-empty safe image URL`);
   }
   if (/^(https?:\/\/|blob:|\/(?!\/)|\.\/|\.\.\/)/i.test(value)) return value;
   if (/^data:image\/(png|jpeg|jpg|webp|gif|avif|svg\+xml)(;|,)/i.test(value)) return value;
-  throw new AerisChartsError(
+  throw new ChartError(
     "invalid_options",
     `${field} must use https:, http:, data:image/, blob:, or a relative path`,
   );
@@ -202,13 +202,13 @@ function normalize_branding_icon(icon: chart_branding_icon | undefined): { light
       dark: validate_icon_url(icon.dark, "branding.icon.dark"),
     };
   }
-  throw new AerisChartsError("invalid_options", "branding.icon must be a URL string or { light, dark } object");
+  throw new ChartError("invalid_options", "branding.icon must be a URL string or { light, dark } object");
 }
 
 function normalize_branding_href(raw: unknown): string | null {
   if (raw === undefined) return null;
   if (typeof raw !== "string") {
-    throw new AerisChartsError("invalid_options", "branding.href must be an http(s) URL string");
+    throw new ChartError("invalid_options", "branding.href must be an http(s) URL string");
   }
   const value = raw.trim();
   if (value.length === 0) return null;
@@ -216,10 +216,10 @@ function normalize_branding_href(raw: unknown): string | null {
   try {
     parsed = new URL(value);
   } catch {
-    throw new AerisChartsError("invalid_options", "branding.href must be an absolute http(s) URL");
+    throw new ChartError("invalid_options", "branding.href must be an absolute http(s) URL");
   }
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    throw new AerisChartsError("invalid_options", "branding.href must use https: or http:");
+    throw new ChartError("invalid_options", "branding.href must use https: or http:");
   }
   return parsed.href;
 }
@@ -227,12 +227,12 @@ function normalize_branding_href(raw: unknown): string | null {
 function normalize_branding_text(raw: unknown, field: string): string | null {
   if (raw === undefined) return null;
   if (typeof raw !== "string") {
-    throw new AerisChartsError("invalid_options", `${field} must be a string`);
+    throw new ChartError("invalid_options", `${field} must be a string`);
   }
   const value = raw.trim();
   if (value.length === 0) return null;
   if (value.length > MAX_BRANDING_TEXT_LENGTH) {
-    throw new AerisChartsError("invalid_options", `${field} must be at most ${MAX_BRANDING_TEXT_LENGTH} characters`);
+    throw new ChartError("invalid_options", `${field} must be at most ${MAX_BRANDING_TEXT_LENGTH} characters`);
   }
   return value;
 }
@@ -240,7 +240,7 @@ function normalize_branding_text(raw: unknown, field: string): string | null {
 function normalize_branding(input: chart_branding_options | false | null): resolved_branding | null {
   if (input === false || input === null) return null;
   if (typeof input !== "object") {
-    throw new AerisChartsError("invalid_options", "branding must be an options object, false, or null");
+    throw new ChartError("invalid_options", "branding must be an options object, false, or null");
   }
   if (input.visible === false) return null;
   const text = normalize_branding_text(input.text, "branding.text");
@@ -248,7 +248,7 @@ function normalize_branding(input: chart_branding_options | false | null): resol
   const href = normalize_branding_href(input.href);
   const aria_override = normalize_branding_text(input.ariaLabel, "branding.ariaLabel");
   if (icon === null && text === null) {
-    throw new AerisChartsError("invalid_options", "branding requires at least an icon or text when visible");
+    throw new ChartError("invalid_options", "branding requires at least an icon or text when visible");
   }
   return {
     text,
@@ -271,7 +271,7 @@ function ensure_attribution_styles(container: HTMLElement): void {
 
 /**
  * Instantiate the wasm module once per page. `wasm_url` overrides the default asset resolution
- * (`new URL("aeris_charts_wasm_bg.wasm", import.meta.url)` beside the bundle) — the escape hatch for
+ * (`new URL("charts_wasm_bg.wasm", import.meta.url)` beside the bundle) — the escape hatch for
  * bundlers that relocate the JS away from the .wasm (e.g. Vite's dev pre-bundler). Only the
  * first call's argument takes effect.
  */
@@ -390,7 +390,7 @@ const FEATURE_KIND_NAMES = [
 
 /**
  * Slot layout of the `frame_stats_into` f64 buffer. Must match `crate::telemetry::slot` in
- * `aeris_charts_wasm` exactly — append only, never reorder (the engine and the package version
+ * `charts_wasm` exactly — append only, never reorder (the engine and the package version
  * together, but a stale bundle against a newer .wasm must still read the same slots).
  */
 const FRAME_STATS_SLOT = {
@@ -589,7 +589,7 @@ function point_color_to_u32(css: string | undefined): number | undefined {
   if (css === undefined) return undefined;
   const packed = parse_css_to_u32(css);
   if (packed === null) {
-    console.warn(`aeris_charts: ignoring unparseable data point color "${css}"`);
+    console.warn(`charts: ignoring unparseable data point color "${css}"`);
     return undefined;
   }
   return packed;
@@ -597,11 +597,11 @@ function point_color_to_u32(css: string | undefined): number | undefined {
 
 type general_engine_result<T> =
   | { ok: true; result: T }
-  | { ok: false; error: { code: AerisChartsErrorCode; message: string } };
+  | { ok: false; error: { code: ChartErrorCode; message: string } };
 
 function parse_general_result<T>(json: string): T {
   const result = JSON.parse(json) as general_engine_result<T>;
-  if (!result.ok) throw new AerisChartsError(result.error.code, result.error.message);
+  if (!result.ok) throw new ChartError(result.error.code, result.error.message);
   return result.result;
 }
 
@@ -682,7 +682,7 @@ type general_columns_input =
 function general_ids_json(ids: readonly (string | number | null)[] | undefined, rows: number): string {
   if (ids === undefined) return "";
   if (ids.length !== rows) {
-    throw new AerisChartsError("invalid_data", "general row IDs and value columns must have equal lengths");
+    throw new ChartError("invalid_data", "general row IDs and value columns must have equal lengths");
   }
   return JSON.stringify(ids);
 }
@@ -690,7 +690,7 @@ function general_ids_json(ids: readonly (string | number | null)[] | undefined, 
 function general_labels_value(labels: readonly (string | null)[] | undefined, rows: number): readonly (string | null)[] | null {
   if (labels === undefined) return null;
   if (labels.length !== rows) {
-    throw new AerisChartsError("invalid_data", "general row labels and value columns must have equal lengths");
+    throw new ChartError("invalid_data", "general row labels and value columns must have equal lengths");
   }
   return labels;
 }
@@ -698,7 +698,7 @@ function general_labels_value(labels: readonly (string | null)[] | undefined, ro
 function general_colors_value(colors: readonly (string | null)[] | undefined, rows: number): readonly (string | null)[] | null {
   if (colors === undefined) return null;
   if (colors.length !== rows) {
-    throw new AerisChartsError("invalid_data", "general row colors and value columns must have equal lengths");
+    throw new ChartError("invalid_data", "general row colors and value columns must have equal lengths");
   }
   return colors;
 }
@@ -706,7 +706,7 @@ function general_colors_value(colors: readonly (string | null)[] | undefined, ro
 function general_symbols_value(symbols: readonly (string | null)[] | undefined, rows: number): readonly (string | null)[] | null {
   if (symbols === undefined) return null;
   if (symbols.length !== rows) {
-    throw new AerisChartsError("invalid_data", "general row symbols and value columns must have equal lengths");
+    throw new ChartError("invalid_data", "general row symbols and value columns must have equal lengths");
   }
   return symbols;
 }
@@ -734,7 +734,7 @@ function pack_histogram_rows(data: readonly histogram_row[]): packed_histogram_c
     } else if (typeof value === "number") {
       values[index] = value;
     } else {
-      throw new AerisChartsError("invalid_data", "histogram rows require a numeric or null value field");
+      throw new ChartError("invalid_data", "histogram rows require a numeric or null value field");
     }
   }
   return { ids, values, values_valid };
@@ -749,14 +749,14 @@ function pack_matrix_rows(data: readonly matrix_row[]): packed_matrix_columns {
     }
   }
   if (fields.length === 0) {
-    throw new AerisChartsError("invalid_data", "matrix rows require at least one numeric field");
+    throw new ChartError("invalid_data", "matrix rows require at least one numeric field");
   }
   const columns = fields.map(() => new Array<number>(data.length));
   for (const [index, row] of data.entries()) {
     for (const [field_index, field] of fields.entries()) {
       const value = row[field];
       if (typeof value !== "number" || !Number.isFinite(value)) {
-        throw new AerisChartsError("invalid_data", `matrix field "${field}" must be a finite number on every row`);
+        throw new ChartError("invalid_data", `matrix field "${field}" must be a finite number on every row`);
       }
       columns[field_index]![index] = value;
     }
@@ -794,7 +794,7 @@ function pack_general_rows(
         const row = data[index] as heatmap_grid_row;
         const x = row.x instanceof Date ? row.x.getTime() : row.x;
         if (typeof x !== "number" || typeof row.y !== "number") {
-          throw new AerisChartsError(
+          throw new ChartError(
             "invalid_data",
             "temporal heatmap_grid rows require Date/epoch-millisecond X and numeric Y coordinates",
           );
@@ -802,7 +802,7 @@ function pack_general_rows(
         x_epoch_ms[index] = x;
         y_coordinate[index] = row.y;
         if (row.value === undefined) {
-          throw new AerisChartsError("invalid_data", "heatmap_grid rows require a value field");
+          throw new ChartError("invalid_data", "heatmap_grid rows require a value field");
         }
         if (row.value === null) {
           value_valid ??= new Uint8Array(data.length).fill(1);
@@ -821,7 +821,7 @@ function pack_general_rows(
       for (let index = 0; index < data.length; index += 1) {
         const row = data[index] as heatmap_grid_row;
         if (typeof row.x !== "number" || typeof row.y !== "number") {
-          throw new AerisChartsError(
+          throw new ChartError(
             "invalid_data",
             "continuous heatmap_grid rows require numeric X and Y coordinates",
           );
@@ -829,7 +829,7 @@ function pack_general_rows(
         x[index] = row.x;
         y_coordinate[index] = row.y;
         if (row.value === undefined) {
-          throw new AerisChartsError("invalid_data", "heatmap_grid rows require a value field");
+          throw new ChartError("invalid_data", "heatmap_grid rows require a value field");
         }
         if (row.value === null) {
           value_valid ??= new Uint8Array(data.length).fill(1);
@@ -851,7 +851,7 @@ function pack_general_rows(
     for (let index = 0; index < data.length; index += 1) {
       const row = data[index] as heatmap_grid_row;
       if (typeof row.x !== "string" || typeof row.y !== "string") {
-        throw new AerisChartsError("invalid_data", "heatmap_grid X and Y categories must be strings");
+        throw new ChartError("invalid_data", "heatmap_grid X and Y categories must be strings");
       }
       let x_category = x_lookup.get(row.x);
       if (x_category === undefined) {
@@ -868,7 +868,7 @@ function pack_general_rows(
       x_category_indices[index] = x_category;
       y_category_indices[index] = y_category;
       if (row.value === undefined) {
-        throw new AerisChartsError("invalid_data", "heatmap_grid rows require a value field");
+        throw new ChartError("invalid_data", "heatmap_grid rows require a value field");
       }
       if (row.value === null) {
         value_valid ??= new Uint8Array(data.length).fill(1);
@@ -898,7 +898,7 @@ function pack_general_rows(
     for (let index = 0; index < data.length; index += 1) {
       const row = data[index] as box_plot_row;
       if (typeof row.x !== "string") {
-        throw new AerisChartsError("invalid_data", "box_plot category X values must be strings");
+        throw new ChartError("invalid_data", "box_plot category X values must be strings");
       }
       let category = category_lookup.get(row.x);
       if (category === undefined) {
@@ -915,7 +915,7 @@ function pack_general_rows(
         [row.max, max, () => { max_valid ??= new Uint8Array(data.length).fill(1); return max_valid; }],
       ] as const) {
         if (value === undefined) {
-          throw new AerisChartsError("invalid_data", "box_plot rows require min, q1, median, q3, and max fields");
+          throw new ChartError("invalid_data", "box_plot rows require min, q1, median, q3, and max fields");
         }
         if (value === null) {
           validity()[index] = 0;
@@ -941,7 +941,7 @@ function pack_general_rows(
     const row = data[index]!;
     const value = is_range ? (row as range_area_row).high : (row as general_xy_row).y;
     if (value === undefined) {
-      throw new AerisChartsError("invalid_data", `${kind} rows require low and high fields`);
+      throw new ChartError("invalid_data", `${kind} rows require low and high fields`);
     }
     if (value === null) {
       y_valid ??= new Uint8Array(data.length).fill(1);
@@ -952,7 +952,7 @@ function pack_general_rows(
     if (is_range) {
       const low_value = (row as range_area_row).low;
       if (low_value === undefined) {
-        throw new AerisChartsError("invalid_data", `${kind} rows require low and high fields`);
+        throw new ChartError("invalid_data", `${kind} rows require low and high fields`);
       }
       if (low_value === null) {
         low_valid ??= new Uint8Array(data.length).fill(1);
@@ -980,7 +980,7 @@ function pack_general_rows(
     for (let index = 0; index < data.length; index += 1) {
       const value = data[index]!.x;
       if (typeof value !== "number") {
-        throw new AerisChartsError("invalid_data", `${kind} numeric X values must be numbers`);
+        throw new ChartError("invalid_data", `${kind} numeric X values must be numbers`);
       }
       x[index] = value;
     }
@@ -990,7 +990,7 @@ function pack_general_rows(
       for (let index = 0; index < data.length; index += 1) {
         const value = (data[index] as bubble_row).size;
         if (value === undefined) {
-          throw new AerisChartsError("invalid_data", "bubble rows require a size field");
+          throw new ChartError("invalid_data", "bubble rows require a size field");
         }
         if (value === null) {
           size_valid ??= new Uint8Array(data.length).fill(1);
@@ -1018,7 +1018,7 @@ function pack_general_rows(
         ] as const) {
           if (value === undefined || value === null) continue;
           if (typeof value !== "number") {
-            throw new AerisChartsError("invalid_data", "numeric error_bar X bounds must be numbers");
+            throw new ChartError("invalid_data", "numeric error_bar X bounds must be numbers");
           }
           values[index] = value;
           validity[index] = 1;
@@ -1049,7 +1049,7 @@ function pack_general_rows(
       } else if (typeof value === "number") {
         x_epoch_ms[index] = value;
       } else {
-        throw new AerisChartsError(
+        throw new ChartError(
           "invalid_data",
           `${kind} temporal X values must be Date objects or epoch-millisecond numbers`,
         );
@@ -1076,7 +1076,7 @@ function pack_general_rows(
           } else if (typeof value === "number") {
             values[index] = value;
           } else {
-            throw new AerisChartsError(
+            throw new ChartError(
               "invalid_data",
               "temporal error_bar X bounds must be Date objects or epoch-millisecond numbers",
             );
@@ -1106,7 +1106,7 @@ function pack_general_rows(
   for (let index = 0; index < data.length; index += 1) {
     const value = data[index]!.x;
     if (typeof value !== "string") {
-      throw new AerisChartsError("invalid_data", `${kind} category X values must be strings`);
+      throw new ChartError("invalid_data", `${kind} category X values must be strings`);
     }
     let category = category_lookup.get(value);
     if (category === undefined) {
@@ -1125,7 +1125,7 @@ function pack_general_rows(
     for (let index = 0; index < data.length; index += 1) {
       const row = data[index] as error_bar_row;
       if (row.x_low !== undefined || row.x_high !== undefined) {
-        throw new AerisChartsError("invalid_data", "category error bars do not accept X bounds");
+        throw new ChartError("invalid_data", "category error bars do not accept X bounds");
       }
       if (row.y_low !== undefined && row.y_low !== null) {
         y_low[index] = row.y_low;
@@ -1160,7 +1160,7 @@ function pack_business_rows(
   for (let index = 0; index < rows; index += 1) {
     const row = data[index]!;
     if (typeof row.x !== "string") {
-      throw new AerisChartsError("invalid_data", `${kind} category X values must be strings`);
+      throw new ChartError("invalid_data", `${kind} category X values must be strings`);
     }
     let category = category_lookup.get(row.x);
     if (category === undefined) {
@@ -1175,7 +1175,7 @@ function pack_business_rows(
       y_valid ??= new Uint8Array(rows).fill(1);
       y_valid[index] = 0;
     } else {
-      throw new AerisChartsError("invalid_data", `${kind} rows require a numeric or null y field`);
+      throw new ChartError("invalid_data", `${kind} rows require a numeric or null y field`);
     }
   }
   const common = { ids, labels, colors, symbols, categories, category_indices, y, y_valid };
@@ -1185,7 +1185,7 @@ function pack_business_rows(
       const step = (data[index] as waterfall_row).step ?? "relative";
       const code = WATERFALL_STEP_CODES[step];
       if (code === undefined) {
-        throw new AerisChartsError("invalid_data", "waterfall step must be relative, subtotal, or total");
+        throw new ChartError("invalid_data", "waterfall step must be relative, subtotal, or total");
       }
       steps[index] = code;
     }
@@ -1200,7 +1200,7 @@ function pack_business_rows(
   for (let index = 0; index < rows; index += 1) {
     const row = data[index] as bullet_row;
     if (row.target === undefined) {
-      throw new AerisChartsError("invalid_data", "bullet rows require a target field");
+      throw new ChartError("invalid_data", "bullet rows require a target field");
     }
     if (row.target !== null) {
       target[index] = row.target;
@@ -1212,7 +1212,7 @@ function pack_business_rows(
     }
     const thresholds = row.bands ?? [];
     if (thresholds.length > 3) {
-      throw new AerisChartsError("invalid_data", "bullet rows accept at most three band thresholds");
+      throw new ChartError("invalid_data", "bullet rows accept at most three band thresholds");
     }
     for (let band = 0; band < thresholds.length; band += 1) {
       const value = thresholds[band];
@@ -1277,10 +1277,10 @@ class general_axis_impl implements general_axis_api {
 
   private current(): general_axis_options {
     if (this.chart.wasm.general_axis_handle_token(this.id) !== this.handle_token) {
-      throw new AerisChartsError("stale_handle", "this general axis has been removed");
+      throw new ChartError("stale_handle", "this general axis has been removed");
     }
     const value = JSON.parse(this.chart.wasm.general_axis_json(this.id)) as general_axis_options | null;
-    if (value === null) throw new AerisChartsError("stale_handle", "this general axis has been removed");
+    if (value === null) throw new ChartError("stale_handle", "this general axis has been removed");
     return value;
   }
 
@@ -1301,7 +1301,7 @@ class general_axis_impl implements general_axis_api {
   set_visible(visible: boolean): void {
     this.current();
     if (!this.chart.wasm.set_general_axis_visible(this.id, visible)) {
-      throw new AerisChartsError("stale_handle", "this general axis has been removed");
+      throw new ChartError("stale_handle", "this general axis has been removed");
     }
     this.chart.repaint();
   }
@@ -1316,7 +1316,7 @@ class general_axis_impl implements general_axis_api {
     const options = this.current();
     const category = options.scale === "band" || options.scale === "point";
     if (category !== (typeof anchor_value === "string")) {
-      throw new AerisChartsError(
+      throw new ChartError(
         "invalid_options",
         category ? "category axis zoom requires a string anchor" : "continuous axis zoom requires a numeric anchor",
       );
@@ -1375,7 +1375,7 @@ function general_reference_wire_value(
     ? chart.axis(axis_id)?.options().scale
     : axes.find((axis) => axis.id === axis_id)?.scale;
   if (scale === undefined) {
-    throw new AerisChartsError(
+    throw new ChartError(
       "invalid_options",
       "general reference axis \"" + axis_id + "\" does not exist",
     );
@@ -1383,7 +1383,7 @@ function general_reference_wire_value(
   if (scale === "temporal") {
     const epoch_ms = value instanceof Date ? value.getTime() : value;
     if (typeof epoch_ms !== "number" || !Number.isSafeInteger(epoch_ms)) {
-      throw new AerisChartsError(
+      throw new ChartError(
         "invalid_options",
         "temporal reference values must be Date objects or whole epoch-millisecond numbers",
       );
@@ -1392,17 +1392,17 @@ function general_reference_wire_value(
   }
   if (scale === "band" || scale === "point") {
     if (typeof value !== "string") {
-      throw new AerisChartsError("invalid_options", "category reference values must be strings");
+      throw new ChartError("invalid_options", "category reference values must be strings");
     }
     return { type: "category", value };
   }
   if (scale === "linear" || scale === "log" || scale === "symlog") {
     if (typeof value !== "number" || !Number.isFinite(value)) {
-      throw new AerisChartsError("invalid_options", "numeric reference values must be finite numbers");
+      throw new ChartError("invalid_options", "numeric reference values must be finite numbers");
     }
     return { type: "numeric", value };
   }
-  throw new AerisChartsError("invalid_options", "general references require Cartesian axes");
+  throw new ChartError("invalid_options", "general references require Cartesian axes");
 }
 
 function encode_general_reference_options(
@@ -1425,7 +1425,7 @@ function encode_general_reference_options(
     case "region": {
       const { x_from, x_to, y_from, y_to, ...region } = options;
       if (x_from === undefined && x_to === undefined && y_from === undefined && y_to === undefined) {
-        throw new AerisChartsError("invalid_options", "general reference region requires at least one bound");
+        throw new ChartError("invalid_options", "general reference region requires at least one bound");
       }
       return {
         ...region,
@@ -1475,7 +1475,7 @@ class general_reference_impl implements general_reference_api {
       this.chart.wasm.general_reference_options_json(this.id),
     ) as general_reference_wire_options | null;
     if (value === null) {
-      throw new AerisChartsError("stale_handle", "this general reference has been removed");
+      throw new ChartError("stale_handle", "this general reference has been removed");
     }
     return value;
   }
@@ -1521,7 +1521,6 @@ class general_series_impl implements general_series_api {
     private readonly dataset: number,
     readonly kind: general_series_kind,
     private x_axis_id: string,
-    private y_axis_id: string,
     private readonly chart: chart_impl,
   ) {}
 
@@ -1530,19 +1529,18 @@ class general_series_impl implements general_series_api {
     this.data_changed_subs.clear();
   }
 
-  retarget(x_axis_id: string, y_axis_id: string): void {
+  retarget(x_axis_id: string): void {
     this.x_axis_id = x_axis_id;
-    this.y_axis_id = y_axis_id;
   }
 
   private assert_live(): void {
     void this.chart.wasm;
-    if (this.removed) throw new AerisChartsError("stale_handle", "this general series has been removed");
+    if (this.removed) throw new ChartError("stale_handle", "this general series has been removed");
   }
 
   private x_scale(): general_axis_options["scale"] {
     const axis = this.chart.axis(this.x_axis_id);
-    if (axis === null) throw new AerisChartsError("stale_handle", "this general series X axis has been removed");
+    if (axis === null) throw new ChartError("stale_handle", "this general series X axis has been removed");
     return axis.options().scale;
   }
 
@@ -1550,7 +1548,7 @@ class general_series_impl implements general_series_api {
     this.assert_live();
     const options = JSON.parse(this.chart.wasm.general_series_options_json(this.id)) as general_series_options | null;
     if (options === null) {
-      throw new AerisChartsError("stale_handle", "this general series has been removed");
+      throw new ChartError("stale_handle", "this general series has been removed");
     }
     return options;
   }
@@ -1568,7 +1566,6 @@ class general_series_impl implements general_series_api {
       this.chart.wasm.update_general_series_options_result_json(this.id, JSON.stringify(options)),
     );
     this.x_axis_id = options.x_axis_id;
-    this.y_axis_id = options.y_axis_id;
     this.chart.notify_general_legend_change();
     this.chart.repaint();
   }
@@ -1576,7 +1573,7 @@ class general_series_impl implements general_series_api {
   set_visible(visible: boolean): void {
     this.assert_live();
     if (!this.chart.wasm.set_general_series_visible(this.id, visible)) {
-      throw new AerisChartsError("stale_handle", "this general series has been removed");
+      throw new ChartError("stale_handle", "this general series has been removed");
     }
     this.chart.notify_general_legend_change();
     this.chart.repaint();
@@ -1592,7 +1589,7 @@ class general_series_impl implements general_series_api {
 
   update_data(data: readonly (general_xy_row | bubble_row | range_area_row | error_bar_row | box_plot_row | waterfall_row | bullet_row | heatmap_grid_row | histogram_row | matrix_row)[], options: general_update_options = {}): void {
     if (data.some((row) => row.id === undefined)) {
-      throw new AerisChartsError("invalid_data", "general incremental updates require explicit row IDs");
+      throw new ChartError("invalid_data", "general incremental updates require explicit row IDs");
     }
     this.upsert_data(pack_general_rows(this.kind, data, this.x_scale()), options);
   }
@@ -1607,53 +1604,53 @@ class general_series_impl implements general_series_api {
   private upsert_data(columns: general_columns_input, options: general_update_options): void {
     this.assert_live();
     if (columns.ids === undefined) {
-      throw new AerisChartsError("invalid_data", "general incremental updates require explicit row IDs");
+      throw new ChartError("invalid_data", "general incremental updates require explicit row IDs");
     }
     const max_rows = options.max_rows;
     if (max_rows !== undefined && (!Number.isSafeInteger(max_rows) || max_rows <= 0 || max_rows > 0xffff_ffff)) {
-      throw new AerisChartsError("invalid_options", "general max_rows must be a positive safe 32-bit integer");
+      throw new ChartError("invalid_options", "general max_rows must be a positive safe 32-bit integer");
     }
     if (this.kind === "scatter" && !("x" in columns)) {
-      throw new AerisChartsError("invalid_data", "scatter requires numeric XY columns");
+      throw new ChartError("invalid_data", "scatter requires numeric XY columns");
     }
     if (this.kind === "bubble" && (!("x" in columns) || !("size" in columns))) {
-      throw new AerisChartsError("invalid_data", "bubble requires numeric XY columns with a size channel");
+      throw new ChartError("invalid_data", "bubble requires numeric XY columns with a size channel");
     }
     if ((this.kind === "range_area" || this.kind === "range_bar") && !("low" in columns)) {
-      throw new AerisChartsError("invalid_data", `${this.kind} requires low and high columns`);
+      throw new ChartError("invalid_data", `${this.kind} requires low and high columns`);
     }
     if (this.kind === "error_bar" && !("y_low" in columns)) {
-      throw new AerisChartsError("invalid_data", "error_bar requires numeric, temporal, or category error-bound columns");
+      throw new ChartError("invalid_data", "error_bar requires numeric, temporal, or category error-bound columns");
     }
     if ((this.kind === "column" || this.kind === "horizontal_bar") && !("category_indices" in columns)) {
-      throw new AerisChartsError("invalid_data", `${this.kind} requires category/value columns`);
+      throw new ChartError("invalid_data", `${this.kind} requires category/value columns`);
     }
     if (this.kind === "box_plot" && !("median" in columns)) {
-      throw new AerisChartsError("invalid_data", "box_plot requires category box columns");
+      throw new ChartError("invalid_data", "box_plot requires category box columns");
     }
     if ((this.kind === "waterfall") !== ("steps" in columns)) {
-      throw new AerisChartsError("invalid_data", "only waterfall series accept category waterfall step columns");
+      throw new ChartError("invalid_data", "only waterfall series accept category waterfall step columns");
     }
     if ((this.kind === "bullet") !== ("target" in columns)) {
-      throw new AerisChartsError("invalid_data", "only bullet series accept category bullet columns");
+      throw new ChartError("invalid_data", "only bullet series accept category bullet columns");
     }
     if (this.kind === "heatmap_grid" && !("value" in columns)) {
-      throw new AerisChartsError("invalid_data", "heatmap_grid requires heatmap coordinate/value columns");
+      throw new ChartError("invalid_data", "heatmap_grid requires heatmap coordinate/value columns");
     }
     const values_kind = this.kind === "histogram" || this.kind === "density_curve" || this.kind === "ecdf" || this.kind === "qq_plot";
     if (values_kind !== ("values" in columns)) {
-      throw new AerisChartsError("invalid_data", "only histogram and value statistics series accept sample columns");
+      throw new ChartError("invalid_data", "only histogram and value statistics series accept sample columns");
     }
     const matrix_kind = this.kind === "parallel_coordinates" || this.kind === "scatter_matrix";
     if (matrix_kind !== ("matrix_fields" in columns)) {
-      throw new AerisChartsError("invalid_data", "only parallel_coordinates and scatter_matrix series accept matrix columns");
+      throw new ChartError("invalid_data", "only parallel_coordinates and scatter_matrix series accept matrix columns");
     }
     const category_stats_kind = this.kind === "violin" || this.kind === "ridgeline" || this.kind === "strip_plot" || this.kind === "beeswarm" || this.kind === "dot_plot";
     if (category_stats_kind && !("category_indices" in columns)) {
-      throw new AerisChartsError("invalid_data", `${this.kind} requires category/value columns`);
+      throw new ChartError("invalid_data", `${this.kind} requires category/value columns`);
     }
     if ((this.kind === "hexbin" || this.kind === "contour") && !("x" in columns)) {
-      throw new AerisChartsError("invalid_data", `${this.kind} requires numeric XY columns`);
+      throw new ChartError("invalid_data", `${this.kind} requires numeric XY columns`);
     }
     this.chart.prepare_general_transition_update();
     let result: string;
@@ -1849,46 +1846,46 @@ class general_series_impl implements general_series_api {
   private install_data(columns: general_columns_input): void {
     this.assert_live();
     if (this.kind === "scatter" && !("x" in columns)) {
-      throw new AerisChartsError("invalid_data", "scatter requires numeric XY columns");
+      throw new ChartError("invalid_data", "scatter requires numeric XY columns");
     }
     if (this.kind === "bubble" && (!("x" in columns) || !("size" in columns))) {
-      throw new AerisChartsError("invalid_data", "bubble requires numeric XY columns with a size channel");
+      throw new ChartError("invalid_data", "bubble requires numeric XY columns with a size channel");
     }
     if ((this.kind === "range_area" || this.kind === "range_bar") && !("low" in columns)) {
-      throw new AerisChartsError("invalid_data", `${this.kind} requires low and high columns`);
+      throw new ChartError("invalid_data", `${this.kind} requires low and high columns`);
     }
     if (this.kind === "error_bar" && !("y_low" in columns)) {
-      throw new AerisChartsError("invalid_data", "error_bar requires numeric, temporal, or category error-bound columns");
+      throw new ChartError("invalid_data", "error_bar requires numeric, temporal, or category error-bound columns");
     }
     if ((this.kind === "column" || this.kind === "horizontal_bar") && !("category_indices" in columns)) {
-      throw new AerisChartsError("invalid_data", `${this.kind} requires category/value columns`);
+      throw new ChartError("invalid_data", `${this.kind} requires category/value columns`);
     }
     if (this.kind === "box_plot" && !("median" in columns)) {
-      throw new AerisChartsError("invalid_data", "box_plot requires category box columns");
+      throw new ChartError("invalid_data", "box_plot requires category box columns");
     }
     if ((this.kind === "waterfall") !== ("steps" in columns)) {
-      throw new AerisChartsError("invalid_data", "only waterfall series accept category waterfall step columns");
+      throw new ChartError("invalid_data", "only waterfall series accept category waterfall step columns");
     }
     if ((this.kind === "bullet") !== ("target" in columns)) {
-      throw new AerisChartsError("invalid_data", "only bullet series accept category bullet columns");
+      throw new ChartError("invalid_data", "only bullet series accept category bullet columns");
     }
     if (this.kind === "heatmap_grid" && !("value" in columns)) {
-      throw new AerisChartsError("invalid_data", "heatmap_grid requires heatmap coordinate/value columns");
+      throw new ChartError("invalid_data", "heatmap_grid requires heatmap coordinate/value columns");
     }
     const values_kind = this.kind === "histogram" || this.kind === "density_curve" || this.kind === "ecdf" || this.kind === "qq_plot";
     if (values_kind !== ("values" in columns)) {
-      throw new AerisChartsError("invalid_data", "only histogram and value statistics series accept sample columns");
+      throw new ChartError("invalid_data", "only histogram and value statistics series accept sample columns");
     }
     const matrix_kind = this.kind === "parallel_coordinates" || this.kind === "scatter_matrix";
     if (matrix_kind !== ("matrix_fields" in columns)) {
-      throw new AerisChartsError("invalid_data", "only parallel_coordinates and scatter_matrix series accept matrix columns");
+      throw new ChartError("invalid_data", "only parallel_coordinates and scatter_matrix series accept matrix columns");
     }
     const category_stats_kind = this.kind === "violin" || this.kind === "ridgeline" || this.kind === "strip_plot" || this.kind === "beeswarm" || this.kind === "dot_plot";
     if (category_stats_kind && !("category_indices" in columns)) {
-      throw new AerisChartsError("invalid_data", `${this.kind} requires category/value columns`);
+      throw new ChartError("invalid_data", `${this.kind} requires category/value columns`);
     }
     if ((this.kind === "hexbin" || this.kind === "contour") && !("x" in columns)) {
-      throw new AerisChartsError("invalid_data", `${this.kind} requires numeric XY columns`);
+      throw new ChartError("invalid_data", `${this.kind} requires numeric XY columns`);
     }
     this.chart.prepare_general_transition_update();
     let result: string;
@@ -2072,7 +2069,7 @@ class general_series_impl implements general_series_api {
   data_at(row: number): general_tooltip_snapshot | null {
     this.assert_live();
     if (!Number.isSafeInteger(row) || row < 0) {
-      throw new AerisChartsError("invalid_options", "general data row must be a non-negative safe integer");
+      throw new ChartError("invalid_options", "general data row must be a non-negative safe integer");
     }
     return JSON.parse(this.chart.wasm.general_tooltip_json(this.id, row)) as general_tooltip_snapshot | null;
   }
@@ -2086,7 +2083,7 @@ class general_series_impl implements general_series_api {
   accessibility_snapshot(offset = 0, limit = 512): general_accessibility_snapshot {
     this.assert_live();
     if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 0) {
-      throw new AerisChartsError(
+      throw new ChartError(
         "invalid_options",
         "general accessibility offset and limit must be non-negative safe integers",
       );
@@ -2095,7 +2092,7 @@ class general_series_impl implements general_series_api {
       this.chart.wasm.general_accessibility_json(this.id, offset, limit),
     ) as general_accessibility_snapshot | null;
     if (snapshot === null) {
-      throw new AerisChartsError("stale_handle", "this general series has been removed");
+      throw new ChartError("stale_handle", "this general series has been removed");
     }
     return snapshot;
   }
@@ -2153,7 +2150,7 @@ class series_impl implements series_api {
   }
   protected assert_live(): void {
     void this.chart.wasm;
-    if (this.removed) throw new AerisChartsError("stale_handle", "this series has been removed from the chart");
+    if (this.removed) throw new ChartError("stale_handle", "this series has been removed from the chart");
   }
 
   set_data(data: readonly series_data[]): void {
@@ -2224,13 +2221,13 @@ class series_impl implements series_api {
       return;
     }
     if (layout === undefined) {
-      throw new AerisChartsError("invalid_options", "set_ring_source requires a layout when a buffer is given");
+      throw new ChartError("invalid_options", "set_ring_source requires a layout when a buffer is given");
     }
     // A plain ArrayBuffer would work for the reads but defeats the point (the producer is a worker),
     // and `Atomics.load` on non-shared memory is a footgun rather than an error. Reject it here
     // where the message can say why.
     if (typeof SharedArrayBuffer !== "undefined" && !(buffer instanceof SharedArrayBuffer)) {
-      throw new AerisChartsError(
+      throw new ChartError(
         "invalid_data",
         "set_ring_source expects a SharedArrayBuffer (is the page cross-origin isolated?)",
       );
@@ -2238,7 +2235,7 @@ class series_impl implements series_api {
     const reason = this.chart.wasm.set_ring_source(
       this.id, new Uint8Array(buffer), new Int32Array(buffer), JSON.stringify(layout),
     );
-    if (reason !== "") throw new AerisChartsError("invalid_options", `set_ring_source rejected — ${reason}`);
+    if (reason !== "") throw new ChartError("invalid_options", `set_ring_source rejected — ${reason}`);
     this.chart.sync_ring_drain_loop();
   }
 
@@ -2406,7 +2403,7 @@ class series_impl implements series_api {
         options.pane_stretch,
         scale,
       )) {
-        throw new AerisChartsError(
+        throw new ChartError(
           "invalid_options",
           `price scale '${scale}' does not exist in pane ${pane}`,
         );
@@ -2469,13 +2466,13 @@ class series_impl implements series_api {
       || is_footprint_series_kind(kind)
       || is_tpo_series_kind(kind)
     ) {
-      throw new AerisChartsError(
+      throw new ChartError(
         "unsupported_operation",
         "set_type() only converts built-in series; remove and re-add custom, advanced or TPO series",
       );
     }
     if (!this.chart.wasm.set_series_kind(this.id, KIND_TO_U8[kind])) {
-      throw new AerisChartsError("stale_handle", "this series has been removed from the chart");
+      throw new ChartError("stale_handle", "this series has been removed from the chart");
     }
     this.chart.repaint();
   }
@@ -2483,7 +2480,7 @@ class series_impl implements series_api {
   move_to_pane(pane_index: number, stretch?: number): void {
     this.assert_live();
     if (!this.chart.wasm.try_set_series_pane(this.id, pane_index, stretch)) {
-      throw new AerisChartsError(
+      throw new ChartError(
         "invalid_options",
         `pane ${pane_index} does not contain price scale '${this.price_scale_id()}'`,
       );
@@ -2540,14 +2537,14 @@ class series_impl implements series_api {
     if (options?.z_order !== undefined) {
       const z_order = options.z_order === "aboveSeries" ? 1 : options.z_order === "top" ? 2 : 0;
       if (!this.chart.wasm.set_series_markers_z_order(this.id, z_order)) {
-        throw new Error("Aeris rejected the series-marker z-order");
+        throw new Error("engine rejected the series-marker z-order");
       }
     }
     // Normalize marker times to UTC seconds so business-day/string forms match their data points
     // (the engine's marker JSON expects a numeric time).
     const normalized = markers.map((mk) => ({ ...mk, time: time_to_utc_seconds(mk.time) }));
     if (!this.chart.wasm.set_series_markers(this.id, JSON.stringify(normalized))) {
-      throw new Error("Aeris rejected invalid series markers");
+      throw new Error("engine rejected invalid series markers");
     }
     this.chart.repaint();
   }
@@ -2563,7 +2560,7 @@ class series_impl implements series_api {
   move_to_price_scale(id: string): void {
     this.assert_live();
     if (!this.chart.wasm.set_series_price_scale_by_name(this.id, id)) {
-      throw new AerisChartsError(
+      throw new ChartError(
         "invalid_options",
         `price scale '${id}' does not exist in pane ${this.pane_index()}`,
       );
@@ -2857,15 +2854,15 @@ class series_impl implements series_api {
 function assert_trading_result(json: string): void {
   const result = JSON.parse(json) as
     | { ok: true }
-    | { ok: false; error: { code: AerisChartsErrorCode; message: string } };
-  if (!result.ok) throw new AerisChartsError(result.error.code, result.error.message);
+    | { ok: false; error: { code: ChartErrorCode; message: string } };
+  if (!result.ok) throw new ChartError(result.error.code, result.error.message);
 }
 
 function parse_engine_result<T extends object>(json: string): T {
   const result = JSON.parse(json) as
     | ({ ok: true } & T)
-    | { ok: false; error: { code: AerisChartsErrorCode; message: string } };
-  if (!result.ok) throw new AerisChartsError(result.error.code, result.error.message);
+    | { ok: false; error: { code: ChartErrorCode; message: string } };
+  if (!result.ok) throw new ChartError(result.error.code, result.error.message);
   return result;
 }
 
@@ -2913,9 +2910,9 @@ export interface native_tooltip_handle extends native_primitive_handle {
 
 function native_series(series: series_api): series_impl {
   if (!(series instanceof series_impl)) {
-    throw new AerisChartsError(
+    throw new ChartError(
       "invalid_handle",
-      "engine-owned primitives require a series created by this Aeris chart",
+      "engine-owned primitives require a series created by this chart",
     );
   }
   return series;
@@ -2934,7 +2931,7 @@ export function attach_native_brushable_area(series: series_api, options_json: s
 } {
   const owner = native_series(series);
   if (!owner.native_set_brushable_area(options_json)) {
-    throw new AerisChartsError("invalid_data", "engine rejected brushable Area options");
+    throw new ChartError("invalid_data", "engine rejected brushable Area options");
   }
   let attached = true;
   return {
@@ -2949,7 +2946,7 @@ export function attach_native_brushable_area(series: series_api, options_json: s
 }
 
 function native_handle(series: series_impl, id: number): native_primitive_handle {
-  if (id === 0) throw new AerisChartsError("invalid_data", "engine rejected native primitive data or options");
+  if (id === 0) throw new ChartError("invalid_data", "engine rejected native primitive data or options");
   series.native_repaint();
   let attached = true;
   return {
@@ -3110,9 +3107,9 @@ export function attach_native_volume_profile(
 
 function native_pane(pane: pane_api): pane_impl {
   if (!(pane instanceof pane_impl)) {
-    throw new AerisChartsError(
+    throw new ChartError(
       "invalid_handle",
-      "engine-owned primitives require a pane created by this Aeris chart",
+      "engine-owned primitives require a pane created by this chart",
     );
   }
   return pane;
@@ -3127,7 +3124,7 @@ export function attach_native_image_watermark(
 ): native_primitive_handle {
   const owner = native_series(series);
   const id = owner.native_add_image_watermark(width, height, pixels, options_json);
-  if (id === 0) throw new AerisChartsError("invalid_data", "engine rejected image watermark data or options");
+  if (id === 0) throw new ChartError("invalid_data", "engine rejected image watermark data or options");
   owner.native_repaint();
   let attached = true;
   return {
@@ -3145,7 +3142,7 @@ export function attach_native_anchored_text(
 ): native_anchored_text_handle {
   const owner = native_series(series);
   const id = owner.native_add_anchored_text(options_json);
-  if (id === 0) throw new AerisChartsError("invalid_data", "engine rejected anchored-text options");
+  if (id === 0) throw new ChartError("invalid_data", "engine rejected anchored-text options");
   owner.native_repaint();
   let attached = true;
   return {
@@ -3167,7 +3164,7 @@ export function attach_native_text_watermark(
 ): native_text_watermark_handle {
   const owner = native_pane(pane);
   const id = owner.native_add_text_watermark(options_json);
-  if (id === 0) throw new AerisChartsError("invalid_data", "engine rejected text-watermark options");
+  if (id === 0) throw new ChartError("invalid_data", "engine rejected text-watermark options");
   owner.native_repaint();
   let attached = true;
   return {
@@ -3223,19 +3220,19 @@ class custom_series_impl extends series_impl {
   set_data_typed(): void {
     // A custom series carries raw plugin items aligned by time, not OHLC columns.
     this.assert_live();
-    throw new AerisChartsError("unsupported_operation", "set_data_typed() does not apply to a custom series");
+    throw new ChartError("unsupported_operation", "set_data_typed() does not apply to a custom series");
   }
 
   update_typed(): void {
     // Same reason as `set_data_typed`: no OHLC columns to append.
     this.assert_live();
-    throw new AerisChartsError("unsupported_operation", "update_typed() does not apply to a custom series");
+    throw new ChartError("unsupported_operation", "update_typed() does not apply to a custom series");
   }
 
   set_ring_source(): void {
     // A ring carries OHLC rows; a custom series' values live in its host-side pane view.
     this.assert_live();
-    throw new AerisChartsError("unsupported_operation", "set_ring_source() does not apply to a custom series");
+    throw new ChartError("unsupported_operation", "set_ring_source() does not apply to a custom series");
   }
 
   /** The raw items aligned with the engine rows (sorted, last-wins deduped). */
@@ -3258,7 +3255,7 @@ class custom_series_impl extends series_impl {
   set_type(): void {
     // A custom series' type IS the pane view; change it by removing and re-adding the series.
     this.assert_live();
-    throw new AerisChartsError("unsupported_operation", "set_type() does not apply to a custom series");
+    throw new ChartError("unsupported_operation", "set_type() does not apply to a custom series");
   }
 }
 
@@ -3304,7 +3301,7 @@ class feature_series_impl extends series_impl {
 
   set_data_typed(): void {
     this.assert_live();
-    throw new AerisChartsError(
+    throw new ChartError(
       "unsupported_operation",
       "set_data_typed() does not apply to structured advanced-series payloads",
     );
@@ -3312,7 +3309,7 @@ class feature_series_impl extends series_impl {
 
   update_typed(): void {
     this.assert_live();
-    throw new AerisChartsError(
+    throw new ChartError(
       "unsupported_operation",
       "update_typed() does not apply to structured advanced-series payloads",
     );
@@ -3320,7 +3317,7 @@ class feature_series_impl extends series_impl {
 
   set_ring_source(): void {
     this.assert_live();
-    throw new AerisChartsError(
+    throw new ChartError(
       "unsupported_operation",
       "set_ring_source() does not apply to structured advanced-series payloads",
     );
@@ -3344,7 +3341,7 @@ class feature_series_impl extends series_impl {
     const current_data = shader_changed ? this.data() : [];
     if (shader_changed) {
       if (typeof cell_shader !== "function") {
-        throw new AerisChartsError("invalid_options", "cell_shader must be a function");
+        throw new ChartError("invalid_options", "cell_shader must be a function");
       }
       this.heatmap_shader = cell_shader;
     }
@@ -3373,7 +3370,7 @@ class feature_series_impl extends series_impl {
 
   set_type(): void {
     this.assert_live();
-    throw new AerisChartsError(
+    throw new ChartError(
       "unsupported_operation",
       "set_type() does not change an advanced series schema; remove and re-add the series",
     );
@@ -3384,7 +3381,7 @@ function footprint_side(side: footprint_trade["aggressor"], index = 0): number {
   if (side === undefined || side === "unknown") return 0;
   if (side === "buy") return 1;
   if (side === "sell") return 2;
-  throw new AerisChartsError(
+  throw new ChartError(
     "invalid_data",
     `invalid footprint trade at index ${index}: aggressor must be 'buy', 'sell', or 'unknown'`,
   );
@@ -3428,7 +3425,7 @@ function throw_footprint_error(result: string): never {
   } catch {
     // Preserve the engine string when it is not an error envelope.
   }
-  throw new AerisChartsError("invalid_data", message);
+  throw new ChartError("invalid_data", message);
 }
 
 /** A public handle whose authoritative payload is a raw trade tape in the Rust engine. */
@@ -3531,7 +3528,7 @@ class footprint_series_impl extends series_impl implements footprint_series_api 
   set_history_series(series: series_api | null): void {
     this.assert_live();
     if (!this.chart.wasm.set_footprint_history_series(this.id, series?.id ?? undefined)) {
-      throw new AerisChartsError(
+      throw new ChartError(
         "invalid_options",
         "a footprint history series must be a live candlestick or bar series",
       );
@@ -3541,7 +3538,7 @@ class footprint_series_impl extends series_impl implements footprint_series_api 
 
   set_data(): void {
     this.assert_live();
-    throw new AerisChartsError(
+    throw new ChartError(
       "unsupported_operation",
       "footprint series require set_trades() or set_trades_typed(); OHLC data cannot supply order-flow truth",
     );
@@ -3553,7 +3550,7 @@ class footprint_series_impl extends series_impl implements footprint_series_api 
 
   update(): void {
     this.assert_live();
-    throw new AerisChartsError(
+    throw new ChartError(
       "unsupported_operation",
       "footprint series require update_trade(); OHLC updates cannot supply order-flow truth",
     );
@@ -3565,7 +3562,7 @@ class footprint_series_impl extends series_impl implements footprint_series_api 
 
   set_ring_source(): void {
     this.assert_live();
-    throw new AerisChartsError(
+    throw new ChartError(
       "unsupported_operation",
       "the OHLC shared ring does not apply to footprint trades",
     );
@@ -3573,7 +3570,7 @@ class footprint_series_impl extends series_impl implements footprint_series_api 
 
   pop(): void {
     this.assert_live();
-    throw new AerisChartsError(
+    throw new ChartError(
       "unsupported_operation",
       "pop() cannot remove a derived footprint bar independently of its trade tape",
     );
@@ -3604,7 +3601,7 @@ class footprint_series_impl extends series_impl implements footprint_series_api 
 
   set_type(): void {
     this.assert_live();
-    throw new AerisChartsError(
+    throw new ChartError(
       "unsupported_operation",
       "set_type() does not change a footprint trade schema; remove and re-add the series",
     );
@@ -3620,7 +3617,7 @@ class tpo_series_impl extends series_impl implements tpo_series_api {
   set_sessions(boundaries: readonly resample_boundary[]): void {
     this.assert_live();
     if (!this.chart.wasm.set_tpo_sessions(this.id, JSON.stringify(boundaries))) {
-      throw new AerisChartsError("invalid_data", "TPO sessions must be ascending and non-overlapping");
+      throw new ChartError("invalid_data", "TPO sessions must be ascending and non-overlapping");
     }
     this.chart.repaint();
   }
@@ -3635,7 +3632,7 @@ class tpo_series_impl extends series_impl implements tpo_series_api {
     super.apply_options(options);
     const current = JSON.parse(this.chart.wasm.tpo_series_options_json(this.id)) as tpo_series_options;
     if (!this.chart.wasm.configure_tpo_series(this.id, JSON.stringify({ ...current, ...pick_tpo_options(options) }))) {
-      throw new AerisChartsError("invalid_options", "TPO series options were rejected by the engine");
+      throw new ChartError("invalid_options", "TPO series options were rejected by the engine");
     }
     this.chart.repaint();
   }
@@ -3828,23 +3825,23 @@ class price_scale_impl implements price_scale_api {
   ) {
     const pane_id = undef_to_null(chart.wasm.pane_stable_id(pane));
     if (pane_id === null) {
-      throw new AerisChartsError("invalid_handle", `pane index ${pane} does not identify a live price scale`);
+      throw new ChartError("invalid_handle", `pane index ${pane} does not identify a live price scale`);
     }
     this.pane_id = pane_id;
     if (undef_to_null(chart.wasm.price_scale_target_by_id(pane, id)) === null) {
-      throw new AerisChartsError("invalid_handle", `price scale '${id}' does not exist in pane ${pane}`);
+      throw new ChartError("invalid_handle", `price scale '${id}' does not exist in pane ${pane}`);
     }
   }
 
   private pane(): number {
     const pane = undef_to_null(this.chart.wasm.pane_index_for_id(this.pane_id));
-    if (pane === null) throw new AerisChartsError("stale_handle", "price-scale pane has been removed");
+    if (pane === null) throw new ChartError("stale_handle", "price-scale pane has been removed");
     return pane;
   }
 
   private target(): number {
     const target = undef_to_null(this.chart.wasm.price_scale_target_by_id(this.pane(), this.id));
-    if (target === null) throw new AerisChartsError("stale_handle", "price scale has been removed");
+    if (target === null) throw new ChartError("stale_handle", "price scale has been removed");
     return target;
   }
 
@@ -3909,13 +3906,13 @@ class pane_impl implements pane_api {
 
   constructor(private readonly chart: chart_impl, index: number) {
     const stable_id = undef_to_null(chart.wasm.pane_stable_id(index));
-    if (stable_id === null) throw new AerisChartsError("invalid_handle", `pane index ${index} is not live`);
+    if (stable_id === null) throw new ChartError("invalid_handle", `pane index ${index} is not live`);
     this.stable_id = stable_id;
   }
 
   private index(): number {
     const index = undef_to_null(this.chart.wasm.pane_index_for_id(this.stable_id));
-    if (index === null) throw new AerisChartsError("stale_handle", "pane has been removed");
+    if (index === null) throw new ChartError("stale_handle", "pane has been removed");
     return index;
   }
 
@@ -4065,9 +4062,9 @@ class drawing_impl implements drawing_api {
   ) {}
   private assert_live(): string {
     void this.chart.wasm;
-    if (this.removed) throw new AerisChartsError("stale_handle", "drawing has been removed");
+    if (this.removed) throw new ChartError("stale_handle", "drawing has been removed");
     const options = this.chart.wasm.drawing_options_json(this.id);
-    if (options === "") throw new AerisChartsError("stale_handle", "drawing has been removed");
+    if (options === "") throw new ChartError("stale_handle", "drawing has been removed");
     return options;
   }
   kind(): drawing_kind {
@@ -4085,7 +4082,7 @@ class drawing_impl implements drawing_api {
   set_points(points: drawing_point[]): void {
     this.assert_live();
     if (!this.chart.wasm.drawing_set_points(this.id, JSON.stringify(points))) {
-      throw new AerisChartsError("invalid_data", "drawing anchors are malformed or invalid for this kind");
+      throw new ChartError("invalid_data", "drawing anchors are malformed or invalid for this kind");
     }
     this.chart.repaint();
   }
@@ -4095,14 +4092,14 @@ class drawing_impl implements drawing_api {
   apply_options(options: Partial<drawing_options>): void {
     this.assert_live();
     if (!this.chart.wasm.drawing_apply_options(this.id, JSON.stringify(options))) {
-      throw new AerisChartsError("invalid_options", "drawing options are malformed");
+      throw new ChartError("invalid_options", "drawing options are malformed");
     }
     this.chart.repaint();
   }
   remove(): void {
     this.assert_live();
     if (!this.chart.wasm.remove_drawing(this.id)) {
-      throw new AerisChartsError("stale_handle", "drawing has been removed");
+      throw new ChartError("stale_handle", "drawing has been removed");
     }
     this.removed = true;
     this.chart.repaint();
@@ -4206,7 +4203,7 @@ function apply_tracking(v: tracking_mode_options, cfg: resolved_gestures): void 
 }
 
 /** Marks the `<br>` the editor keeps after a final line break so the DOM lays out that empty line. */
-const LAST_LINE_BREAK = "aerisLastLine";
+const LAST_LINE_BREAK = "chartsLastLine";
 
 /**
  * Read a drawing-text editing surface as the plain text the engine edits, never its markup:
@@ -4494,8 +4491,8 @@ export class chart_impl implements chart_api {
   takeScreenshot(...args: Parameters<chart_api["take_screenshot"]>): HTMLCanvasElement { return this.take_screenshot(...args); }
   exportState(): chart_state { return this.export_state(); }
   importState(...args: Parameters<chart_api["import_state"]>): persistence_restore_result { return this.import_state(...args); }
-  private wasm_instance: AerisChart | null;
-  private guarded_wasm: AerisChart | null = null;
+  private wasm_instance: Chart | null;
+  private guarded_wasm: Chart | null = null;
   private custom_study_chart_guard_installed = false;
   private in_custom_study_callback = false;
   private readonly custom_study_fault_subs = new Set<(event: custom_study_fault_event) => void>();
@@ -4591,7 +4588,6 @@ export class chart_impl implements chart_api {
   private readonly drawing_created_subs = new Set<drawing_created_handler>();
   /** Borderless caret surface shared by two explicitly separate product edit modes. */
   private text_editor: HTMLElement | null = null;
-  private text_editor_id = 0;
   /** Snapshot of the drawing's text when the editor opened — restored on Escape. */
   /**
    * Re-anchor the open editor after any repaint-driving change (wheel zoom/scroll, pinch,
@@ -4619,7 +4615,7 @@ export class chart_impl implements chart_api {
    * that reading stats for 60s does not itself raise `cpu_ms`). Each read still copies these
    * few dozen bytes across the wasm boundary — fixed size, no growth.
    */
-  private readonly stats_scratch = new Float64Array(AerisChart.frame_stats_len());
+  private readonly stats_scratch = new Float64Array(Chart.frame_stats_len());
 
   /** The gesture recognizer marks pointer/touch activity (down = true, all-up = false). */
   set_interacting(active: boolean): void {
@@ -4648,7 +4644,7 @@ export class chart_impl implements chart_api {
 
   accessibility(): accessibility_handle {
     if (this.accessibility_handle === null) {
-      throw new AerisChartsError("unsupported_operation", "accessibility is disabled for this chart");
+      throw new ChartError("unsupported_operation", "accessibility is disabled for this chart");
     }
     return this.accessibility_handle;
   }
@@ -4669,7 +4665,7 @@ export class chart_impl implements chart_api {
 
   set_comparison_anchor(time: number | null): boolean {
     if (time !== null && (!Number.isFinite(time) || !Number.isSafeInteger(time))) {
-      throw new AerisChartsError("invalid_options", "comparison anchor must be a finite integer UTC second or null");
+      throw new ChartError("invalid_options", "comparison anchor must be a finite integer UTC second or null");
     }
     const changed = this.wasm.set_comparison_anchor(time ?? Number.NaN);
     if (changed) this.repaint();
@@ -4841,7 +4837,7 @@ export class chart_impl implements chart_api {
   };
 
   constructor(
-    wasm: AerisChart,
+    wasm: Chart,
     private readonly container: HTMLElement,
     private readonly gpu_pane: HTMLCanvasElement,
     private readonly fallback_pane: HTMLCanvasElement,
@@ -4856,10 +4852,10 @@ export class chart_impl implements chart_api {
     this.wasm_instance = wasm;
     const plugin_ctx = plugin_canvas.getContext("2d");
     if (plugin_ctx === null) {
-      throw new AerisChartsError("renderer_platform_error", "plugin canvas 2D context is unavailable");
+      throw new ChartError("renderer_platform_error", "plugin canvas 2D context is unavailable");
     }
     this.plugin_ctx = plugin_ctx;
-    window.addEventListener("aeris_charts-chart-backend-lost", this.backend_loss_handler);
+    window.addEventListener("charts-backend-lost", this.backend_loss_handler);
     document.fonts.addEventListener("loadingdone", this.font_loading_done_handler);
     this.last_visible_logical_range = this.read_visible_logical_range();
     this.last_visible_time_range = this.read_visible_time_range();
@@ -4892,12 +4888,12 @@ export class chart_impl implements chart_api {
   }
 
   /** Internal package boundary. Every post-disposal operation fails with one stable error. */
-  get wasm(): AerisChart {
+  get wasm(): Chart {
     if (this.in_custom_study_callback) {
-      throw new AerisChartsError("reentrant_call", "chart APIs cannot be called during a custom study callback");
+      throw new ChartError("reentrant_call", "chart APIs cannot be called during a custom study callback");
     }
     if (this.wasm_instance === null) {
-      throw new AerisChartsError("disposed", "this chart has been disposed");
+      throw new ChartError("disposed", "this chart has been disposed");
     }
     return this.guarded_wasm ?? this.wasm_instance;
   }
@@ -5002,7 +4998,7 @@ export class chart_impl implements chart_api {
   }
 
   /**
-   * Require the Aeris Terminal attribution pill in the bottom-left corner of the bottom pane while
+   * Require the Tickparse attribution pill in the bottom-left corner of the bottom pane while
    * the chart has a financial pane. NOTICE section 7(b) requires it for AGPL use of financial
    * charts; `create_chart` skips it for commercial license keys. General-only charts carry no logo.
    */
@@ -5014,16 +5010,16 @@ export class chart_impl implements chart_api {
 
   /**
    * Configure or hide custom branding for commercially licensed charts. Unlicensed charts always
-   * throw `AerisChartsError("license_required")` and keep the Aeris Terminal attribution intact.
+   * throw `ChartError("license_required")` and keep the Tickparse attribution intact.
    */
   set_branding(branding: chart_branding_options | false | null): void {
     if (this.wasm_instance === null) {
-      throw new AerisChartsError("disposed", "this chart has been disposed");
+      throw new ChartError("disposed", "this chart has been disposed");
     }
     if (!this.commercial_licensed) {
-      throw new AerisChartsError(
+      throw new ChartError(
         "license_required",
-        "custom branding requires an Aeris Charts Commercial License (licenseKey); AGPL use must keep the Aeris Terminal attribution logo (see NOTICE)",
+        "custom branding requires an Tickparse Charts Commercial License (licenseKey); AGPL use must keep the Tickparse attribution logo (see NOTICE)",
       );
     }
     this.custom_branding = normalize_branding(branding);
@@ -5042,7 +5038,7 @@ export class chart_impl implements chart_api {
   private active_branding(): resolved_branding | null {
     if (this.removed) return null;
     if (this.commercial_licensed) return this.custom_branding;
-    return this.attribution_required && this.has_financial_pane() ? DEFAULT_AERIS_BRANDING : null;
+    return this.attribution_required && this.has_financial_pane() ? DEFAULT_BRANDING : null;
   }
 
   private remove_attribution_dom(): void {
@@ -5079,14 +5075,14 @@ export class chart_impl implements chart_api {
       pill.setAttribute("role", "note");
       pill.tabIndex = 0;
     }
-    pill.className = "aeris_charts-attribution";
+    pill.className = "charts-attribution";
     pill.title = descriptor.aria_label;
     pill.setAttribute("aria-label", descriptor.aria_label);
 
     let img: HTMLImageElement | null = null;
     if (descriptor.icon !== null) {
       const icon_wrap = document.createElement("span");
-      icon_wrap.className = "aeris_charts-attribution__icon";
+      icon_wrap.className = "charts-attribution__icon";
       img = document.createElement("img");
       img.alt = "";
       img.width = 18;
@@ -5099,11 +5095,11 @@ export class chart_impl implements chart_api {
 
     if (descriptor.text !== null) {
       const label_wrap = document.createElement("span");
-      label_wrap.className = "aeris_charts-attribution__label-wrap";
+      label_wrap.className = "charts-attribution__label-wrap";
       const label_inner = document.createElement("span");
-      label_inner.className = "aeris_charts-attribution__label-inner";
+      label_inner.className = "charts-attribution__label-inner";
       const label = document.createElement("span");
-      label.className = "aeris_charts-attribution__label";
+      label.className = "charts-attribution__label";
       label.textContent = descriptor.text;
       label_inner.appendChild(label);
       label_wrap.appendChild(label_inner);
@@ -5123,17 +5119,17 @@ export class chart_impl implements chart_api {
     if (pill === null) return;
     const descriptor = this.active_branding();
     const tokens = this.selected_theme === "dark" ? style_tokens.dark : style_tokens.light;
-    pill.style.setProperty("--aeris-attr-bg", tokens.surface_secondary);
-    pill.style.setProperty("--aeris-attr-bg-hover", tokens.hover_bg_secondary);
-    pill.style.setProperty("--aeris-attr-bg-active", tokens.active_bg_secondary);
-    pill.style.setProperty("--aeris-attr-border", tokens.border_secondary);
-    pill.style.setProperty("--aeris-attr-border-hover", tokens.border_secondary_hover);
+    pill.style.setProperty("--charts-attr-bg", tokens.surface_secondary);
+    pill.style.setProperty("--charts-attr-bg-hover", tokens.hover_bg_secondary);
+    pill.style.setProperty("--charts-attr-bg-active", tokens.active_bg_secondary);
+    pill.style.setProperty("--charts-attr-border", tokens.border_secondary);
+    pill.style.setProperty("--charts-attr-border-hover", tokens.border_secondary_hover);
     pill.style.setProperty(
-      "--aeris-attr-shadow",
+      "--charts-attr-shadow",
       this.selected_theme === "dark" ? `0 0 0 1px ${style_tokens.dark_highlight_border}` : "none",
     );
-    pill.style.setProperty("--aeris-attr-text", tokens.text_primary);
-    pill.style.setProperty("--aeris-attr-ring", tokens.ring_primary);
+    pill.style.setProperty("--charts-attr-text", tokens.text_primary);
+    pill.style.setProperty("--charts-attr-ring", tokens.ring_primary);
     if (this.attribution_img !== null && descriptor?.icon !== null && descriptor !== null) {
       this.attribution_img.src = this.selected_theme === "dark" ? descriptor.icon.dark : descriptor.icon.light;
     }
@@ -5197,13 +5193,13 @@ export class chart_impl implements chart_api {
       try {
         primitive.update_all_views?.();
       } catch (error) {
-        console.warn(`aeris_charts: canvas primitive \`update_all_views\` threw — ${error}`);
+        console.warn(`charts: canvas primitive \`update_all_views\` threw — ${error}`);
       }
       let views;
       try {
         views = primitive.pane_views?.();
       } catch (error) {
-        console.warn(`aeris_charts: canvas primitive \`pane_views\` threw — ${error}`);
+        console.warn(`charts: canvas primitive \`pane_views\` threw — ${error}`);
         continue;
       }
       for (const view of views ?? []) {
@@ -5231,7 +5227,7 @@ export class chart_impl implements chart_api {
       try {
         renderer(target);
       } catch (error) {
-        console.warn(`aeris_charts: canvas primitive renderer threw — ${error}`);
+        console.warn(`charts: canvas primitive renderer threw — ${error}`);
       } finally {
         ctx.restore();
       }
@@ -5245,7 +5241,7 @@ export class chart_impl implements chart_api {
     try {
       primitive.attached?.({ pane_index });
     } catch (error) {
-      console.warn(`aeris_charts: canvas primitive \`attached\` threw — ${error}`);
+      console.warn(`charts: canvas primitive \`attached\` threw — ${error}`);
     }
     this.repaint();
     return new canvas_primitive_handle_impl(this, entry);
@@ -5260,7 +5256,7 @@ export class chart_impl implements chart_api {
     try {
       entry.primitive.detached?.();
     } catch (error) {
-      console.warn(`aeris_charts: canvas primitive \`detached\` threw — ${error}`);
+      console.warn(`charts: canvas primitive \`detached\` threw — ${error}`);
     }
     this.repaint();
   }
@@ -5422,7 +5418,7 @@ export class chart_impl implements chart_api {
   add_trade_stream(key: string, options: Partial<footprint_series_options> = {}): number {
     const id = this.wasm.add_trade_stream(key, JSON.stringify(options));
     if (id === 0xffffffff) {
-      throw new AerisChartsError("invalid_options", "trade stream options were rejected by the engine");
+      throw new ChartError("invalid_options", "trade stream options were rejected by the engine");
     }
     return id;
   }
@@ -5449,7 +5445,7 @@ export class chart_impl implements chart_api {
       this.repaint();
       return parsed as unknown as replay_clock_stats;
     } catch (error) {
-      if (error instanceof AerisChartsError) throw error;
+      if (error instanceof ChartError) throw error;
       throw_footprint_error(result);
     }
   }
@@ -5506,7 +5502,7 @@ export class chart_impl implements chart_api {
   ): void {
     const series_id = typeof series === "number" ? series : series.id;
     const result = this.wasm.configure_synthetic_bar_series(series_id, JSON.stringify(options));
-    if (result !== "") throw new AerisChartsError("invalid_options", result);
+    if (result !== "") throw new ChartError("invalid_options", result);
     this.repaint();
   }
 
@@ -5528,7 +5524,7 @@ export class chart_impl implements chart_api {
       columns.low,
       columns.close,
     );
-    if (result !== "") throw new AerisChartsError("invalid_data", result);
+    if (result !== "") throw new ChartError("invalid_data", result);
     this.sync_countdown_timer();
     this.repaint();
   }
@@ -5542,7 +5538,7 @@ export class chart_impl implements chart_api {
     const low = columns.low[0];
     const close = columns.close[0];
     if (time === undefined || open === undefined || high === undefined || low === undefined || close === undefined) {
-      throw new AerisChartsError("invalid_data", "synthetic source update requires one complete OHLC row");
+      throw new ChartError("invalid_data", "synthetic source update requires one complete OHLC row");
     }
     const result = this.wasm.update_synthetic_bar_source(
       series_id,
@@ -5552,7 +5548,7 @@ export class chart_impl implements chart_api {
       low,
       close,
     );
-    if (result !== "") throw new AerisChartsError("invalid_data", result);
+    if (result !== "") throw new ChartError("invalid_data", result);
     this.sync_countdown_timer();
     this.repaint();
   }
@@ -5596,7 +5592,7 @@ export class chart_impl implements chart_api {
       this.repaint();
       return parsed as unknown as replay_seek_stats;
     } catch (error) {
-      if (error instanceof AerisChartsError) throw error;
+      if (error instanceof ChartError) throw error;
       throw_footprint_error(result);
     }
   }
@@ -5657,7 +5653,7 @@ export class chart_impl implements chart_api {
   bind_footprint_series_to_stream(series: footprint_series_api | number, stream_id: number): void {
     const id = typeof series === "number" ? series : series.id;
     if (!this.wasm.bind_footprint_series_to_stream(id, stream_id)) {
-      throw new AerisChartsError("invalid_options", "trade stream binding was rejected by the engine");
+      throw new ChartError("invalid_options", "trade stream binding was rejected by the engine");
     }
     this.repaint();
   }
@@ -5665,7 +5661,7 @@ export class chart_impl implements chart_api {
   bind_trade_bar_series_to_stream(series: series_api | number, stream_id: number): void {
     const id = typeof series === "number" ? series : series.id;
     if (!this.wasm.bind_trade_bar_series_to_stream(id, stream_id)) {
-      throw new AerisChartsError(
+      throw new ChartError(
         "invalid_options",
         "trade bar stream binding requires a candlestick or bar series",
       );
@@ -5721,7 +5717,7 @@ export class chart_impl implements chart_api {
       || kind === "scatter_matrix"
     ) {
       if (options === undefined || !("x_axis_id" in options) || !("y_axis_id" in options)) {
-        throw new AerisChartsError(
+        throw new ChartError(
           "invalid_options",
           `${kind} requires pane, x_axis_id, and y_axis_id options`,
         );
@@ -5735,7 +5731,6 @@ export class chart_impl implements chart_api {
         created.dataset,
         kind,
         options.x_axis_id,
-        options.y_axis_id,
         this,
       );
       this.general_series_by_id.set(created.series, series);
@@ -5744,7 +5739,7 @@ export class chart_impl implements chart_api {
       return series;
     }
     if (kind === "custom") {
-      throw new AerisChartsError(
+      throw new ChartError(
         "invalid_options",
         "add_series does not accept 'custom'; use add_custom_series(pane_view)",
       );
@@ -5758,7 +5753,7 @@ export class chart_impl implements chart_api {
       if (requested_scale !== undefined
         && !["left", "right", ""].includes(requested_scale)
         && undef_to_null(this.wasm.price_scale_target_by_id(pane, requested_scale)) === null) {
-        throw new AerisChartsError(
+        throw new ChartError(
           "invalid_options",
           `price scale '${requested_scale}' does not exist in pane ${pane}`,
         );
@@ -5766,7 +5761,7 @@ export class chart_impl implements chart_api {
       const adopt_primary = !this.next_extra_series && this.wasm.series_kind(0) !== undefined;
       const id = this.wasm.add_footprint_series(adopt_primary, JSON.stringify(financial_options ?? {}));
       if (id === 0xffffffff) {
-        throw new AerisChartsError("invalid_options", "footprint series options were rejected by the engine");
+        throw new ChartError("invalid_options", "footprint series options were rejected by the engine");
       }
       const series = new footprint_series_impl(id, this);
       if (financial_options) series.apply_options(financial_options);
@@ -5787,7 +5782,7 @@ export class chart_impl implements chart_api {
         if (id === 0) id = 0xffffffff;
       }
       if (id === 0xffffffff) {
-        throw new AerisChartsError("invalid_options", "TPO series options were rejected by the engine");
+        throw new ChartError("invalid_options", "TPO series options were rejected by the engine");
       }
       this.next_extra_series = true;
       const series = new tpo_series_impl(id, this);
@@ -5801,7 +5796,7 @@ export class chart_impl implements chart_api {
       this.next_extra_series = true;
       const id = this.wasm.add_feature_series(FEATURE_KIND_TO_U8[kind], adopt_primary, "{}");
       if (id === 0xffffffff) {
-        throw new AerisChartsError("invalid_options", `advanced series '${kind}' was rejected by the engine`);
+        throw new ChartError("invalid_options", `advanced series '${kind}' was rejected by the engine`);
       }
       const series = new feature_series_impl(id, kind, this);
       this.series_by_id.set(id, series);
@@ -5836,7 +5831,7 @@ export class chart_impl implements chart_api {
 
   general_series_order(pane?: number): general_series_api[] {
     if (pane !== undefined && (!Number.isInteger(pane) || pane < 0)) {
-      throw new AerisChartsError("invalid_options", "general series order pane must be a non-negative integer");
+      throw new ChartError("invalid_options", "general series order pane must be a non-negative integer");
     }
     const ids = JSON.parse(this.wasm.general_series_order_json(pane ?? -1)) as number[];
     return ids
@@ -5862,7 +5857,7 @@ export class chart_impl implements chart_api {
   }
 
   private indicator_series(id: number, options?: Partial<series_options>): series_api {
-    if (id === 0xffffffff) throw new AerisChartsError("invalid_options", "invalid indicator configuration");
+    if (id === 0xffffffff) throw new ChartError("invalid_options", "invalid indicator configuration");
     const series = new series_impl(id, "line", this);
     this.series_by_id.set(id, series);
     if (options) series.apply_options(options);
@@ -5897,7 +5892,7 @@ export class chart_impl implements chart_api {
         configurable: true,
         value: (...args: unknown[]) => {
           if (this.in_custom_study_callback) {
-            throw new AerisChartsError("reentrant_call", "chart API called during a custom study callback");
+            throw new ChartError("reentrant_call", "chart API called during a custom study callback");
           }
           return method.apply(this, args);
         },
@@ -5906,7 +5901,7 @@ export class chart_impl implements chart_api {
   }
 
   register_custom_study<State>(definition: custom_study_definition<State>): void {
-    if (this.in_custom_study_callback) throw new AerisChartsError("reentrant_call", "chart API called during a custom study callback");
+    if (this.in_custom_study_callback) throw new ChartError("reentrant_call", "chart API called during a custom study callback");
     if (!definition || typeof definition.init !== "function" || typeof definition.rebuild !== "function" ||
       (definition.update !== undefined && typeof definition.update !== "function") ||
       !/^[a-z0-9._-]{1,64}$/.test(definition.type) || !Number.isSafeInteger(definition.version) ||
@@ -5916,7 +5911,7 @@ export class chart_impl implements chart_api {
         !["line", "histogram", "area", "marker"].includes(output.plot) ||
         !["price", "dedicated"].includes(output.pane)) ||
       definition.parameters.some((parameter) => !parameter || typeof parameter.name !== "string")) {
-      throw new AerisChartsError("invalid_options", "invalid custom study definition");
+      throw new ChartError("invalid_options", "invalid custom study definition");
     }
     this.protect_chart_calls_in_custom_callbacks();
     const guard = <Args extends unknown[], Result>(callback: (...args: Args) => Result) =>
@@ -5941,7 +5936,7 @@ export class chart_impl implements chart_api {
     };
     let document: string;
     try { document = JSON.stringify(wire); }
-    catch { throw new AerisChartsError("invalid_options", "custom study definition must be JSON-serializable"); }
+    catch { throw new ChartError("invalid_options", "custom study definition must be JSON-serializable"); }
     const result = JSON.parse(this.wasm.register_custom_study_result_json(
       document,
       guard(definition.init),
@@ -5968,7 +5963,7 @@ export class chart_impl implements chart_api {
           const may_mutate = typeof key !== "string" || !read_only.has(key);
           const invoke = (...args: unknown[]) => {
             if (this.in_custom_study_callback) {
-              throw new AerisChartsError("reentrant_call", "chart API called during a custom study callback");
+              throw new ChartError("reentrant_call", "chart API called during a custom study callback");
             }
             try { return value.apply(target, args) as unknown; }
             finally { if (may_mutate) this.drain_custom_study_faults(); }
@@ -5984,15 +5979,15 @@ export class chart_impl implements chart_api {
 
   add_custom_study(type: string, source: series_api, params: Record<string, unknown> = {}, options?: custom_study_binding_options): series_api[] {
     if (this.series_by_id.get(source.id) !== source) {
-      throw new AerisChartsError("invalid_handle", "custom study source must belong to this chart");
+      throw new ChartError("invalid_handle", "custom study source must belong to this chart");
     }
     const { input_source = "close", volume_source = null, ...series_options } = options ?? {};
     if (volume_source && this.series_by_id.get(volume_source.id) !== volume_source) {
-      throw new AerisChartsError("invalid_handle", "custom study volume source must belong to this chart");
+      throw new ChartError("invalid_handle", "custom study volume source must belong to this chart");
     }
     let document: string;
     try { document = JSON.stringify(params); }
-    catch { throw new AerisChartsError("invalid_options", "custom study parameters must be JSON-serializable"); }
+    catch { throw new ChartError("invalid_options", "custom study parameters must be JSON-serializable"); }
     const result = JSON.parse(this.wasm.add_custom_study_result_json(
       type, source.id, input_source, volume_source ? BigInt(volume_source.id) : -1n, document,
     )) as { ok: true; outputs: number[] } | persistence_error_result;
@@ -6001,7 +5996,7 @@ export class chart_impl implements chart_api {
   }
 
   subscribe_custom_study_fault(callback: (event: custom_study_fault_event) => void): () => void {
-    if (this.in_custom_study_callback) throw new AerisChartsError("reentrant_call", "chart API called during a custom study callback");
+    if (this.in_custom_study_callback) throw new ChartError("reentrant_call", "chart API called during a custom study callback");
     this.custom_study_fault_subs.add(callback);
     return () => this.custom_study_fault_subs.delete(callback);
   }
@@ -6015,7 +6010,7 @@ export class chart_impl implements chart_api {
   ): void {
     const all = [source, target, volume_source, volume_target].filter((series): series is series_api => series != null);
     if (all.some((series) => this.series_by_id.get(series.id) !== series)) {
-      throw new AerisChartsError("invalid_handle", "resampling requires live series from this chart");
+      throw new ChartError("invalid_handle", "resampling requires live series from this chart");
     }
     if (!this.wasm.configure_resampled_series_json(
       source.id,
@@ -6024,14 +6019,14 @@ export class chart_impl implements chart_api {
       volume_target?.id ?? -1,
       JSON.stringify(options),
     )) {
-      throw new AerisChartsError("invalid_options", "invalid resampling sources, targets, or UTC boundaries");
+      throw new ChartError("invalid_options", "invalid resampling sources, targets, or UTC boundaries");
     }
     this.repaint();
   }
 
   resampled_bars(target: series_api): readonly resampled_bar[] | null {
     if (this.series_by_id.get(target.id) !== target) {
-      throw new AerisChartsError("invalid_handle", "resampling target must be a live series from this chart");
+      throw new ChartError("invalid_handle", "resampling target must be a live series from this chart");
     }
     return JSON.parse(this.wasm.resampled_bars_json(target.id)) as resampled_bar[] | null;
   }
@@ -6074,10 +6069,10 @@ export class chart_impl implements chart_api {
     options: Partial<periodic_profile_presentation_options> = {},
   ): number {
     if (this.series_by_id.get(anchor.id) !== anchor) {
-      throw new AerisChartsError("invalid_handle", "periodic profile requires a live anchor series from this chart");
+      throw new ChartError("invalid_handle", "periodic profile requires a live anchor series from this chart");
     }
     const id = this.wasm.add_periodic_profile_presentation(anchor.id, JSON.stringify(request), JSON.stringify(options));
-    if (id === 0) throw new AerisChartsError("invalid_options", "invalid periodic profile source, boundaries, options, or presentation limit");
+    if (id === 0) throw new ChartError("invalid_options", "invalid periodic profile source, boundaries, options, or presentation limit");
     this.repaint();
     return id;
   }
@@ -6101,14 +6096,14 @@ export class chart_impl implements chart_api {
 
   set_series_volume_source(price_series: series_api, volume_series: series_api | null): void {
     if (!this.wasm.set_series_volume_source(price_series.id, volume_series?.id ?? -1)) {
-      throw new AerisChartsError("invalid_options", "the price series must be candlestick or bar and the volume source a histogram series");
+      throw new ChartError("invalid_options", "the price series must be candlestick or bar and the volume source a histogram series");
     }
     this.repaint();
   }
 
   configure_profile_drawing(drawing: drawing_api, options: profile_drawing_options): void {
     if (!this.wasm.configure_profile_drawing_json(drawing.id, JSON.stringify(options))) {
-      throw new AerisChartsError("invalid_options", "invalid profile drawing or source");
+      throw new ChartError("invalid_options", "invalid profile drawing or source");
     }
     this.repaint();
   }
@@ -6138,27 +6133,27 @@ export class chart_impl implements chart_api {
   indicator_schema(kind: indicator_kind, period = 14, deviation = 2): indicator_schema {
     const raw = this.wasm.indicator_schema_json(kind, Math.max(1, Math.floor(period)), deviation);
     const schema = JSON.parse(raw) as indicator_schema | null;
-    if (schema === null) throw new AerisChartsError("invalid_options", "unknown indicator kind");
+    if (schema === null) throw new ChartError("invalid_options", "unknown indicator kind");
     return schema;
   }
 
   add_volume(source: series_api, period: number, volume_source: series_api, options?: Partial<series_options>): [series_api, series_api] {
     const ids = this.wasm.add_volume(source.id, volume_source.id, Math.max(1, Math.floor(period)));
-    if (ids.length !== 2) throw new AerisChartsError("invalid_options", "invalid volume study configuration");
+    if (ids.length !== 2) throw new ChartError("invalid_options", "invalid volume study configuration");
     return [this.indicator_series(ids[0]!, options), this.indicator_series(ids[1]!, options)];
   }
 
   add_volume_profile(source: series_api, volume_source: series_api, options: Partial<volume_profile_indicator_options> = {}): volume_profile_indicator_api {
     const wasm = this.wasm;
     if (this.series_by_id.get(source.id) !== source || this.series_by_id.get(volume_source.id) !== volume_source) {
-      throw new AerisChartsError("invalid_handle", "volume profile requires two live series from this chart");
+      throw new ChartError("invalid_handle", "volume profile requires two live series from this chart");
     }
     const id = wasm.add_volume_profile_indicator(source.id, volume_source.id, JSON.stringify(options));
-    if (id === 0) throw new AerisChartsError("invalid_options", "invalid volume-profile sources, options, or indicator limit (16)");
+    if (id === 0) throw new ChartError("invalid_options", "invalid volume-profile sources, options, or indicator limit (16)");
     let removed = false;
     const read_options = (): volume_profile_indicator_options => {
       const result = removed ? null : JSON.parse(this.wasm.volume_profile_indicator_options(id)) as volume_profile_indicator_options | null;
-      if (result === null) throw new AerisChartsError("stale_handle", "volume-profile indicator has been removed");
+      if (result === null) throw new ChartError("stale_handle", "volume-profile indicator has been removed");
       return result;
     };
     this.repaint();
@@ -6168,13 +6163,13 @@ export class chart_impl implements chart_api {
       apply_options: (patch) => {
         const merged = { ...read_options(), ...patch };
         if (!this.wasm.set_volume_profile_indicator_options(id, JSON.stringify(merged))) {
-          throw new AerisChartsError("invalid_options", "invalid volume-profile options");
+          throw new ChartError("invalid_options", "invalid volume-profile options");
         }
         this.repaint();
       },
       snapshot: () => {
         const result = removed ? null : JSON.parse(this.wasm.volume_profile_indicator_snapshot(id)) as volume_profile_indicator_snapshot | null;
-        if (result === null) throw new AerisChartsError("stale_handle", "volume-profile indicator has been removed");
+        if (result === null) throw new ChartError("stale_handle", "volume-profile indicator has been removed");
         return result;
       },
       selected: () => !removed && this.wasm.selected_volume_profile_indicator() === id,
@@ -6262,7 +6257,7 @@ export class chart_impl implements chart_api {
       if (typeof hook === "function") adapted[key] = hook.bind(pane_view);
     }
     if (typeof adapted.price_value_builder !== "function" || typeof adapted.render !== "function") {
-      throw new AerisChartsError(
+      throw new ChartError(
         "invalid_options",
         "add_custom_series needs a pane view with `price_value_builder` and `render`",
       );
@@ -6278,7 +6273,7 @@ export class chart_impl implements chart_api {
       id = this.wasm.add_custom_series(adapted, false);
     }
     if (id === 0xffffffff) {
-      throw new AerisChartsError("invalid_options", "add_custom_series was rejected by the engine");
+      throw new ChartError("invalid_options", "add_custom_series was rejected by the engine");
     }
     const series = new custom_series_impl(id, this);
     this.series_by_id.set(id, series);
@@ -6542,7 +6537,7 @@ export class chart_impl implements chart_api {
       JSON.stringify(options ?? {}),
     );
     if (id === 0) {
-      throw new AerisChartsError(
+      throw new ChartError(
         "invalid_data",
         "add_drawing rejected (stale pane, wrong anchor count, or non-finite anchors)",
       );
@@ -6559,33 +6554,33 @@ export class chart_impl implements chart_api {
   drawing_property_schema(drawing: drawing_api | number): drawing_property_schema {
     const id = typeof drawing === "number" ? drawing : drawing.id;
     const value = this.wasm.drawing_property_schema_json(id);
-    if (value === "") throw new AerisChartsError("stale_handle", "drawing has been removed");
+    if (value === "") throw new ChartError("stale_handle", "drawing has been removed");
     return JSON.parse(value) as drawing_property_schema;
   }
 
   drawing_painted_colors(drawing: drawing_api | number): Record<string, string> {
     const id = typeof drawing === "number" ? drawing : drawing.id;
     const value = this.wasm.drawing_painted_colors_json(id);
-    if (value === "") throw new AerisChartsError("stale_handle", "drawing has been removed");
+    if (value === "") throw new ChartError("stale_handle", "drawing has been removed");
     return JSON.parse(value) as Record<string, string>;
   }
 
   drawing_kind_options(drawing: drawing_api | number): drawing_kind_options {
     const id = typeof drawing === "number" ? drawing : drawing.id;
     const value = this.wasm.drawing_kind_options_json(id);
-    if (value === "") throw new AerisChartsError("stale_handle", "drawing has been removed");
+    if (value === "") throw new ChartError("stale_handle", "drawing has been removed");
     return JSON.parse(value) as drawing_kind_options;
   }
 
   set_session_zones(config: session_zones_input): void {
     const parse_hhmm = (value: string, label: string): number => {
       const m = /^(\d{2}):(\d{2})$/.exec(value.trim());
-      if (!m) throw new AerisChartsError("invalid_options", `invalid ${label} time "${value}" (expected HH:MM)`);
+      if (!m) throw new ChartError("invalid_options", `invalid ${label} time "${value}" (expected HH:MM)`);
       const hh = Number(m[1]);
       const mm = Number(m[2]);
       if (hh === 24 && mm === 0) return 0;
       if (hh < 0 || hh >= 24 || mm < 0 || mm >= 60) {
-        throw new AerisChartsError("invalid_options", `invalid ${label} time "${value}"`);
+        throw new ChartError("invalid_options", `invalid ${label} time "${value}"`);
       }
       return hh * 60 + mm;
     };
@@ -6606,7 +6601,7 @@ export class chart_impl implements chart_api {
       })),
     };
     const error = this.wasm.set_session_zones_json(JSON.stringify(normalized));
-    if (error) throw new AerisChartsError("invalid_options", error);
+    if (error) throw new ChartError("invalid_options", error);
     this.repaint();
   }
   session_zones(): session_zones_config | null {
@@ -6639,7 +6634,7 @@ export class chart_impl implements chart_api {
     options?: Partial<series_options>,
   ): series_api[] {
     if (!Number.isInteger(interval_seconds) || interval_seconds < 1 || interval_seconds > 0xffffffff) {
-      throw new AerisChartsError("invalid_options", "MTF interval_seconds must be a positive u32 integer");
+      throw new ChartError("invalid_options", "MTF interval_seconds must be a positive u32 integer");
     }
     const ids = this.wasm.add_mtf_indicator(
       source.id,
@@ -6650,14 +6645,14 @@ export class chart_impl implements chart_api {
       volume_source?.id ?? -1,
     );
     if (ids.length === 0) {
-      throw new AerisChartsError("invalid_options", `invalid MTF indicator configuration for ${kind}`);
+      throw new ChartError("invalid_options", `invalid MTF indicator configuration for ${kind}`);
     }
     return Array.from(ids, (id) => this.indicator_series(id, options));
   }
 
   register_drawing_icon(name: string, width: number, height: number, pixels: Uint8Array): void {
     if (!this.wasm.set_drawing_icon(name, width, height, pixels)) {
-      throw new AerisChartsError("invalid_options", "drawing icon must be a named RGBA8 image of at most 96 by 96 pixels");
+      throw new ChartError("invalid_options", "drawing icon must be a named RGBA8 image of at most 96 by 96 pixels");
     }
     this.repaint();
   }
@@ -6678,20 +6673,20 @@ export class chart_impl implements chart_api {
 
   set_drawing_interval(interval: drawing_interval | null): void {
     if (!this.wasm.set_drawing_interval(interval === null ? "" : JSON.stringify(interval))) {
-      throw new AerisChartsError("invalid_options", "drawing interval metadata is invalid");
+      throw new ChartError("invalid_options", "drawing interval metadata is invalid");
     }
     this.repaint();
   }
 
   copy_drawings(ids: readonly number[] = []): string {
     const payload = this.wasm.copy_drawings_json(JSON.stringify(ids));
-    if (payload === "") throw new AerisChartsError("invalid_data", "no drawings could be copied");
+    if (payload === "") throw new ChartError("invalid_data", "no drawings could be copied");
     return payload;
   }
 
   paste_drawings(payload: string, pane_index = 0, logical_offset = 0, price_offset = 0): drawing_api[] {
     const ids = JSON.parse(this.wasm.paste_drawings_json(payload, pane_index, logical_offset, price_offset)) as number[];
-    if (ids.length === 0) throw new AerisChartsError("invalid_data", "drawing payload was rejected");
+    if (ids.length === 0) throw new ChartError("invalid_data", "drawing payload was rejected");
     const list = JSON.parse(this.wasm.drawings_json()) as drawing_info[];
     this.repaint();
     return ids
@@ -6703,9 +6698,9 @@ export class chart_impl implements chart_api {
   clone_drawing(drawing: drawing_api | number, logical_offset = 0, price_offset = 0): drawing_api {
     const id = typeof drawing === "number" ? drawing : drawing.id;
     const cloned = this.wasm.clone_drawing(id, logical_offset, price_offset);
-    if (cloned === 0) throw new AerisChartsError("invalid_data", "drawing could not be cloned");
+    if (cloned === 0) throw new ChartError("invalid_data", "drawing could not be cloned");
     const info = (JSON.parse(this.wasm.drawings_json()) as drawing_info[]).find((entry) => entry.id === cloned);
-    if (info === undefined) throw new AerisChartsError("renderer_platform_error", "cloned drawing is missing");
+    if (info === undefined) throw new ChartError("renderer_platform_error", "cloned drawing is missing");
     this.repaint();
     return new drawing_impl(this, info.id, info.kind, info.pane_index);
   }
@@ -6762,7 +6757,7 @@ export class chart_impl implements chart_api {
   apply_drawing_template(drawing: drawing_api | number, template: drawing_template): void {
     const id = typeof drawing === "number" ? drawing : drawing.id;
     if (!this.wasm.apply_drawing_template_json(id, JSON.stringify(template))) {
-      throw new AerisChartsError("invalid_options", "drawing template was rejected");
+      throw new ChartError("invalid_options", "drawing template was rejected");
     }
     this.repaint();
   }
@@ -6770,13 +6765,13 @@ export class chart_impl implements chart_api {
   drawing_template(drawing: drawing_api | number, name: string): drawing_template {
     const id = typeof drawing === "number" ? drawing : drawing.id;
     const value = this.wasm.drawing_template_json(id, name);
-    if (value === "") throw new AerisChartsError("invalid_options", "drawing template is invalid");
+    if (value === "") throw new ChartError("invalid_options", "drawing template is invalid");
     return JSON.parse(value) as drawing_template;
   }
 
   drawing_sync_payload(source: string): string {
     const payload = this.wasm.drawing_sync_payload_json(source);
-    if (payload === "") throw new AerisChartsError("invalid_options", "drawing sync source is invalid");
+    if (payload === "") throw new ChartError("invalid_options", "drawing sync source is invalid");
     return payload;
   }
 
@@ -6799,7 +6794,7 @@ export class chart_impl implements chart_api {
     try {
       document = typeof state === "string" ? state : JSON.stringify(state);
     } catch (error) {
-      throw new AerisChartsError("serialization_error", `state is not JSON-serializable: ${error}`);
+      throw new ChartError("serialization_error", `state is not JSON-serializable: ${error}`);
     }
     const response = JSON.parse(this.wasm.import_state_result_json(document)) as
       | { ok: true; result: persistence_restore_result }
@@ -6821,7 +6816,6 @@ export class chart_impl implements chart_api {
             entry.dataset,
             entry.kind,
             entry.x_axis_id,
-            entry.y_axis_id,
             this,
           ),
         );
@@ -6893,12 +6887,12 @@ export class chart_impl implements chart_api {
     }
     if (!changed && tool !== null && options !== undefined) {
       if (!this.wasm.drawing_tool_apply_options(this.tool_options_json)) {
-        throw new AerisChartsError("invalid_options", "drawing tool options are malformed");
+        throw new ChartError("invalid_options", "drawing tool options are malformed");
       }
     } else if (changed || tool === null) {
       const wire_kind = tool === null ? -1 : DRAWING_KIND_TO_U8[tool];
       if (!this.wasm.set_drawing_tool(wire_kind, this.tool_options_json, next_pane ?? -1)) {
-        throw new AerisChartsError("invalid_options", "drawing tool options are malformed");
+        throw new ChartError("invalid_options", "drawing tool options are malformed");
       }
     }
     if (changed) this.notify_drawing_tool(tool);
@@ -7127,7 +7121,7 @@ export class chart_impl implements chart_api {
     const ink = initial_layout.ink;
 
     const wrap = document.createElement("div");
-    wrap.id = "aeris_charts-text-editor";
+    wrap.id = "charts-text-editor";
     wrap.style.position = "absolute";
     wrap.style.zIndex = "10";
     // Borderless: the engine paints the focus border continuously (selected + editing), so the
@@ -7141,7 +7135,7 @@ export class chart_impl implements chart_api {
     wrap.style.outline = "none";
 
     const editor = document.createElement("div");
-    editor.id = "aeris_charts-text-input";
+    editor.id = "charts-text-input";
     editor.contentEditable = "true";
     editor.textContent = options.text;
     editor.style.font = font;
@@ -7165,7 +7159,7 @@ export class chart_impl implements chart_api {
     editor.style.minWidth = `${font_size}px`;
 
     const caret = document.createElement("span");
-    caret.id = "aeris_charts-text-caret";
+    caret.id = "charts-text-caret";
     caret.setAttribute("aria-hidden", "true");
     caret.style.position = "absolute";
     caret.style.top = "0";
@@ -7173,7 +7167,7 @@ export class chart_impl implements chart_api {
     caret.style.background = ink;
     caret.style.pointerEvents = "none";
     // The platform caret rhythm: solid while typing or moving, then a 1.06 s blink.
-    const caret_blink = "aeris_charts-caret-blink 1.06s step-end infinite";
+    const caret_blink = "charts-caret-blink 1.06s step-end infinite";
     const restart_caret_blink = () => {
       caret.style.animation = "none";
       void caret.offsetWidth;
@@ -7185,8 +7179,8 @@ export class chart_impl implements chart_api {
     // trend label cannot place theme-colored blocks over the canonical canvas glyphs.
     const selection_style = document.createElement("style");
     selection_style.textContent =
-      "#aeris_charts-text-input::selection{background:transparent!important;color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important}" +
-      "@keyframes aeris_charts-caret-blink{0%{opacity:1}50%{opacity:0}}";
+      "#charts-text-input::selection{background:transparent!important;color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important}" +
+      "@keyframes charts-caret-blink{0%{opacity:1}50%{opacity:0}}";
 
     const position_editor = () => {
       const current = read_layout();
@@ -7304,7 +7298,6 @@ export class chart_impl implements chart_api {
     this.container.appendChild(wrap);
 
     this.text_editor = editor;
-    this.text_editor_id = drawing.id;
     position_editor();
 
     this.text_editor_reposition = () => {
@@ -7335,7 +7328,7 @@ export class chart_impl implements chart_api {
     if (editor === null) return;
     this.text_editor = null;
     this.text_editor_reposition = null;
-    const wrap = this.container.querySelector("#aeris_charts-text-editor");
+    const wrap = this.container.querySelector("#charts-text-editor");
     wrap?.remove();
     // Commit/cancel semantics (trim, restore, empty standalone removal) are engine-owned so
     // every host shares them; the final DOM value is mirrored first.
@@ -7717,7 +7710,7 @@ export class chart_impl implements chart_api {
   move_price_scale(id: string, side: "left" | "right", order: number, pane_index = 0): void {
     const target = undef_to_null(this.wasm.price_scale_target_by_id(pane_index, id));
     if (target === null) {
-      throw new AerisChartsError("invalid_handle", `price scale '${id}' does not exist in pane ${pane_index}`);
+      throw new ChartError("invalid_handle", `price scale '${id}' does not exist in pane ${pane_index}`);
     }
     parse_engine_result<object>(
       this.wasm.move_price_scale_result_json(pane_index, target, side, order),
@@ -7728,7 +7721,7 @@ export class chart_impl implements chart_api {
   remove_price_scale(id: string, pane_index = 0): void {
     const target = undef_to_null(this.wasm.price_scale_target_by_id(pane_index, id));
     if (target === null) {
-      throw new AerisChartsError("invalid_handle", `price scale '${id}' does not exist in pane ${pane_index}`);
+      throw new ChartError("invalid_handle", `price scale '${id}' does not exist in pane ${pane_index}`);
     }
     parse_engine_result<object>(this.wasm.remove_price_scale_result_json(pane_index, target));
     this.repaint();
@@ -7752,7 +7745,7 @@ export class chart_impl implements chart_api {
       return new pane_impl(this, pane);
     }
     const index = undef_to_null(this.wasm.add_pane(options ?? false));
-    if (index === null) throw new AerisChartsError("resource_limit", "pane identity space is exhausted");
+    if (index === null) throw new ChartError("resource_limit", "pane identity space is exhausted");
     this.repaint();
     return new pane_impl(this, index);
   }
@@ -7782,7 +7775,7 @@ export class chart_impl implements chart_api {
 
   layout_series(pane?: number): layout_series_api[] {
     if (pane !== undefined && (!Number.isSafeInteger(pane) || pane < 0)) {
-      throw new AerisChartsError("invalid_options", "layout series pane must be a non-negative safe integer");
+      throw new ChartError("invalid_options", "layout series pane must be a non-negative safe integer");
     }
     const catalog = JSON.parse(this.wasm.layout_series_catalog_json()) as
       { id: number; pane: number; kind: layout_series_kind }[];
@@ -7799,7 +7792,7 @@ export class chart_impl implements chart_api {
     this.layout_change_subscribers_by_id.set(id, subscribers);
     const assert_live = (): void => {
       if (removed || this.layout_series_by_id.get(id) !== handle) {
-        throw new AerisChartsError("invalid_handle", "layout series has been removed");
+        throw new ChartError("invalid_handle", "layout series has been removed");
       }
     };
     const handle: layout_series_api = {
@@ -7821,7 +7814,7 @@ export class chart_impl implements chart_api {
       options: () => {
         assert_live();
         const options = JSON.parse(this.wasm.layout_series_options_json(id)) as layout_series_options | null;
-        if (options === null) throw new AerisChartsError("invalid_handle", "layout series has been removed");
+        if (options === null) throw new ChartError("invalid_handle", "layout series has been removed");
         return options;
       },
       apply_options: (patch: Parameters<layout_series_api["apply_options"]>[0]) => {
@@ -7838,18 +7831,18 @@ export class chart_impl implements chart_api {
       accessibility_snapshot: (offset = 0, limit = 512) => {
         assert_live();
         if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 0 || limit > 512) {
-          throw new AerisChartsError("invalid_options", "layout accessibility range must be non-negative and limited to 512 items");
+          throw new ChartError("invalid_options", "layout accessibility range must be non-negative and limited to 512 items");
         }
         const snapshot = JSON.parse(this.wasm.layout_accessibility_json(id, offset, limit)) as
           layout_accessibility_snapshot | null;
-        if (snapshot === null) throw new AerisChartsError("invalid_handle", "layout series has been removed");
+        if (snapshot === null) throw new ChartError("invalid_handle", "layout series has been removed");
         return snapshot;
       },
       remove: () => {
         if (removed) return;
         assert_live();
         const options = JSON.parse(this.wasm.layout_series_options_json(id)) as layout_series_options | null;
-        if (options === null) throw new AerisChartsError("invalid_handle", "layout series has been removed");
+        if (options === null) throw new ChartError("invalid_handle", "layout series has been removed");
         parse_general_result<null>(this.wasm.remove_layout_series_result_json(id));
         removed = true;
         this.layout_series_by_id.delete(id);
@@ -7903,7 +7896,7 @@ export class chart_impl implements chart_api {
         require_options_in_build(item.options);
         const x_axis = axes_by_id.get(item.options.x_axis_id);
         if (x_axis === undefined) {
-          throw new AerisChartsError("invalid_options", `general series axis "${item.options.x_axis_id}" does not exist`);
+          throw new ChartError("invalid_options", `general series axis "${item.options.x_axis_id}" does not exist`);
         }
         return {
           kind: item.kind,
@@ -7942,7 +7935,7 @@ export class chart_impl implements chart_api {
         require_options_in_build(item.options);
         const x_axis = axes_by_id.get(item.options.x_axis_id);
         if (x_axis === undefined) {
-          throw new AerisChartsError(
+          throw new ChartError(
             "invalid_options",
             `general series axis "${item.options.x_axis_id}" does not exist`,
           );
@@ -7969,14 +7962,14 @@ export class chart_impl implements chart_api {
       axes: axes.map((axis) => {
         const token = result.axis_handle_tokens[axis.id];
         if (token === undefined || token === 0) {
-          throw new AerisChartsError("invalid_handle", `composed general axis "${axis.id}" is missing`);
+          throw new ChartError("invalid_handle", `composed general axis "${axis.id}" is missing`);
         }
         return new general_axis_impl(axis.id, token, this);
       }),
       series: result.series.map((item, index) => {
         const desired = composition.series[index];
         if (desired === undefined || desired.key !== item.key) {
-          throw new AerisChartsError("invalid_handle", "engine returned an invalid general series composition");
+          throw new ChartError("invalid_handle", "engine returned an invalid general series composition");
         }
         let handle = this.general_series_by_id.get(item.id);
         if (handle === undefined) {
@@ -7985,13 +7978,12 @@ export class chart_impl implements chart_api {
             item.dataset,
             desired.kind,
             desired.options.x_axis_id,
-            desired.options.y_axis_id,
             this,
           );
           this.general_series_by_id.set(item.id, handle);
           this.emit_series_change(this.series_added_subs, handle, pane);
         } else {
-          handle.retarget(desired.options.x_axis_id, desired.options.y_axis_id);
+          handle.retarget(desired.options.x_axis_id);
         }
         return { key: item.key, handle };
       }),
@@ -8040,7 +8032,7 @@ export class chart_impl implements chart_api {
 
   general_references(pane?: number): general_reference_api[] {
     if (pane !== undefined && (!Number.isSafeInteger(pane) || pane < 0)) {
-      throw new AerisChartsError(
+      throw new ChartError(
         "invalid_options",
         "general reference pane must be a non-negative safe integer",
       );
@@ -8051,7 +8043,7 @@ export class chart_impl implements chart_api {
 
   general_legend_snapshot(pane?: number): general_legend_snapshot {
     if (pane !== undefined && (!Number.isSafeInteger(pane) || pane < 0)) {
-      throw new AerisChartsError(
+      throw new ChartError(
         "invalid_options",
         "general legend pane must be a non-negative safe integer",
       );
@@ -8076,14 +8068,14 @@ export class chart_impl implements chart_api {
     row: number,
   ): general_shared_tooltip_snapshot | null {
     if (!Number.isSafeInteger(row) || row < 0) {
-      throw new AerisChartsError(
+      throw new ChartError(
         "invalid_options",
         "general shared-tooltip row must be a non-negative safe integer",
       );
     }
     const series_id = typeof series === "number" ? series : series.id;
     if (!Number.isSafeInteger(series_id) || series_id <= 0) {
-      throw new AerisChartsError(
+      throw new ChartError(
         "invalid_options",
         "general shared-tooltip series must have a positive safe integer id",
       );
@@ -8099,14 +8091,14 @@ export class chart_impl implements chart_api {
     to_coordinate: number,
   ): general_brush_snapshot {
     if (!Number.isFinite(from_coordinate) || !Number.isFinite(to_coordinate)) {
-      throw new AerisChartsError(
+      throw new ChartError(
         "invalid_options",
         "general brush coordinates must be finite CSS-pixel values",
       );
     }
     const axis_id = typeof axis === "string" ? axis : axis.id;
     if (axis_id.length === 0) {
-      throw new AerisChartsError("invalid_options", "general brush axis id must not be empty");
+      throw new ChartError("invalid_options", "general brush axis id must not be empty");
     }
     const snapshot = parse_general_result<general_brush_snapshot>(
       this.wasm.set_general_brush_result_json(axis_id, from_coordinate, to_coordinate),
@@ -8119,7 +8111,7 @@ export class chart_impl implements chart_api {
   set_general_brush_range(axis: string | general_axis_api, range: general_brush_range): general_brush_snapshot {
     const axis_id = typeof axis === "string" ? axis : axis.id;
     if (axis_id.length === 0) {
-      throw new AerisChartsError("invalid_options", "general brush axis id must not be empty");
+      throw new ChartError("invalid_options", "general brush axis id must not be empty");
     }
     const snapshot = parse_general_result<general_brush_snapshot>(
       this.wasm.set_general_brush_range_result_json(axis_id, JSON.stringify(range)),
@@ -8148,7 +8140,7 @@ export class chart_impl implements chart_api {
 
   nudge_general_brush(endpoint: "start" | "end", direction: -1 | 1): general_brush_snapshot {
     if ((endpoint !== "start" && endpoint !== "end") || (direction !== -1 && direction !== 1)) {
-      throw new AerisChartsError("invalid_options", "general brush nudge requires a start/end endpoint and -1/1 direction");
+      throw new ChartError("invalid_options", "general brush nudge requires a start/end endpoint and -1/1 direction");
     }
     const snapshot = parse_general_result<general_brush_snapshot>(
       this.wasm.nudge_general_brush_result_json(endpoint === "start", direction),
@@ -8191,7 +8183,7 @@ export class chart_impl implements chart_api {
     max_distance?: number,
   ): general_series_hit | null {
     if (max_distance !== undefined && (!Number.isFinite(max_distance) || max_distance < 0)) {
-      throw new AerisChartsError(
+      throw new ChartError(
         "invalid_options",
         "general hit-test max_distance must be a finite non-negative number",
       );
@@ -8341,7 +8333,7 @@ export class chart_impl implements chart_api {
     output.height = this.overlay.height;
     const ctx = output.getContext("2d");
     if (ctx === null) {
-      throw new AerisChartsError("renderer_platform_error", "screenshot Canvas2D context is unavailable");
+      throw new ChartError("renderer_platform_error", "screenshot Canvas2D context is unavailable");
     }
     ctx.drawImage(this.fallback_pane, 0, 0);
     // Canvas primitives composite at pane level (the reference paints primitives on the pane
@@ -8379,7 +8371,7 @@ export class chart_impl implements chart_api {
       try {
         entry.primitive.detached?.();
       } catch (error) {
-        console.warn(`aeris_charts: canvas primitive \`detached\` threw — ${error}`);
+        console.warn(`charts: canvas primitive \`detached\` threw — ${error}`);
       }
     }
     this.removed = true;
@@ -8401,7 +8393,7 @@ export class chart_impl implements chart_api {
       this.reduced_motion_query?.removeEventListener("change", this.general_motion_change_handler);
       this.general_motion_listener_bound = false;
     }
-    window.removeEventListener("aeris_charts-chart-backend-lost", this.backend_loss_handler);
+    window.removeEventListener("charts-backend-lost", this.backend_loss_handler);
     document.fonts.removeEventListener("loadingdone", this.font_loading_done_handler);
     this.unbind_dpr_watcher();
     this.detach_gestures?.();

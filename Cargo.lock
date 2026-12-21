@@ -114,98 +114,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
-name = "aeris_charts_core"
-version = "0.3.0"
-dependencies = [
- "chrono",
- "chrono-tz",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "aeris_charts_engine"
-version = "0.3.0"
-dependencies = [
- "aeris_charts_core",
- "aeris_charts_indicators",
- "aeris_charts_render",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "aeris_charts_indicators"
-version = "0.3.0"
-
-[[package]]
-name = "aeris_charts_native"
-version = "0.3.0"
-dependencies = [
- "ab_glyph",
- "aeris_charts_core",
- "aeris_charts_engine",
- "aeris_charts_render",
- "aeris_charts_render_wgpu",
- "fontdb 0.24.0",
- "serde_json",
- "tiny-skia",
-]
-
-[[package]]
-name = "aeris_charts_render"
-version = "0.3.0"
-
-[[package]]
-name = "aeris_charts_render_gpui"
-version = "0.3.0"
-dependencies = [
- "aeris_charts_core",
- "aeris_charts_engine",
- "aeris_charts_native",
- "aeris_charts_render",
- "aeris_charts_render_wgpu",
- "gpui",
- "gpui_platform",
- "image",
- "serde",
- "serde_json",
- "sha2",
- "smallvec",
- "tiny-skia",
-]
-
-[[package]]
-name = "aeris_charts_render_wgpu"
-version = "0.3.0"
-dependencies = [
- "aeris_charts_engine",
- "aeris_charts_native",
- "aeris_charts_render",
- "bytemuck",
- "wgpu 30.0.2",
-]
-
-[[package]]
-name = "aeris_charts_wasm"
-version = "0.3.0"
-dependencies = [
- "aeris_charts_core",
- "aeris_charts_engine",
- "aeris_charts_render",
- "aeris_charts_render_wgpu",
- "console_error_panic_hook",
- "futures-channel",
- "js-sys",
- "serde",
- "serde_json",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
- "wgpu 30.0.2",
-]
-
-[[package]]
 name = "aes"
 version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -822,6 +730,98 @@ name = "cfg_aliases"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
+
+[[package]]
+name = "charts_core"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "chrono-tz",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "charts_engine"
+version = "0.1.0"
+dependencies = [
+ "charts_core",
+ "charts_indicators",
+ "charts_render",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "charts_indicators"
+version = "0.1.0"
+
+[[package]]
+name = "charts_native"
+version = "0.1.0"
+dependencies = [
+ "ab_glyph",
+ "charts_core",
+ "charts_engine",
+ "charts_render",
+ "charts_render_wgpu",
+ "fontdb 0.24.0",
+ "serde_json",
+ "tiny-skia",
+]
+
+[[package]]
+name = "charts_render"
+version = "0.1.0"
+
+[[package]]
+name = "charts_render_gpui"
+version = "0.1.0"
+dependencies = [
+ "charts_core",
+ "charts_engine",
+ "charts_native",
+ "charts_render",
+ "charts_render_wgpu",
+ "gpui",
+ "gpui_platform",
+ "image",
+ "serde",
+ "serde_json",
+ "sha2",
+ "smallvec",
+ "tiny-skia",
+]
+
+[[package]]
+name = "charts_render_wgpu"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "charts_engine",
+ "charts_native",
+ "charts_render",
+ "wgpu 30.0.2",
+]
+
+[[package]]
+name = "charts_wasm"
+version = "0.1.0"
+dependencies = [
+ "charts_core",
+ "charts_engine",
+ "charts_render",
+ "charts_render_wgpu",
+ "console_error_panic_hook",
+ "futures-channel",
+ "js-sys",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "wgpu 30.0.2",
+]
 
 [[package]]
 name = "chrono"

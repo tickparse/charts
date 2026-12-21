@@ -2,7 +2,7 @@
 
 ## Supported product surface
 
-The supported product is the pre-1.0 browser package `@aeristerminal/aeris-charts`. Its framework-neutral
+The supported product is the pre-1.0 browser package `@tickparse/charts`. Its framework-neutral
 root ESM entry point, optional `./react` adapter, `./wasm` asset, and `./design.css` stylesheet are the
 supported npm export paths. The complete build adds `./complete`, `./complete/react`, and
 `./complete/wasm` with the same declarations; it contains every standard family unchanged plus
@@ -79,14 +79,14 @@ The supported root surface is:
   `enable_accessibility()`, accessibility options, and keyboard data/drawing operation;
 - the additive `wheel_behavior` chart option (`auto`, `pan`, or `zoom`); existing gesture option
   names remain compatible;
-- `AerisChartsError` and its machine-readable error codes;
+- `ChartError` and its machine-readable error codes;
 - chart-state persistence V1, V2, and V3 through `chart.export_state()` and `chart.import_state()`.
 - atomic framework-neutral general-pane reconciliation through `chart.compose_general_pane(...)`;
   it validates and applies the complete keyed axis, series, data, visibility, order, label, and
   reference graph as one engine transaction, retaining compatible handles;
 - camel-case aliases for the common JavaScript lifecycle (`createChart`, `initWasm`, chart/series/scale
   creation and data methods) while every existing snake-case entry remains supported on the same handles;
-- canonical presentation reset through `chart.reset_style_to_defaults()`. It restores Aeris-owned
+- canonical presentation reset through `chart.reset_style_to_defaults()`. It restores engine-owned
   chart and series visual defaults for the chart's selected theme, including semantic unset/follow
   states, while preserving data, panes, drawings, indicators, series visibility/metadata, price
   formatting, scale bindings and scale/view state. It is deliberately separate from
@@ -95,7 +95,7 @@ The supported root surface is:
   backend, stable fallback stage/reason, secure-context and `navigator.gpu` exposure, and optional
   unstable platform detail. `chart.backend()` retains its existing active-backend return value.
 
-The `./react` entry exports `AerisChart`, `FinancialSeries`, `GeneralPane`, and `useAerisChart` plus
+The `./react` entry exports `Chart`, `FinancialSeries`, `GeneralPane`, and `useChart` plus
 their configuration types. It is an authoring adapter over the root imperative API: ordinary rerenders
 retain chart/series identities, data changes mutate those existing handles, structural general-axis or
 series changes replace only the affected engine objects, and unmount uses the canonical disposal path.
@@ -231,7 +231,7 @@ visibility without replacing the canonical grid style/color; that presentation c
 library default.
 
 `chart.reset_style_to_defaults()` is the canonical host action for returning presentation to shipped
-Aeris defaults. It does not reconstruct defaults from `options()` output: the engine restores
+Tickparse Charts defaults. It does not reconstruct defaults from `options()` output: the engine restores
 semantic follow states such as unpinned series colors and price-scale text. Watermark content and
 visibility, scale modes/ranges/margins/layout constraints, viewport zoom/scroll, and indicator/data
 semantics survive the reset; only their engine-owned visual styling is restored.
@@ -244,10 +244,10 @@ Over a price axis the wheel scales the vertical range around its center. A full 
 like a 15 px axis drag. Set `price_axis_wheel_zoom: false` to zoom time there instead.
 Ctrl/Cmd + wheel and pinch always use the pointer anchor. When zooming time over a price strip,
 the anchor stays inside the plot. In auto mode, Shift + vertical wheel pans horizontally.
-For wheel events up to 100 ms apart, Aeris tracks net movement on each axis. When one axis
+For wheel events up to 100 ms apart, Tickparse Charts tracks net movement on each axis. When one axis
 travels at least three times as far as the other, only the dominant axis acts. More balanced
 diagonal gestures can pan and zoom together.
-`wheel_behavior: "pan"` and `"zoom"` are explicit Aeris extensions; explicit zoom retains
+`wheel_behavior: "pan"` and `"zoom"` are explicit Tickparse Charts extensions; explicit zoom retains
 price-axis wheel zoom.
 
 The built-in series live-price line is engine-owned. `price_line_extent` defaults to `"partial"`
@@ -257,7 +257,7 @@ dotted, and dashed modes. Indicator outputs inherit the same default because the
 series. `create_partial_price_line()` remains only as a compatibility controller over these canonical
 series options, not a separate primitive or rendering implementation.
 
-`create_chart` adds a small Aeris Terminal logo link (to https://aeristerminal.com/) in the
+`create_chart` adds a small Tickparse logo link (to https://tickparse.com/) in the
 bottom-left corner of the bottom pane while the chart has a financial pane (charts made only of
 general panes carry no logo), using the light- or dark-theme logo to match the selected
 theme, and the first chart on a page prints one license notice to the browser console. Both are
@@ -333,34 +333,34 @@ objects or executable callbacks are never reconstructed from persisted JSON.
 
 ## Errors and lifecycle
 
-Predictable failures throw `AerisChartsError`, an `Error` subclass with one of these stable
+Predictable failures throw `ChartError`, an `Error` subclass with one of these stable
 codes: `disposed`, `invalid_handle`, `stale_handle`, `invalid_data`, `invalid_options`,
 `unsupported_operation`, `serialization_error`, `persistence_version_error`, `extension_error`,
 `renderer_platform_error`, or `resource_limit`.
 
 ## Brand rename
 
-The browser package is `@aeristerminal/aeris-charts` (with `@aeristerminal/aeris-charts/react`). The former branded error
-exports were renamed to `AerisChartsError` and `AerisChartsErrorCode`; update imports and
-`instanceof` checks when migrating. Rust consumers use the repository-only `aeris_charts_*` crates.
+The browser package is `@tickparse/charts` (with `@tickparse/charts/react`). The former branded error
+exports were renamed to `ChartError` and `ChartErrorCode`; update imports and
+`instanceof` checks when migrating. Rust consumers use the repository-only `charts_*` crates.
 
 Every former brand-bearing public identifier was hard renamed:
 
 | Public surface | New identifier |
 | --- | --- |
-| Browser error class | `AerisChartsError` |
-| Browser error-code type | `AerisChartsErrorCode` |
-| React chart component | `AerisChart` |
-| React chart props | `AerisChartProps` |
-| React chart hook | `useAerisChart` |
-| WebAssembly chart class | `AerisChart` |
-| WebAssembly workspace class | `AerisWorkspace` |
-| GPUI prepared-frame type | `PreparedAerisFrame` |
-| GPUI viewport type | `AerisViewport` |
+| Browser error class | `ChartError` |
+| Browser error-code type | `ChartErrorCode` |
+| React chart component | `Chart` |
+| React chart props | `ChartProps` |
+| React chart hook | `useChart` |
+| WebAssembly chart class | `Chart` |
+| WebAssembly workspace class | `ChartWorkspace` |
+| GPUI prepared-frame type | `PreparedChartFrame` |
+| GPUI viewport type | `ChartViewport` |
 
 Persisted chart and workspace schema identifiers, browser event names, generated WebAssembly
 asset names, DOM IDs/classes, CSS selectors, and benchmark environment variables now use the
-`aeris_charts` prefix. There are no compatibility aliases for the retired brand.
+`charts_charts` prefix. There are no compatibility aliases for the retired brand.
 
 `chart.remove()` is idempotent. Every operation that needs live chart state throws `disposed`
 after removal. Identity fields already held by the caller may still be read. Removed series,
@@ -437,13 +437,15 @@ host can offer to recreate them as scripts.
 
 ## Version policy
 
-While the browser package is below 1.0:
+`@tickparse/charts` starts at `0.1.0` and follows strict SemVer while below 1.0 (versions are never
+bumped automatically per commit):
 
-- patch: compatible correctness, security, performance, documentation, and packaging fixes;
-- minor: additive stable API, explicitly reviewed experimental API changes, or compatible behavior
-  additions;
-- major (including the eventual 1.0 boundary): removal/rename/signature change to stable API,
-  incompatible stable behavior, or ending a documented persistence compatibility window.
+- patch (`0.1.0` -> `0.1.1`): compatible correctness, security, performance, documentation, and
+  small incremental fixes/updates;
+- minor (`0.1.x` -> `0.2.0`): major milestones, additive stable API milestones, or pre-1.0 breaking
+  changes;
+- major (including the eventual 1.0 boundary): post-1.0 removal/rename/signature change to stable
+  API, incompatible stable behavior, or ending a documented persistence compatibility window.
 
 Adding a drawing/series kind is normally a minor package feature, but changing the meaning of an
 existing kind is incompatible. Adding a new persistence schema does not invalidate V1; removing V1
@@ -451,22 +453,22 @@ support follows the separately documented persistence window and is a major comp
 
 ## Rust distribution
 
-Every Rust crate is repository-only and has `publish = false`; Aeris does not publish Rust crates to
+Every Rust crate is repository-only and has `publish = false`; Tickparse Charts does not publish Rust crates to
 crates.io. Rust hosts consume the crates through pinned Git revisions or local paths. Workspace
 manifests retain local path dependencies and exercise the same crate boundaries used by those hosts.
 
 The Rust API is below 1.0 and may evolve between minor releases. Patch releases preserve the public
 API within their minor line except where a correctness or security repair cannot do so safely; minor
 releases may add, change, or remove pre-1.0 Rust APIs. Consumers should pin one repository revision
-for all direct Aeris dependencies.
+for all direct chart crate dependencies.
 
-`aeris_charts_render_gpui` remains experimental. Hosts must use the same standalone
-`zed-industries/gpui` source and exact revision as the [executor manifest](../crates/aeris_charts_render_gpui/Cargo.toml)
+`charts_render_gpui` remains experimental. Hosts must use the same standalone
+`zed-industries/gpui` source and exact revision as the [executor manifest](../crates/charts_render_gpui/Cargo.toml)
 for both `gpui` and `gpui_platform`. Upgrade the host component library and all Charts pins together.
 Keep `windows-manifest` on Windows and select Linux compositors on `gpui_platform`.
 Window creation returns a task. Await its result before using the handle. Forward window
 activation changes to `GpuiChartInput::window_activation_changed` and ordinary hover changes
-to `hover_changed`. The [consumer](../crates/aeris_charts_render_gpui/tools/consumer/main.rs)
+to `hover_changed`. The [consumer](../crates/charts_render_gpui/tools/consumer/main.rs)
 compares the immediate and retained paint paths on real GPUI scenes.
 
 For interactive charts, keep one `GpuiChartRenderer` per chart. Return the result of

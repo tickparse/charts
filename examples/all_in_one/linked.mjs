@@ -1,4 +1,4 @@
-import { createChart } from "@aeristerminal/aeris-charts";
+import { createChart } from "@tickparse/charts";
 
 const leftHost = document.querySelector("#left-chart");
 const rightHost = document.querySelector("#right-chart");

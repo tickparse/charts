@@ -1,4 +1,4 @@
-import { createChart, create_general_legend, create_general_tooltip } from "@aeristerminal/aeris-charts";
+import { createChart, create_general_legend, create_general_tooltip } from "@tickparse/charts";
 
 const container = document.querySelector("#chart");
 if (!(container instanceof HTMLElement)) throw new Error("missing #chart container");

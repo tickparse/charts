@@ -1,25 +1,25 @@
 {
-  "name": "@aeristerminal/aeris-charts",
-  "version": "0.21.0",
+  "name": "@tickparse/charts",
+  "version": "0.1.0",
   "type": "module",
-  "description": "Aeris all-in-one financial and general charting SDK powered by Rust and WebAssembly.",
+  "description": "Tickparse all-in-one financial and general charting SDK powered by Rust and WebAssembly.",
   "license": "AGPL-3.0-only",
-  "author": "Aeris Terminal",
+  "author": "Tickparse",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/AerisTerminal/aeris-charts.git",
+    "url": "git+https://github.com/tickparse/charts.git",
     "directory": "packages/charts"
   },
   "bugs": {
-    "url": "https://github.com/aeristerminal/aeris-charts/issues"
+    "url": "https://github.com/tickparse/charts/issues"
   },
-  "homepage": "https://github.com/aeristerminal/aeris-charts#readme",
+  "homepage": "https://github.com/tickparse/charts#readme",
   "keywords": [
-    "aeris_charts",
+    "tickparse",
+    "tickparse-charts",
     "charts",
     "charting",
     "trading",
-    "aeris-charts",
     "candlestick",
     "finance",
     "market-data",
@@ -54,9 +54,9 @@
       "types": "./dist/complete_react.d.ts",
       "import": "./dist/complete_react.js"
     },
-    "./wasm": "./dist/aeris_charts_wasm_bg.wasm",
-    "./complete/wasm": "./dist/aeris_charts_wasm_complete_bg.wasm",
-    "./design.css": "./dist/aeris_charts.css"
+    "./wasm": "./dist/charts_wasm_bg.wasm",
+    "./complete/wasm": "./dist/charts_wasm_complete_bg.wasm",
+    "./design.css": "./dist/charts.css"
   },
   "files": [
     "dist",
@@ -65,26 +65,26 @@
     "NOTICE"
   ],
   "sideEffects": [
-    "./dist/aeris_charts.css"
+    "./dist/charts.css"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "check:namespace": "node scripts/namespace_guard.mjs",
-    "check:api": "node scripts/api_surface.mjs",
-    "update:api": "node scripts/api_surface.mjs --update",
-    "check:release-gates": "node scripts/release_gate_guard.mjs",
-    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true});require('fs').rmSync('pkg',{recursive:true,force:true});require('fs').rmSync('pkg_complete',{recursive:true,force:true})\"",
-    "build:wasm": "node scripts/build_wasm.mjs",
-    "build:js": "node scripts/build_js.mjs",
+    "check:namespace": "bun scripts/namespace_guard.mjs",
+    "check:api": "bun scripts/api_surface.mjs",
+    "update:api": "bun scripts/api_surface.mjs --update",
+    "check:release-gates": "bun scripts/release_gate_guard.mjs",
+    "clean": "bun -e \"const fs=require('fs');fs.rmSync('dist',{recursive:true,force:true});fs.rmSync('pkg',{recursive:true,force:true});fs.rmSync('pkg_complete',{recursive:true,force:true})\"",
+    "build:wasm": "bun scripts/build_wasm.mjs",
+    "build:js": "bun scripts/build_js.mjs",
     "build:types": "tsc --declaration --emitDeclarationOnly --outDir dist --noEmit false",
-    "build:copy-wasm": "node -e \"const fs=require('fs');fs.mkdirSync('dist',{recursive:true});fs.copyFileSync('pkg/aeris_charts_wasm_bg.wasm','dist/aeris_charts_wasm_bg.wasm');fs.copyFileSync('pkg_complete/aeris_charts_wasm_complete_bg.wasm','dist/aeris_charts_wasm_complete_bg.wasm')\"",
-    "build:copy-design": "node -e \"const fs=require('fs');fs.mkdirSync('dist',{recursive:true});fs.copyFileSync('src/aeris_charts.css','dist/aeris_charts.css')\"",
-    "build": "npm run build:wasm && npm run build:js && npm run build:types && npm run build:copy-wasm && npm run build:copy-design",
+    "build:copy-wasm": "bun -e \"const fs=require('fs');fs.mkdirSync('dist',{recursive:true});fs.copyFileSync('pkg/charts_wasm_bg.wasm','dist/charts_wasm_bg.wasm');fs.copyFileSync('pkg_complete/charts_wasm_complete_bg.wasm','dist/charts_wasm_complete_bg.wasm')\"",
+    "build:copy-design": "bun -e \"const fs=require('fs');fs.mkdirSync('dist',{recursive:true});fs.copyFileSync('src/charts.css','dist/charts.css')\"",
+    "build": "bun run build:wasm && bun run build:js && bun run build:types && bun run build:copy-wasm && bun run build:copy-design",
     "lint": "oxlint src",
-    "test:react-ssr": "node -e \"Promise.all(['./dist/react.js','./dist/complete_react.js'].map(p=>import(p))).then(ms=>{if(ms.some(m=>typeof m.AerisChart!=='function'))process.exit(1)})\"",
-    "test:build-variant": "node scripts/build_variant_guard.mjs",
-    "test:pack": "node scripts/pack_smoke.mjs",
-    "prepublishOnly": "npm run clean && npm run build && npm run check:api && npm run check:namespace && npm run check:release-gates && npm run test:react-ssr && npm run test:build-variant && npm run test:pack"
+    "test:react-ssr": "bun -e \"Promise.all(['./dist/react.js','./dist/complete_react.js'].map(p=>import(p))).then(ms=>{if(ms.some(m=>typeof m.Chart!=='function'))process.exit(1)})\"",
+    "test:build-variant": "bun scripts/build_variant_guard.mjs",
+    "test:pack": "bun scripts/pack_smoke.mjs",
+    "prepublishOnly": "bun run clean && bun run build && bun run check:api && bun run check:namespace && bun run check:release-gates && bun run test:react-ssr && bun run test:build-variant && bun run test:pack"
   },
   "peerDependencies": {
     "react": ">=18.2.0"

@@ -1,29 +1,29 @@
-# Aeris Charts
+# Tickparse Charts
 
-[![npm version](https://img.shields.io/npm/v/@aeristerminal/aeris-charts?logo=npm&label=npm&color=cb3837)](https://www.npmjs.com/package/@aeristerminal/aeris-charts)
-[![CI](https://img.shields.io/github/actions/workflow/status/AerisTerminal/aeris-charts/ci.yml?branch=main&logo=github&label=CI)](https://github.com/AerisTerminal/aeris-charts/actions/workflows/ci.yml)
-[![TypeScript types](https://img.shields.io/npm/types/@aeristerminal/aeris-charts?logo=typescript&logoColor=white)](https://www.npmjs.com/package/@aeristerminal/aeris-charts)
-[![License: AGPL-3.0-only](https://img.shields.io/npm/l/@aeristerminal/aeris-charts?color=blue)](LICENSE)
+[![npm version](https://img.shields.io/npm/v/@tickparse/charts?logo=npm&label=npm&color=cb3837)](https://www.npmjs.com/package/@tickparse/charts)
+[![CI](https://img.shields.io/github/actions/workflow/status/tickparse/charts/ci.yml?branch=main&logo=github&label=CI)](https://github.com/tickparse/charts/actions/workflows/ci.yml)
+[![TypeScript types](https://img.shields.io/npm/types/@tickparse/charts?logo=typescript&logoColor=white)](https://www.npmjs.com/package/@tickparse/charts)
+[![License: AGPL-3.0-only](https://img.shields.io/npm/l/@tickparse/charts?color=blue)](LICENSE)
 [![Engine: Rust + WebAssembly](https://img.shields.io/badge/engine-Rust%20%2B%20WebAssembly-dea584?logo=rust)](docs/architecture.md)
 [![Renderers: WebGPU, Canvas2D, GPUI](https://img.shields.io/badge/renderers-WebGPU%20%7C%20Canvas2D%20%7C%20GPUI-5b5bd6)](docs/architecture.md)
 
-Aeris Charts is the Rust chart engine for [Aeris Terminal](https://aeristerminal.com) and browser
+Tickparse Charts is the Rust chart engine for [Tickparse](https://tickparse.com) and browser
 hosts. One deterministic chart model powers WebGPU, Canvas2D, GPUI, and native rendering.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/aeris_engine_showcase_dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/assets/aeris_engine_showcase_light.png">
-  <img alt="Aeris Charts showing a footprint chart with volume, a volume profile, a candlestick chart, and an area chart in one workspace" src="docs/assets/aeris_engine_showcase_dark.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/engine_showcase_dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/engine_showcase_light.png">
+  <img alt="Tickparse Charts showing a footprint chart with volume, a volume profile, a candlestick chart, and an area chart in one workspace" src="docs/assets/engine_showcase_dark.png">
 </picture>
 
 The project includes professional chart interactions, drawings, technical indicators, multiple panes and scales, custom series, primitives, shared-memory market-data input, and backend parity tooling.
 
 ## Rust crates
 
-Rust hosts depend on the `aeris_charts_*` crates from this repository through Git or path
-dependencies; they are not published to crates.io. `aeris_charts_engine` owns chart state,
+Rust hosts depend on the `charts_*` crates from this repository through Git or path
+dependencies; they are not published to crates.io. `charts_engine` owns chart state,
 interactions, drawings, indicators, and frame construction, and hosts pair it with a renderer such
-as `aeris_charts_render_wgpu` or `aeris_charts_native` (see [Repository layout](#repository-layout)).
+as `charts_render_wgpu` or `charts_native` (see [Repository layout](#repository-layout)).
 
 ## Studies and order flow
 
@@ -31,7 +31,7 @@ The engine ships a deliberately small built-in set: SMA, EMA, Volume (defaulting
 separate pane) and the Volume Profile family, sharing an engine-owned binding, typed schema,
 incremental calculation, rendering, and layout persistence path. Every other study (oscillators,
 bands, VWAP, session and structure levels, cumulative delta, big trades, depth and so on) is written
-as an Aeris Script or a custom study on the platform side. Saved layouts that reference a removed
+as an platform script or a custom study on the platform side. Saved layouts that reference a removed
 built-in kind still import: those studies are skipped and reported in `skipped_indicators`. See the
 indicator sections of [architecture.md](docs/architecture.md).
 
@@ -47,11 +47,11 @@ The shared trade stream supports footprint series. Rules, options and snapshot s
 ## Browser package
 
 The browser SDK is published to the public npm registry as
-[`@aeristerminal/aeris-charts`](https://www.npmjs.com/package/@aeristerminal/aeris-charts). No
+[`@tickparse/charts`](https://www.npmjs.com/package/@tickparse/charts). No
 registry configuration or token is needed:
 
 ```sh
-npm install @aeristerminal/aeris-charts
+npm install @tickparse/charts
 ```
 
 The package contains two builds with the same API. The standard build is the root entry and
@@ -62,25 +62,26 @@ GeoJSON or TopoJSON; 3D bar, scatter, line and surface charts); import it from `
 instead:
 
 ```ts
-import { createChart, buildVariant } from "@aeristerminal/aeris-charts/complete";
-// React: import { AerisChart } from "@aeristerminal/aeris-charts/complete/react";
+import { createChart, buildVariant } from "@tickparse/charts/complete";
+// React: import { Chart } from "@tickparse/charts/complete/react";
 
 const chart = await createChart(container, { autoSize: true });
 console.log(buildVariant()); // "complete"
 ```
 
 Families that both builds contain behave identically. Creating a complete-only family through the
-standard build throws an `AerisChartsError` with code `complete_build_required` that names the
+standard build throws an `ChartError` with code `complete_build_required` that names the
 `/complete` entry. Use one build per page, because each build loads its own WebAssembly module.
 
-Bumping the version in `packages/charts/package.json` on `main` publishes automatically, with npm
-provenance, once `CI` passes and creates the matching `v<version>` tag (manual `v*` tags matching
-`packages/charts/package.json` also trigger publication).
+Releases are published to npm with provenance from `publish.yml` via a matching `v<version>` tag or
+manual `workflow_dispatch` once `CI` passes. Versions follow strict SemVer starting from
+`0.1.0` (`0.1.0` -> `0.1.1` for fixes and small updates; `0.2.0` only for major milestones or breaking
+changes) and are never bumped automatically per commit.
 
 Create a chart with the asynchronous camel-case API:
 
 ```ts
-import { createChart } from "@aeristerminal/aeris-charts";
+import { createChart } from "@tickparse/charts";
 
 const container = document.querySelector<HTMLElement>("#chart");
 if (!container) throw new Error("missing chart container");
@@ -144,11 +145,11 @@ use it, then import the adapter from the package subpath; framework-neutral appl
 or depend on React:
 
 ```sh
-npm install @aeristerminal/aeris-charts react
+npm install @tickparse/charts react
 ```
 
 ```tsx
-import { FinancialSeries, GeneralPane, AerisChart } from "@aeristerminal/aeris-charts/react";
+import { FinancialSeries, GeneralPane, Chart } from "@tickparse/charts/react";
 
 const axes = [
   { id: "month", dimension: "x", scale: "band" },
@@ -157,7 +158,7 @@ const axes = [
 
 export function Dashboard({ candles, revenue }) {
   return (
-    <AerisChart options={{ autoSize: true }} style={{ width: "100%", height: 560 }}>
+    <Chart options={{ autoSize: true }} style={{ width: "100%", height: 560 }}>
       <FinancialSeries kind="candlestick" data={candles} />
       <GeneralPane
         options={{ horizontal_domain: { type: "category", scale: "band" } }}
@@ -169,7 +170,7 @@ export function Dashboard({ candles, revenue }) {
           data: revenue,
         }]}
       />
-    </AerisChart>
+    </Chart>
   );
 }
 ```
@@ -183,15 +184,15 @@ general-only first-pane setup, controlled brushing, and Recharts migration mappi
 
 To inspect the native GPUI rendering of the Cartesian, statistical, polar, and layout families, run from the repository root:
 
-    cargo run -p aeris_charts_render_gpui --features gpui-backend --example gpui_general_gallery
+    cargo run -p charts_render_gpui --features gpui-backend --example gpui_general_gallery
 
 The optimized WASM binary is shipped beside the ESM entry and resolves there automatically. Bundlers
-that require an explicit asset URL may import `@aeristerminal/aeris-charts/wasm` (or their normal URL-loader
+that require an explicit asset URL may import `@tickparse/charts/wasm` (or their normal URL-loader
 form of that export) and pass the resulting URL to `initWasm()` before creating a chart; no `pkg/`,
 `crates/`, demo, or repository path is part of the consumer contract.
 
 Numeric times are finite whole UTC seconds in the exact inclusive range
-`-62167219200..253402300799` (years 0000..9999). Aeris never auto-converts numeric timestamps;
+`-62167219200..253402300799` (years 0000..9999). The engine never auto-converts numeric timestamps;
 rejections include a likely milliseconds, microseconds, or nanoseconds hint when applicable.
 Direct set/update batches reject atomically on any invalid timestamp, and invalid single updates
 leave existing data unchanged. Inspect `series.last_ingestion_diagnostics()` for the reason.
@@ -203,7 +204,7 @@ geometry, lifecycle, and rendering are shared by every backend; the browser pack
 public data and options at the WASM boundary:
 
 ```ts
-import { create_volume_profile } from "@aeristerminal/aeris-charts";
+import { create_volume_profile } from "@tickparse/charts";
 
 const heatmap = chart.add_series("heatmap", {
   cell_border_width: 1,
@@ -229,7 +230,7 @@ drawings, session highlighting, volume profile, and user-defined price lines.
 
 Heatmap-around-line and shaded-background examples are composed beneath a normal line series.
 
-Features that Aeris already owns—drawings (including Long Position and Short Position tools, the price range, date range, and date-and-price range measuring tools, and the Shift-click quick measure), bands, price lines, overlay scales, partial-last-price
+Features that the engine already owns—drawings (including Long Position and Short Position tools, the price range, date range, and date-and-price range measuring tools, and the Shift-click quick measure), bands, price lines, overlay scales, partial-last-price
 lines, session shading, highlighted bar slots, and time-anchored volume profiles—are thin helpers
 over those engine APIs. Accessibility is enabled by default; `chart.accessibility()` returns its
 singleton controller and `enable_accessibility(chart, options)` configures the same instance for
@@ -245,12 +246,12 @@ device-aware hit tolerances. Wheel policy is configurable with
 `wheel_behavior: "auto" | "pan" | "zoom"`; informed by measured behavior from the pinned public
 reference fixture, auto zooms time from
 vertical deltas and pans time from horizontal deltas independently on the pane or either axis, with
-no Ctrl/Shift special case. The explicit `pan` and `zoom` values retain Aeris extension routing.
+no Ctrl/Shift special case. The explicit `pan` and `zoom` values retain engine extension routing.
 
 ## Trading and order management
 
 Trading objects are a separate first-party engine domain. The application supplies authoritative
-positions, working orders, bracket/OCO relationships, executions, and instrument metadata; Aeris
+positions, working orders, bracket/OCO relationships, executions, and instrument metadata; the engine
 owns their deterministic visualization, native axis labels, hit testing, risk/reward regions, and
 local interaction previews. A drag never rewrites confirmed broker state. Instant mode emits one
 typed, broker-neutral intent on release; manual mode holds the preview behind inline Confirm and
@@ -291,7 +292,7 @@ Give the container an explicit size; the chart canvases fill it.
 Import the portable design system once in browser hosts:
 
 ```ts
-import "@aeristerminal/aeris-charts/design.css";
+import "@tickparse/charts/design.css";
 ```
 
 Light is the CSS default. Set `data-theme="dark"` (or class `dark`) on a root element for dark
@@ -305,14 +306,14 @@ in dark, `#cecece` in light).
 
 ## Repository layout
 
-- `crates/aeris_charts_core` — validated data, scales, options, formatting, and shared math.
-- `crates/aeris_charts_indicators` — platform-free indicator calculations.
-- `crates/aeris_charts_engine` — chart state, interactions, drawings, panes, and frame construction.
-- `crates/aeris_charts_render` — backend-neutral primitives and the ordered draw list.
-- `crates/aeris_charts_render_wgpu` — WebGPU executor.
-- `crates/aeris_charts_render_gpui` — GPUI executor.
-- `crates/aeris_charts_wasm` — browser and WebAssembly boundary.
-- `crates/aeris_charts_native` — deterministic native rendering and performance verification.
+- `crates/charts_core` — validated data, scales, options, formatting, and shared math.
+- `crates/charts_indicators` — platform-free indicator calculations.
+- `crates/charts_engine` — chart state, interactions, drawings, panes, and frame construction.
+- `crates/charts_render` — backend-neutral primitives and the ordered draw list.
+- `crates/charts_render_wgpu` — WebGPU executor.
+- `crates/charts_render_gpui` — GPUI executor.
+- `crates/charts_wasm` — browser and WebAssembly boundary.
+- `crates/charts_native` — deterministic native rendering and performance verification.
 - `packages/charts` — TypeScript browser package.
 - `examples/web_demo` — browser integration and parity test host; it is not a published package.
 - `docs` — architecture, public API, domain-model, and contribution documentation.
@@ -324,32 +325,32 @@ version policy.
 
 ## Development
 
-Prerequisites: rustup (it installs the Rust toolchain pinned in `rust-toolchain.toml`, including the `wasm32-unknown-unknown` target), `wasm-pack`, and Node.js 18 or newer.
+Prerequisites: rustup (it installs the Rust toolchain pinned in `rust-toolchain.toml`, including the `wasm32-unknown-unknown` target), `wasm-pack`, and Bun 1.5.
 
 ```sh
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo clippy -p aeris_charts_wasm --target wasm32-unknown-unknown -- -D warnings
+cargo clippy -p charts_wasm --target wasm32-unknown-unknown -- -D warnings
 cargo test --workspace
-cargo run -p aeris_charts_native --example perf_gate --release
+cargo run -p charts_native --example perf_gate --release
 
 cd packages/charts
-npm ci
-npm run lint
-npm run build
-npm run typecheck
-npm run check:api
-npm run check:release-gates
-npm run test:pack
+bun install --frozen-lockfile
+bun run lint
+bun run build
+bun run typecheck
+bun run check:api
+bun run check:release-gates
+bun run test:pack
 
 cd ../../examples/web_demo
-npm ci
-npm run build
-npx playwright test --project=chromium
+bun install --frozen-lockfile
+bun run build
+bunx playwright test --project=chromium
 
 cd ../..
-cargo test -p aeris_charts_render_gpui --features gpui-backend --all-targets
-cargo run -p aeris_charts_render_gpui --features gpui-backend --example pixel_parity
+cargo test -p charts_render_gpui --features gpui-backend --all-targets
+cargo run -p charts_render_gpui --features gpui-backend --example pixel_parity
 ```
 
 The complete verification gates are documented in [AGENTS.md](AGENTS.md) and enforced by CI.
@@ -360,30 +361,30 @@ Reproducible release-package benchmarks live in [`benchmarks/`](benchmarks/READM
 
 ## License
 
-Aeris Charts is dual-licensed:
+Tickparse Charts is dual-licensed:
 
 - **Open source:** the [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`) with
   the additional section 7 terms in [NOTICE](NOTICE). Open-source projects that publish their
-  complete source under the AGPL may use Aeris Charts free of charge.
+  complete source under the AGPL may use Tickparse Charts free of charge.
 - **Commercial:** closed-source, proprietary, white-label, OEM, and embedded products need an
-  Aeris Charts Commercial License. Contact
-  [integrations@aeristerminal.com](mailto:integrations@aeristerminal.com).
+  Tickparse Charts Commercial License. Contact
+  [integrations@tickparse.com](mailto:integrations@tickparse.com).
 
 Shipping the package in a web page or app conveys it to your users, so the AGPL then requires
 releasing the complete source of the combined application. The NOTICE terms also require keeping
-the copyright notices, the browser-console license notice, the bottom-left Aeris Terminal logo
+the copyright notices, the browser-console license notice, the bottom-left Tickparse logo
 link on each chart that has a financial pane (general-only charts carry no logo), and the provenance notice in the shaders and WebAssembly module. Commercial
 licensees hide the console notice and the logo with the `licenseKey` chart option. Contributions are accepted under the agreement in
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Independent development and third-party references
 
-Aeris Charts is independently designed and implemented. Public documentation, public examples,
+Tickparse Charts is independently designed and implemented. Public documentation, public examples,
 and observed behavior from established charting products are used to learn common user expectations
-and to build development-only compatibility comparisons. Those references do not share Aeris's
+and to build development-only compatibility comparisons. Those references do not share Tickparse Charts's
 engine, rendering, or state-management implementation.
 
 Development tests use Lightweight Charts as a pinned Apache-2.0 dependency through its public API.
-That dependency is not included in the published `@aeristerminal/aeris-charts` package. TradingView and
-Lightweight Charts are trademarks of their respective owners; Aeris Charts is not affiliated with
+That dependency is not included in the published `@tickparse/charts` package. TradingView and
+Lightweight Charts are trademarks of their respective owners; Tickparse Charts is not affiliated with
 or endorsed by TradingView.

@@ -4,7 +4,7 @@ import { PNG } from "pngjs";
 test("general-only horizontal bars retain zero, top-first categories and a full-height pane", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:480px;height:300px;z-index:10000;background:#fff";
     document.body.appendChild(host);
@@ -125,10 +125,10 @@ test("pinned ResponsiveContainer aspect follows width without explicit host heig
   await expect(svg.locator(".recharts-line-curve").first()).toBeVisible();
 });
 
-test("Aeris general-only auto size retains hits through resize and reveal", async ({ page }) => {
+test("subject general-only auto size retains hits through resize and reveal", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:700px;height:350px;z-index:10000;background:#fff";
     document.body.appendChild(host);
@@ -194,12 +194,12 @@ test("Aeris general-only auto size retains hits through resize and reveal", asyn
   expect(result.hit?.row_id).toMatch(/jan|feb|mar|apr/);
 });
 
-test("Aeris zero-size and constrained hosts recover to bounded general layout", async ({ page }) => {
+test("subject zero-size and constrained hosts recover to bounded general layout", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;z-index:10000;background:#fff";
     document.body.appendChild(host);
@@ -267,7 +267,7 @@ test.describe("device-scale general layout", () => {
   test("auto-sized category marks retain exact hits after a device-scale resize", async ({ page, browserName }) => {
     await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
     const result = await page.evaluate(async () => {
-      const { create_chart } = await import("/dist/aeris_charts_financial.js");
+      const { create_chart } = await import("/dist/charts_financial.js");
       const host = document.createElement("div");
       host.style.cssText = "position:fixed;left:0;top:0;width:260px;height:160px;z-index:10000";
       document.body.appendChild(host);
@@ -325,7 +325,7 @@ test("auto-sized category frame follows a live display DPR change", async ({ pag
   test.skip(browserName !== "chromium", "live DPR emulation uses Chromium CDP");
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:260px;height:160px;z-index:10000";
     document.body.appendChild(host);
@@ -399,10 +399,10 @@ test("pinned Recharts donut paints all four Cell colors in source order", async 
   expect(lengths[1]).toBeLessThan(lengths[3]);
 });
 
-test("Aeris donut keeps the pinned slice order, colors and exact hit proportions", async ({ page }) => {
+test("subject donut keeps the pinned slice order, colors and exact hit proportions", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:350px;height:185px;z-index:10000";
     document.body.appendChild(host);
@@ -464,10 +464,10 @@ test("pinned Recharts radar and radial bars retain four category marks", async (
   await expect(radial.locator(".recharts-radial-bar-sector")).toHaveCount(4);
 });
 
-test("Aeris radar and radial bars keep the pinned four-category values and hits", async ({ page }) => {
+test("subject radar and radial bars keep the pinned four-category values and hits", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:350px;height:370px;z-index:10000";
     document.body.appendChild(host);
@@ -599,10 +599,10 @@ test("pinned Recharts hierarchy and flow panels expose their rendered items", as
   }
 });
 
-test("Aeris funnel stage hit areas match the pinned trapezoid shares", async ({ page }) => {
+test("subject funnel stage hit areas match the pinned trapezoid shares", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:350px;height:185px;z-index:10000;background:#fff";
     document.body.appendChild(host);
@@ -640,10 +640,10 @@ test("Aeris funnel stage hit areas match the pinned trapezoid shares", async ({ 
     expect(Math.abs(result.counts[id] / hitTotal - [15, 16, 19, 12][index] / 62)).toBeLessThan(0.05);
   }
 });
-test("Aeris treemap hit regions rank with the pinned leaf areas", async ({ page }) => {
+test("subject treemap hit regions rank with the pinned leaf areas", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:350px;height:185px;z-index:10000;background:#fff";
     document.body.appendChild(host);
@@ -687,10 +687,10 @@ test("Aeris treemap hit regions rank with the pinned leaf areas", async ({ page 
     expect(Math.abs(result.counts[id] / hitTotal - [12, 18, 14, 24][index] / 68)).toBeLessThan(0.05);
   }
 });
-test("Aeris Sankey link hit widths rank with the pinned flow values", async ({ page }) => {
+test("subject Sankey link hit widths rank with the pinned flow values", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:350px;height:185px;z-index:10000;background:#fff";
     document.body.appendChild(host);
@@ -732,10 +732,10 @@ test("Aeris Sankey link hit widths rank with the pinned flow values", async ({ p
   expect(result.counts.visit).toBeGreaterThan(0);
   expect(result.counts.visit).toBeGreaterThan(result.counts.trial);
 });
-test("Aeris sunburst hit sectors rank with the pinned value areas", async ({ page }) => {
+test("subject sunburst hit sectors rank with the pinned value areas", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:350px;height:185px;z-index:10000;background:#fff";
     document.body.appendChild(host);
@@ -848,10 +848,10 @@ test("pinned square Scatter renders four equal-sided symbols", async ({ page }) 
   expect(boxes.every((box) => box.width > 0 && Math.abs(box.width - box.height) < 0.01)).toBe(true);
   expect(new Set(boxes.map((box) => `${box.x},${box.y}`)).size).toBe(4);
 });
-test("Aeris scatter square symbols change exported pixels and persist", async ({ page }) => {
+test("subject scatter square symbols change exported pixels and persist", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:350px;height:185px;z-index:10000;background:#fff";
     document.body.appendChild(host);
@@ -908,10 +908,10 @@ test("pinned ErrorBar paints four capped Y whiskers", async ({ page }) => {
   }));
   expect(spans.every((span) => span > 0)).toBe(true);
 });
-test("Aeris error bar exports the pinned four Y intervals", async ({ page }) => {
+test("subject error bar exports the pinned four Y intervals", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:350px;height:185px;z-index:10000;background:#fff";
     document.body.appendChild(host);
@@ -969,10 +969,10 @@ test("pinned ZAxis bubble symbols follow source size order", async ({ page }) =>
   expect(areas[2]).toBeLessThan(areas[1]);
   expect(areas[1]).toBeLessThan(areas[3]);
 });
-test("Aeris bubble pixels grow with the pinned size order", async ({ page }) => {
+test("subject bubble pixels grow with the pinned size order", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:350px;height:185px;z-index:10000;background:#fff";
     document.body.appendChild(host);
@@ -1033,10 +1033,10 @@ test("pinned range Area paints one band and two boundaries", async ({ page }) =>
   expect(await boundary.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("stroke"))))
     .toEqual(["#067a67", "#067a67"]);
 });
-test("Aeris range area keeps the pinned low and high rows in its shared frame", async ({ page }) => {
+test("subject range area keeps the pinned low and high rows in its shared frame", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:350px;height:185px;z-index:10000;background:#fff";
     document.body.appendChild(host);
@@ -1092,10 +1092,10 @@ test("pinned step lines preserve a gap or connect across it", async ({ page }) =
   expect(paths[1].d.match(/M/g)?.length).toBe(1);
   expect(paths.every((path) => (path.d.match(/L/g)?.length ?? 0) >= 4)).toBe(true);
 });
-test("Aeris step line bridges only when connect_missing is enabled", async ({ page }) => {
+test("subject step line bridges only when connect_missing is enabled", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:350px;height:185px;z-index:10000;background:#fff";
     document.body.appendChild(host);
@@ -1138,10 +1138,10 @@ test("Aeris step line bridges only when connect_missing is enabled", async ({ pa
   expect(result.series.connect_missing).toBe(true);
   expect(result.state.y_valid).toEqual([1, 1, 0, 1, 1]);
 });
-test("Aeris line, area and scatter keep the pinned rows in ordered panes", async ({ page }) => {
+test("subject line, area and scatter keep the pinned rows in ordered panes", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:350px;height:370px;z-index:10000";
     document.body.appendChild(host);
@@ -1225,10 +1225,10 @@ test("pinned Recharts ComposedChart orders area, bars and line over the same row
   expect(order).toEqual(["area", "bar", "line"]);
 });
 
-test("Aeris composed area, bars and line share one ordered frame and exact hits", async ({ page }) => {
+test("subject composed area, bars and line share one ordered frame and exact hits", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:350px;height:185px;z-index:10000";
     document.body.appendChild(host);
@@ -1321,10 +1321,10 @@ test("pinned references stay behind area marks while labels and threshold line r
   expect(order[1]).toBeLessThan(order[2]);
 });
 
-test("Aeris general references and data labels change the exported shared frame", async ({ page }) => {
+test("subject general references and data labels change the exported shared frame", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:500px;height:350px;z-index:10000;background:#fff";
     document.body.appendChild(host);
@@ -1465,10 +1465,10 @@ test("pinned ReferenceArea optional bounds use plot edges", async ({ page }) => 
   expect(rects.every((rect) => rect.width > 0 && rect.height > 0)).toBe(true);
 });
 
-test("Aeris Y-only and one-sided reference regions follow plot edges", async ({ page }) => {
+test("subject Y-only and one-sided reference regions follow plot edges", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:500px;height:350px;z-index:10000;background:#fff";
     document.body.appendChild(host);
@@ -1544,10 +1544,10 @@ test("pinned Cell colors and top bar corners survive Recharts composition", asyn
   expect(styles.every((style) => style.path?.includes("A 6,6"))).toBe(true);
 });
 
-test("Aeris row colors and exposed bar corners survive public frame export", async ({ page }) => {
+test("subject row colors and exposed bar corners survive public frame export", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:350px;height:185px;z-index:10000;background:#fff";
     document.body.appendChild(host);
@@ -1649,10 +1649,10 @@ test("pinned Recharts 3.10.1 stacks positive bars in series order", async ({ pag
   expect(bounds[3].top.height).toBeGreaterThan(bounds[0].top.height);
 });
 
-test("Aeris general-only stacked columns share the pinned positive-stack geometry", async ({ page }) => {
+test("subject general-only stacked columns share the pinned positive-stack geometry", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:350px;height:185px;z-index:10000;background:#fff";
     document.body.appendChild(host);
@@ -1769,10 +1769,10 @@ test("pinned Recharts signed stacks separate positive and negative values at zer
   expect(t[3].y).toBeLessThan(b[3].y);
 });
 
-test("Aeris normal stacks share the pinned mixed-sign boundaries", async ({ page }) => {
+test("subject normal stacks share the pinned mixed-sign boundaries", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:350px;height:260px;z-index:10000;background:#fff";
     document.body.appendChild(host);
@@ -1876,10 +1876,10 @@ test("pinned Recharts expand stacks normalize positive totals to one height", as
   }
 });
 
-test("Aeris percent stacks share the pinned expanded proportions", async ({ page }) => {
+test("subject percent stacks share the pinned expanded proportions", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:350px;height:220px;z-index:10000;background:#fff";
     document.body.appendChild(host);
@@ -1980,10 +1980,10 @@ test("pinned Recharts positive offset suppresses negative bar segments", async (
   expect(Math.abs(b[0].y + b[0].height - t[0].y - t[0].height)).toBeLessThan(0.1);
 });
 
-test("Aeris positive stacks keep only the pinned visible segments", async ({ page }) => {
+test("subject positive stacks keep only the pinned visible segments", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:350px;height:220px;z-index:10000;background:#fff";
     document.body.appendChild(host);
@@ -2088,10 +2088,10 @@ test("pinned cumulative stacks keep signed series order across zero", async ({ p
   }
 });
 
-test("Aeris cumulative stacks retain the pinned signed overlap and visible order", async ({ page }) => {
+test("subject cumulative stacks retain the pinned signed overlap and visible order", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:350px;height:260px;z-index:10000;background:#fff";
     document.body.appendChild(host);
@@ -2162,7 +2162,7 @@ test("Aeris cumulative stacks retain the pinned signed overlap and visible order
   }
 });
 
-test("Aeris silhouette and wiggle baselines track the pinned stack offsets", async ({ page }) => {
+test("subject silhouette and wiggle baselines track the pinned stack offsets", async ({ page }) => {
   await page.goto("/g1_recharts_reference.html?case=bars-stacks");
   await expect(page.locator("body")).toHaveAttribute("data-ready", "true");
   const modes = ["silhouette", "wiggle"];
@@ -2185,8 +2185,8 @@ test("Aeris silhouette and wiggle baselines track the pinned stack offsets", asy
     reference[mode] = await read();
   }
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
-  const aeris = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+  const subject = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
     const output = {};
     for (const mode of ["silhouette", "wiggle"]) {
       const host = document.createElement("div");
@@ -2238,26 +2238,26 @@ test("Aeris silhouette and wiggle baselines track the pinned stack offsets", asy
   };
   for (const mode of modes) {
     const [referenceBase, referenceTop] = reference[mode];
-    const [aerisBase, aerisTop] = aeris[mode];
+    const [subjectBase, subjectTop] = subject[mode];
     expect(referenceBase.map((mark) => mark.name)).toEqual(["Jan", "Feb", "Mar", "Apr"]);
-    expect(aerisBase.every(Boolean)).toBe(true);
-    expect(aerisTop.every(Boolean)).toBe(true);
+    expect(subjectBase.every(Boolean)).toBe(true);
+    expect(subjectTop.every(Boolean)).toBe(true);
     for (let i = 0; i < 4; i++) {
       expect(Math.abs(referenceBase[i].top - referenceTop[i].bottom)).toBeLessThan(0.1);
-      expect(Math.abs(aerisBase[i].top - aerisTop[i].bottom)).toBeLessThanOrEqual(2);
+      expect(Math.abs(subjectBase[i].top - subjectTop[i].bottom)).toBeLessThanOrEqual(2);
       const referenceShare = (referenceBase[i].bottom - referenceBase[i].top)
         / (referenceBase[i].bottom - referenceTop[i].top);
-      const aerisShare = (aerisBase[i].bottom - aerisBase[i].top + 1)
-        / (aerisBase[i].bottom - aerisTop[i].top + 1);
-      expect(Math.abs(referenceShare - aerisShare)).toBeLessThan(0.03);
+      const subjectShare = (subjectBase[i].bottom - subjectBase[i].top + 1)
+        / (subjectBase[i].bottom - subjectTop[i].top + 1);
+      expect(Math.abs(referenceShare - subjectShare)).toBeLessThan(0.03);
     }
     const expected = normalizedBaselines(reference[mode]);
-    const actual = normalizedBaselines(aeris[mode]);
+    const actual = normalizedBaselines(subject[mode]);
     for (let i = 0; i < 4; i++) {
       expect(Math.abs(actual[i] - expected[i]), `${mode} baseline ${i}`).toBeLessThan(0.5);
     }
     if (mode === "silhouette") {
-      const centers = aerisBase.map((mark, i) => (mark.bottom + aerisTop[i].top) / 2);
+      const centers = subjectBase.map((mark, i) => (mark.bottom + subjectTop[i].top) / 2);
       expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(2);
     }
   }
@@ -2289,10 +2289,10 @@ test("pinned mixed-sign expand clips overshooting bars and omits top segments", 
   expect(Math.abs(base[3].top - top[1].bottom)).toBeLessThan(0.1);
 });
 
-test("Aeris mixed-sign percent clips overshooting bars like the pinned expand", async ({ page }) => {
+test("subject mixed-sign percent clips overshooting bars like the pinned expand", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:350px;height:260px;z-index:10000;background:#fff";
     document.body.appendChild(host);
@@ -2367,7 +2367,7 @@ test("shared WebGPU loss keeps financial and general charts alive on Canvas2D", 
   await page.goto("/?backend=auto&forceFallbackAdapter=1");
   await page.waitForFunction(() => window.__chart?.backend?.() === "webgpu");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:480px;height:300px;z-index:10000;background:#fff";
     document.body.appendChild(host);
@@ -2475,7 +2475,7 @@ test("combined financial and general panes retain data and export after WebGPU l
   await page.goto("/?backend=auto&forceFallbackAdapter=1");
   await page.waitForFunction(() => window.__chart?.backend?.() === "webgpu");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:540px;height:420px;z-index:10000;background:#fff";
     document.body.appendChild(host);
@@ -2564,7 +2564,7 @@ test("polar and layout panes retain exact hits and export after WebGPU loss", as
   await page.goto("/?backend=auto&forceFallbackAdapter=1");
   await page.waitForFunction(() => window.__chart?.backend?.() === "webgpu");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:500px;height:500px;z-index:10000;background:#fff";
     document.body.appendChild(host);
@@ -2644,7 +2644,7 @@ test("box plots and heatmap cells retain exports and hits after WebGPU loss", as
   await page.goto("/?backend=auto&forceFallbackAdapter=1");
   await page.waitForFunction(() => window.__chart?.backend?.() === "webgpu");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:480px;height:480px;z-index:10000;background:#fff";
     document.body.appendChild(host);
@@ -2719,7 +2719,7 @@ test("box plots and heatmap cells retain exports and hits after WebGPU loss", as
 test("one financial Cartesian polar and layout chart restores its ordered frame", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const candlesData = Array.from({ length: 8 }, (_, index) => ({
       time: 1_700_000_000 + index * 60, open: 100 + index, high: 103 + index,
       low: 99 + index, close: 102 + index,
@@ -2928,10 +2928,10 @@ test("pinned line animation remains observable with reduced-motion media enabled
   expect(middle).not.toBe(after);
 });
 
-test("Aeris four-row line paints an intermediate frame on the same 400 ms update", async ({ page }) => {
+test("subject four-row line paints an intermediate frame on the same 400 ms update", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:350px;height:185px;z-index:10000;background:#fff";
     document.body.appendChild(host);
@@ -2976,11 +2976,11 @@ test("Aeris four-row line paints an intermediate frame on the same 400 ms update
     changedMiddle: true, changedEnd: true, values: [15, 25, 19, 33] });
 });
 
-test("Aeris line applies the same update immediately under reduced motion", async ({ page }) => {
+test("subject line applies the same update immediately under reduced motion", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:350px;height:185px;z-index:10000;background:#fff";
     document.body.appendChild(host);
@@ -3019,7 +3019,7 @@ test("engine legend accepts a near-edge touch while keeping mouse hits precise",
   try {
     await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
     const target = await page.evaluate(async () => {
-      const { create_chart } = await import("/dist/aeris_charts_financial.js");
+      const { create_chart } = await import("/dist/charts_financial.js");
       const host = document.createElement("div");
       host.style.cssText = "position:fixed;left:0;top:0;width:480px;height:300px;z-index:10000;background:#fff";
       document.body.appendChild(host);
@@ -3172,10 +3172,10 @@ test("pinned Recharts custom X ticks paint two lines per category", async ({ pag
   await expect(reference.locator(".recharts-line-curve")).toHaveCount(1);
 });
 
-test("Aeris multiline ticks grow the strip and restore through the public API", async ({ page }) => {
+test("subject multiline ticks grow the strip and restore through the public API", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const makeHost = () => {
       const host = document.createElement("div");
       host.style.cssText = "position:fixed;left:0;top:0;width:420px;height:300px;z-index:10000;background:#fff";
@@ -3278,10 +3278,10 @@ test("Aeris multiline ticks grow the strip and restore through the public API", 
   expect(result.restoredImageEqual).toBe(true);
 });
 
-test("Aeris rotated X ticks reserve plot space and survive public V2 restore", async ({ page }) => {
+test("subject rotated X ticks reserve plot space and survive public V2 restore", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const makeHost = () => {
       const host = document.createElement("div");
       host.style.cssText = "position:fixed;left:0;top:0;width:400px;height:300px;z-index:10000;background:#fff";
@@ -3371,10 +3371,10 @@ test("Aeris rotated X ticks reserve plot space and survive public V2 restore", a
   expect(result.rowCount).toBe(4);
 });
 
-test("Aeris horizontal axis grows for title and chart text through the public API", async ({ page }) => {
+test("subject horizontal axis grows for title and chart text through the public API", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:400px;height:300px;background:#fff";
     document.body.appendChild(host);
@@ -3431,10 +3431,10 @@ test("pinned accessibility layer keeps French grouped numeric ticks on the chart
   await expect(reference.locator(".recharts-line-curve")).toBeVisible();
 });
 
-test("Aeris preformatted French ticks enter the portable frame without changing data hits", async ({ page }) => {
+test("subject preformatted French ticks enter the portable frame without changing data hits", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:350px;height:185px;z-index:10000;background:#fff";
     document.body.appendChild(host);
@@ -3493,7 +3493,7 @@ async function audit_catalog_exports(page, backend, onlyId = null, loseWebGpu = 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   return page.evaluate(async ({ requestedBackend, onlyId, loseWebGpu, loseAfterInstall }) => {
-    const { create_chart, build_variant } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart, build_variant } = await import("/dist/charts_financial.js");
     const settle = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const loaded_variant = async () => {
       try {

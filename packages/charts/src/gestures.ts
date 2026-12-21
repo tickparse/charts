@@ -148,7 +148,7 @@ export function install_gestures(chart: chart_impl): { detach: () => void; sync:
       event.timeStamp || performance.now(), event.detail || 1,
       flags(device_code(event.pointerType), event));
     sync_controller_pointer();
-    if (document.getElementById("aeris_charts-text-editor") !== null) event.preventDefault();
+    if (document.getElementById("charts-text-editor") !== null) event.preventDefault();
   };
   const on_move = (event: PointerEvent) => {
     if (event.pointerType === "touch" || (event.buttons !== 0 && (event.buttons & 1) === 0)) return;
@@ -362,7 +362,7 @@ export function install_gestures(chart: chart_impl): { detach: () => void; sync:
   window.addEventListener("keyup", on_modifier_key);
   window.addEventListener("keyup", on_keyup);
   window.addEventListener("blur", cancel_if_active);
-  window.addEventListener("aeris_charts-chart-backend-lost", cancel_if_active);
+  window.addEventListener("charts-backend-lost", cancel_if_active);
   document.addEventListener("visibilitychange", on_visibility_change);
 
   const detach = () => {
@@ -385,7 +385,7 @@ export function install_gestures(chart: chart_impl): { detach: () => void; sync:
     window.removeEventListener("keyup", on_modifier_key);
     window.removeEventListener("keyup", on_keyup);
     window.removeEventListener("blur", cancel_if_active);
-    window.removeEventListener("aeris_charts-chart-backend-lost", cancel_if_active);
+    window.removeEventListener("charts-backend-lost", cancel_if_active);
     document.removeEventListener("visibilitychange", on_visibility_change);
     gesture_resize_observer.disconnect();
     cancel_active_input();

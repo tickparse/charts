@@ -21,13 +21,12 @@ import {
 } from "./core.mjs";
 import { measure_size, prepare_browser_artifacts } from "./size.mjs";
 
-const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+const bun = process.platform === "win32" ? "bun.exe" : "bun";
 const command = process.argv[2] ?? "help";
 const args = process.argv.slice(3);
 
 function run(file, file_args, cwd) {
-  if (process.platform === "win32" && file.endsWith(".cmd")) execFileSync("cmd.exe", ["/d", "/s", "/c", file, ...file_args], { cwd, stdio: "inherit", windowsHide: true });
-  else execFileSync(file, file_args, { cwd, stdio: "inherit", windowsHide: true });
+  execFileSync(file, file_args, { cwd, stdio: "inherit", windowsHide: true });
 }
 
 async function exists(filename) {
@@ -36,10 +35,14 @@ async function exists(filename) {
 
 async function ensure_dependencies(browser) {
   const package_modules = path.join(repository_root, "packages", "charts", "node_modules");
-  if (!(await exists(path.join(package_modules, ".package-lock.json")))) run(npm, ["ci"], path.join(repository_root, "packages", "charts"));
+  if (!(await exists(path.join(package_modules, "esbuild", "package.json")))) {
+    run(bun, ["install", "--frozen-lockfile"], path.join(repository_root, "packages", "charts"));
+  }
   if (browser) {
     const demo_modules = path.join(repository_root, "examples", "web_demo", "node_modules");
-    if (!(await exists(path.join(demo_modules, ".package-lock.json")))) run(npm, ["ci"], path.join(repository_root, "examples", "web_demo"));
+    if (!(await exists(path.join(demo_modules, "@playwright", "test", "package.json")))) {
+      run(bun, ["install", "--frozen-lockfile"], path.join(repository_root, "examples", "web_demo"));
+    }
   }
 }
 
@@ -91,7 +94,7 @@ async function build_run(profile, scenarios, execution_command) {
   });
   const run_result = validate_run({
     schema_version: 1,
-    product: { name: "aeris_charts-financial", version: await product_version() },
+    product: { name: "charts-financial", version: await product_version() },
     source,
     build: await build_provenance(native_scenarios.length > 0 && size_scenarios.length === 0 && browser_scenarios.length === 0 ? "native" : "package"),
     environment,
@@ -123,7 +126,7 @@ async function run_profile(profile) {
   let scenarios = manifest.scenarios.filter((scenario) => scenario.profiles.includes(profile));
   const duration = Number(option("--duration-ms", "0"));
   if (duration > 0) scenarios = scenarios.map((scenario) => scenario.kind === "soak" ? { ...scenario, duration_ms: duration } : scenario);
-  await build_run(profile, scenarios, `node benchmarks/benchmark.mjs ${profile}${duration > 0 ? ` --duration-ms ${duration}` : ""}`);
+  await build_run(profile, scenarios, `bun benchmarks/benchmark.mjs ${profile}${duration > 0 ? ` --duration-ms ${duration}` : ""}`);
 }
 
 async function run_scenario(id) {
@@ -132,7 +135,7 @@ async function run_scenario(id) {
   if (!scenario) throw new Error(`unknown scenario: ${id}`);
   const duration = Number(option("--duration-ms", "0"));
   if (duration > 0 && scenario.duration_ms !== undefined) scenario = { ...scenario, duration_ms: duration };
-  await build_run("scenario", [scenario], `node benchmarks/benchmark.mjs scenario ${id}${duration > 0 ? ` --duration-ms ${duration}` : ""}`);
+  await build_run("scenario", [scenario], `bun benchmarks/benchmark.mjs scenario ${id}${duration > 0 ? ` --duration-ms ${duration}` : ""}`);
 }
 
 async function compare(baseline_file, current_file) {
@@ -187,7 +190,7 @@ async function claims() {
 }
 
 function help() {
-  console.log(`Aeris Charts evidence benchmark CLI
+  console.log(`Tickparse Charts evidence benchmark CLI
 
   node benchmarks/benchmark.mjs test
   node benchmarks/benchmark.mjs smoke
@@ -207,14 +210,14 @@ function help() {
 try {
   if (["smoke", "nightly", "release", "soak"].includes(command)) await run_profile(command);
   else if (command === "scenario") await run_scenario(args[0]);
-  else if (command === "size") await build_run("scenario", [(await load_manifest()).scenarios.find(({ kind }) => kind === "size")], "node benchmarks/benchmark.mjs size");
-  else if (command === "native") await build_run("scenario", [(await load_manifest()).scenarios.find(({ kind }) => kind === "native")], "node benchmarks/benchmark.mjs native");
+  else if (command === "size") await build_run("scenario", [(await load_manifest()).scenarios.find(({ kind }) => kind === "size")], "bun benchmarks/benchmark.mjs size");
+  else if (command === "native") await build_run("scenario", [(await load_manifest()).scenarios.find(({ kind }) => kind === "native")], "bun benchmarks/benchmark.mjs native");
   else if (command === "compare") await compare(args[0], args[1]);
   else if (command === "report") await report(args[0]);
   else if (command === "public") await publish_summary(args[0]);
   else if (command === "baseline") console.log(await promote_baseline(args[0]));
   else if (command === "claims") await claims();
-  else if (command === "test") run(process.execPath, ["--test", "benchmarks/tests/core.test.mjs"], repository_root);
+  else if (command === "test") run(bun, ["test", "benchmarks/tests/core.test.mjs"], repository_root);
   else help();
 } catch (error) {
   console.error(error.stack ?? String(error));

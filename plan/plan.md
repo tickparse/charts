@@ -1,6 +1,6 @@
-# Aeris Charts All-in-One Architecture and Competitive Delivery Plan
+# Tickparse Charts All-in-One Architecture and Competitive Delivery Plan
 
-Aeris will be a complete financial and general visualization library. Lightweight Charts is the
+Tickparse Charts will be a complete financial and general visualization library. Lightweight Charts is the
 financial competitive reference; Recharts is the general charting competitive reference. This plan
 covers the **general (non-financial) charting program** toward full Recharts parity and beyond.
 Trading and order-flow work was delivered by the trading expansion plan (batches B1–B9, completed
@@ -45,7 +45,7 @@ only if a future need arises. Matrix rows keep their recorded status and are not
 | G5 | R5 | React and framework-neutral authoring | **Complete** | Keyed declarations and mapped rows; atomic shared composition; controlled brush; first-pane ownership; lifecycle, SSR, packed-consumer and browser evidence | G6; manual assistive-technology review remains pending |
 | G6 | R6 | Polar families and transitions | **Complete** | `f64` polar geometry and axes; pie/donut, radar, polar-area and radial-bar paths; single-fill ordered polar mesh; bounded cached hits, slice legends, shared-frame leader labels, pointer and keyboard selection; WASM/TS bindings; opt-in fixed-clock value and numeric/temporal X updates, Cartesian and angular category-axis and matched-row category movement, identity-matched entry and exit rows, missing/valid Y, error-bound and bubble-size motion, pie row-order motion, fixed-spoke and changing-count radar morphs, compatible optional-channel changes, collapsed error-bound entry, persisted duration and browser scheduling; polar and Cartesian family fixed-clock frame/hit fixtures, GPUI/Canvas2D structural fill, bounded Canvas2D/WebGPU pixels, and measured 1.25× GPUI/native polar window parity; strict release performance, six package-size limits, and 735 portable browser tests passed | G7; manual assistive-technology and broader device-scale image evidence remain pending |
 | G7 | R7 | Hierarchy and flow families | **Complete** | Axis-free `layout` pane topology is available in engine, WASM, and TypeScript; lazy typed stage/tree/flow store validates IDs, values, cycles, depth and bounded retained capacity; funnel, treemap, Sankey and sunburst emit shared ordered-frame geometry with direct or cached exact hits; focused financial-isolation, persistence, atomic-store and geometry fixtures pass; V2 layout data/series round-trip and public restored-series handles, pointer hover/click/Escape and focused-key selection, bounded accessibility snapshots integrated with browser keyboard navigation and announcements, shared-frame visual focus, shared-dataset update fanout, built-in pointer tooltip and toggling legend, opt-in shared-frame labels, atomic live presentation patches, and fixed-clock compatible value transitions are implemented with focused engine/browser evidence; four-family Canvas2D/WebGPU interior pixels and GPUI/Canvas2D structural focus/mark parity pass | G8; manual assistive-technology, competitor screenshot and calibrated GPUI window evidence remain for parity closure |
-| G8 | R8 | Parity closure and release readiness | **Closed (manual evidence waived 2026-11-08)** | Every matrix row has pinned Recharts 3.10.1 and Aeris public-path pairs in Chromium/Firefox/WebKit; percent stacks now copy Recharts `expand` exactly by maintainer decision; all 46 catalog examples keep byte-identical exports across live WebGPU loss, accept post-loss updates and restore; general-only, mixed and financial-only browser workloads plus general/mixed lifecycles are measured locally beside native Targets F–I; the migration guide maps every matrix row | None; the items in **Manual phase-closure evidence** are deferred until a future need |
+| G8 | R8 | Parity closure and release readiness | **Closed (manual evidence waived 2026-11-08)** | Every matrix row has pinned Recharts 3.10.1 and Tickparse Charts public-path pairs in Chromium/Firefox/WebKit; percent stacks now copy Recharts `expand` exactly by maintainer decision; all 46 catalog examples keep byte-identical exports across live WebGPU loss, accept post-loss updates and restore; general-only, mixed and financial-only browser workloads plus general/mixed lifecycles are measured locally beside native Targets F–I; the migration guide maps every matrix row | None; the items in **Manual phase-closure evidence** are deferred until a future need |
 | G9 | R9 | Two builds and business/comparison charts | **Complete** | Standard and complete builds with typed missing-family error and dual gates; pinned ECharts 6.1.0 reference; waterfall, bullet, lollipop/dumbbell, slope/bump, Gantt, calendar heatmap and Marimekko with reference pairs in three browsers | G10; calibrated visual review at R9 closure |
 | G10 | R10 | Financial chart styles | **Complete** | Time-preserving Heikin-Ashi with bounded live-tip cache; checkpointed derived-sequence foundation; Renko, Kagi, Point & Figure and Line Break with declared crosshair/drawing/persistence policies | 19 synthetic-bar engine tests, Heikin-Ashi cache tests, and the g10_financial_styles Playwright spec on both backends |
 | G11 | R11 | Statistics (complete build) | **Complete** | Shared stats engine (KDE/ECDF/quantiles/2D binning); violin, density/ridgeline, strip/beeswarm/dot, ECDF/Q-Q, hexbin, contour, parallel coordinates, scatter matrix — complete build only | G12 |
@@ -111,8 +111,8 @@ ticks, grids and zero rules. Numeric axes expose bounded transformed-space domai
 typed ticks retain portable display labels, including duplicate display text over distinct category
 identities. Multiple reversed axes and titles use bounded strip layout, and browser resize, DPR, font,
 aspect-ratio, hidden/revealed and small-container paths retain hit/input alignment. Evidence lives in
-`crates/aeris_charts_engine/src/frame/tests.rs`,
-`crates/aeris_charts_render_gpui/tests/parity.rs`, and
+`crates/charts_engine/src/frame/tests.rs`,
+`crates/charts_render_gpui/tests/parity.rs`, and
 `examples/web_demo/tests/general_charts.spec.mjs`; the complete Rust/WASM/package/Playwright/GPUI and
 strict performance gates passed on 2026-10-10. The corrective package-size gate uses a WASM-only
 Cargo optimization level `z` before wasm-opt `-Oz`, while native release remains at optimization
@@ -147,7 +147,7 @@ matrix and its complete acceptance evidence.
 
 The existing error-bar implementation already covers numeric and temporal X/Y bounds and
 category-centered Y bounds. Engine geometry/hit and V2 persistence tests, GPUI parity cases in
-`crates/aeris_charts_render_gpui/tests/parity.rs`, and the three Chromium browser cases in
+`crates/charts_render_gpui/tests/parity.rs`, and the three Chromium browser cases in
 `examples/web_demo/tests/general_charts.spec.mjs` establish the audited G3 checklist item.
 The browser cases passed again on 2026-10-11. The G3 batch (this revision) completes shared
 curve and gap geometry, area baselines, signed stack offsets and exposed bar corners, gradients,
@@ -232,8 +232,8 @@ Scatter and enabled line markers exercise all four symbols, a single explicit-ID
 color/symbol override, unaffected series-colored strokes and rows, symbol-edge hits,
 and typed styled replacement. Heatmap fixtures probe cell edges, absent and clipped
 exact targets, adjacent-row nearest identities through series reorder and category
-view change. These fixtures extend `crates/aeris_charts_engine/src/frame/tests.rs` and
-`crates/aeris_charts_render/src/line.rs` without a new audit harness or production
+view change. These fixtures extend `crates/charts_engine/src/frame/tests.rs` and
+`crates/charts_render/src/line.rs` without a new audit harness or production
 ownership change. The 2026-10-11 follow-up gate passed locked workspace tests,
 formatting, warning-denying workspace/wasm32 Clippy, package install/lint/build/
 typecheck/pack/API/namespace/release guards, all six policy-v7 artifact-size
@@ -247,7 +247,7 @@ and clean official browser startup/upload evidence remain separately pending.
 The rebuilt-assets `general-dashboard-100k` local diagnostic on 2026-10-11 used dirty
 `ba4723d` plus the G3 worktree, Chromium 153, 1280×720 at DPR 1, WebGPU, one warm-up and five
 measured runs. The command was
-`AERIS_CHARTS_BENCH_PORT=4174 node benchmarks/benchmark.mjs scenario general-dashboard-100k`.
+`CHARTS_BENCH_PORT=4174 node benchmarks/benchmark.mjs scenario general-dashboard-100k`.
 It recorded p50 startup 726.425 ms, first-frame CPU 92.59 ms, WASM
 linear memory 406,847,488 bytes and p50 uploaded vertex bytes 137,585,528. The local
 scenario process exited 1 because upload exceeds the unchanged 100,663,296-byte policy-v7
@@ -388,7 +388,7 @@ gate, package install/lint/build/typecheck/pack/API checks and the Playwright su
 cards were reviewed in headless Chromium screenshots; calibrated GPUI window pixels remain G8 work.
 
 The first G8 pinned-default check adds a Recharts 3.10.1 horizontal-bar reference to the
-versioned fixture and a matching Aeris general-only chart through the public browser API.
+versioned fixture and a matching Tickparse Charts general-only chart through the public browser API.
 It checks zero-based bars, first-category-at-top order, visible pixels, exact hits and the
 single-pane height. All six paired cases pass in Chromium, Firefox and WebKit. Fifteen
 additional public browser cases for numeric and typed axes, multi-axis font/DPR/aspect
@@ -399,11 +399,11 @@ manual screenshot parity.
 
 A pinned Recharts `XAxis angle={-60} height="auto"` case now verifies four
 rotated long labels and an enlarged strip in all three browsers. The paired
-Aeris `tick_angle: -60` case verifies measured plot displacement, V2 round trip
+Tickparse Charts `tick_angle: -60` case verifies measured plot displacement, V2 round trip
 and image-identical restore through the public API; engine and GPUI/Canvas2D
 frame tests cover rotated primitive ordering and a small pane that keeps its
 axis line/title when a long label cannot fit. A pinned custom Recharts X tick paints
-two SVG lines per category; the Aeris public pair verifies newline labels, automatic
+two SVG lines per category; the Tickparse Charts public pair verifies newline labels, automatic
 X strip growth, rotated multiline layout, Y strip width growth, exact row hits,
 and image-identical V2 restore in Chromium, Firefox and WebKit. The engine caps
 each tick at four measured and painted lines, and normalizes CRLF for paint while
@@ -413,32 +413,32 @@ with bounded ink-count differences. Calibrated pixels and complete
 constrained-layout evidence remain open.
 
 A second pinned pair checks the Recharts 3.10.1 positive stacked-bar example against a
-general-only Aeris column stack. It verifies category order, aligned segment widths,
-contiguous stack boundaries, relative segment heights and Aeris exported blue/teal pixels.
-Recharts SVG path coordinates are sampled after the segments become stable; Aeris uses
+general-only Tickparse Charts column stack. It verifies category order, aligned segment widths,
+contiguous stack boundaries, relative segment heights and Tickparse Charts exported blue/teal pixels.
+Recharts SVG path coordinates are sampled after the segments become stable; Tickparse Charts uses
 engine hits for geometry and the public image export for color. All six paired browser
 cases pass in Chromium, Firefox and WebKit. Alternate offsets and the complete bars/stacks
 visual row remain open.
 
 The same pinned row now includes a Recharts `stackOffset="sign"` fixture with mixed signs
-and both-positive/both-negative categories. Aeris `normal` column stacks match its zero
+and both-positive/both-negative categories. Tickparse Charts `normal` column stacks match its zero
 separation and segment adjacency through public hits and exported colors in Chromium,
 Firefox and WebKit (six paired cases pass). The explicit offset is part of the mapping;
 the complete visual/interaction row remains open.
 
-An explicit pinned Recharts `stackOffset="expand"` example and an Aeris `percent` column
+An explicit pinned Recharts `stackOffset="expand"` example and an Tickparse Charts `percent` column
 stack now compare four positive-total categories. Each pair verifies a common normalized
 height, contiguous segments, expected fractional shares, aligned category widths and
-exported Aeris colors. All six paired cases pass in Chromium, Firefox and WebKit.
+exported Tickparse Charts colors. All six paired cases pass in Chromium, Firefox and WebKit.
 Mixed-sign expansion is compared below.
 
-The pinned `stackOffset="positive"` example and Aeris `stack_mode: "positive"` now
-share the same visible A/B/D segments while suppressing negatives. Aeris still exposes
-the negative source values through its data API. Recharts SVG geometry and Aeris public
+The pinned `stackOffset="positive"` example and Tickparse Charts `stack_mode: "positive"` now
+share the same visible A/B/D segments while suppressing negatives. Tickparse Charts still exposes
+the negative source values through its data API. Recharts SVG geometry and Tickparse Charts public
 hits/exported pixels pass as a paired fixture in Chromium, Firefox and WebKit.
 The remaining offset comparisons are recorded below.
 
-The pinned `stackOffset="none"` mixed-sign fixture and Aeris `cumulative` bars
+The pinned `stackOffset="none"` mixed-sign fixture and Tickparse Charts `cumulative` bars
 have matching series-order overlap and visible blue/teal segments in all three
 browsers. Positive-only `silhouette` and `wiggle` pairs have matching per-category
 segment proportions and baseline displacement, normalized for the different
@@ -448,30 +448,30 @@ WebKit.
 
 The pinned mixed-sign `stackOffset="expand"` fixture exposes a material
 reference failure: its automatic axis clips the A/B base bars and omits their
-top segments. Aeris `percent` keeps all eight segments visible by normalizing
+top segments. Tickparse Charts `percent` keeps all eight segments visible by normalizing
 positive and negative totals independently. Both behaviors pass public-path
 fixtures in Chromium, Firefox and WebKit. Copying the clipped reference
-behavior is not good for Aeris because users would lose visible data; keep the
+behavior is not good for Tickparse Charts because users would lose visible data; keep the
 independent-sign policy and document it as a deliberate migration difference.
 Maintainer review of that product difference and the complete bars/stacks
 visual and interaction row remain open.
 
 Pinned Recharts 3.10.1 `XAxis height="auto"` reserves more space than a fixed
-30 CSS-pixel strip for large ticks and an axis title. Aeris grows its horizontal
+30 CSS-pixel strip for large ticks and an axis title. Tickparse Charts grows its horizontal
 strip for a title and increased chart font size; an engine layout regression and
 public exported-pixel checks pass in Chromium, Firefox and WebKit. Rotated and
-multiline labels are covered by the separate pinned and Aeris pair above; the full
+multiline labels are covered by the separate pinned and Tickparse Charts pair above; the full
 scales/responsive parity recheck is still open.
 
-Pinned Recharts `ResponsiveContainer` and an Aeris general-only auto-size chart now
+Pinned Recharts `ResponsiveContainer` and an Tickparse Charts general-only auto-size chart now
 share a 700×350 to 420×210 resize followed by a processed hidden state and
-480×260 reveal. The Aeris chart retains one pane and exact general-series hits
+480×260 reveal. The Tickparse Charts chart retains one pane and exact general-series hits
 after reveal. The paired public browser fixtures pass in Chromium, Firefox and
 WebKit. Additional responsive evidence is recorded below.
 The pinned `ResponsiveContainer aspect={2}` also follows a width-only host from
-600×300 to 360×180 in Chromium, Firefox and WebKit. The Aeris public-path
+600×300 to 360×180 in Chromium, Firefox and WebKit. The Tickparse Charts public-path
 aspect resize/DPR/font alignment and hidden/reveal fixtures pass six focused
-cases on the same engines. A separate Aeris zero-size host grows through 96×64
+cases on the same engines. A separate Tickparse Charts zero-size host grows through 96×64
 to 360×220 with finite small-plot geometry and exact hits on all three engines.
 An additional device-scale fixture verifies 260×160 to 320×220 CSS resize,
 device-pixel canvas dimensions and exact category hits at DPR 2 in Chromium
@@ -500,10 +500,10 @@ authoring and responsive visual comparison remain open.
 
 The pinned Recharts reference fixture now checks that a February-to-March
 ReferenceArea spans the plot, sits behind the area series, and that the Y=16
-threshold line and four numeric labels remain visible. The paired Aeris
+threshold line and four numeric labels remain visible. The paired Tickparse Charts
 general-only public-path fixture confirms distinct exported pixels when a
 region, line and data labels are applied, plus an exact series hit. The migration
-guide records that Aeris regions map omitted X/Y endpoints to plot edges.
+guide records that Tickparse Charts regions map omitted X/Y endpoints to plot edges.
 Twelve paired browser cases cover full-height, full-width and one-sided bands,
 zoom/resize, V2 persistence, exported pixels and exact hits. A Chromium
 Canvas2D/WebGPU presented-frame fixture confirms matching reference interiors
@@ -512,44 +512,44 @@ and dots above; Canvas2D/GPUI structural parity retains all three region
 shapes across three DPR values. Calibrated overlap and accessibility review remain open.
 
 The pinned Recharts `type="step"` fixture paints two path segments around a null
-unless `connectNulls` bridges it. Its Aeris public pair uses `step_middle` and
+unless `connectNulls` bridges it. Its Tickparse Charts public pair uses `step_middle` and
 `connect_missing`, changes exported pixels, and keeps the missing row in V2
 validity state. Six paired cases pass across Chromium, Firefox and WebKit.
 The migration guide records the exact step and gap mapping.
 
 The pinned range `Area` fixture paints one band with two boundaries. Its
-Aeris `range_area` pair exports band pixels and retains four ordered low/high
+Tickparse Charts `range_area` pair exports band pixels and retains four ordered low/high
 rows and V2 kind. Six paired cases pass in Chromium, Firefox and WebKit.
 
 The pinned Recharts `ErrorBar` fixture paints four capped Y whiskers;
-its Aeris public pair exports four absolute low/high intervals and accessible
+its Tickparse Charts public pair exports four absolute low/high intervals and accessible
 rows. Six paired cases pass in Chromium, Firefox and WebKit. The migration
-guide maps relative Recharts margins to absolute Aeris bounds.
+guide maps relative Recharts margins to absolute Tickparse Charts bounds.
 
-The pinned Recharts `ZAxis` bubble fixture and an Aeris public bubble chart
-increase symbol/pixel area in the same four-value size order. Aeris also retains
+The pinned Recharts `ZAxis` bubble fixture and an Tickparse Charts public bubble chart
+increase symbol/pixel area in the same four-value size order. Tickparse Charts also retains
 the sizes and family in V2. Six paired cases pass in three browsers.
 
-A pinned square `Scatter` fixture paints four equal-sided symbols. The Aeris
+A pinned square `Scatter` fixture paints four equal-sided symbols. The Tickparse Charts
 public pair changes exported pixels from round to square marks and preserves
 the symbol in V2. Six paired cases pass across three browsers.
 
 The pinned Recharts Cell fixture now uses deterministic, animation-disabled
-bars and verifies four per-row fills and 6px rounded positive tops. The Aeris
+bars and verifies four per-row fills and 6px rounded positive tops. The Tickparse Charts
 public-path pair verifies the same four persisted row colors, exported interior
 pixels, top corner cutouts and filled lower corners. Six paired cases pass in
-Chromium, Firefox and WebKit. Aeris rounds the exposed lower end for negative
+Chromium, Firefox and WebKit. Tickparse Charts rounds the exposed lower end for negative
 bars; this portable rule and wider customization/tooltip formatting still need
 complete visual and manual comparison.
 
 The pinned Recharts animation reference can now update its four-row line after
 mount. Chromium, Firefox and WebKit observe distinct starting, intermediate and
-settled SVG paths across its 400 ms transition. A matching Aeris public chart
+settled SVG paths across its 400 ms transition. A matching Tickparse Charts public chart
 uses the same values and duration; fixed-clock Canvas2D captures in all three
 browsers differ at start, intermediate and settled times, stop scheduling at
 rest and persist the target values. Under a browser reduced-motion request,
 the pinned Recharts line still paints an intermediate path, while a matching
-Aeris public line applies its updated values immediately and schedules no
+Tickparse Charts public line applies its updated values immediately and schedules no
 transition in all three browsers. This is a deliberate accessibility behavior
 difference. A Chromium presented-frame fixture freezes a public line update at
 start, 160 ms and rest; Canvas2D and WebGPU move the line through the same pixel
@@ -559,7 +559,7 @@ family executor comparisons remain open.
 The pinned accessibility/localization fixture now uses numeric values large
 enough to show French digit grouping and disables line animation for stable
 geometry. Its focusable application surface exposes all five explicit Y ticks.
-Aeris receives the same host-formatted strings as portable explicit labels;
+Tickparse Charts receives the same host-formatted strings as portable explicit labels;
 the public-path fixture confirms changed export pixels, persisted labels and
 unchanged exact series hits. Six cases pass across Chromium, Firefox and
 WebKit. The migration guide explains that hosts update explicit ticks when
@@ -568,7 +568,7 @@ open; these tests do not establish screen-reader parity.
 
 A pinned Recharts 3.10.1 Sankey fixture confirms the default focusable SVG surface,
 `application` role, and chart title/description in Chromium, Firefox and WebKit.
-The matching Aeris public-path fixture confirms a focusable `application` layer,
+The matching Tickparse Charts public-path fixture confirms a focusable `application` layer,
 bounded node/link values and keyboard announcements in the same engines. This
 covers the new Sankey metadata check, while manual assistive-technology and
 complete accessibility parity remain open.
@@ -576,33 +576,33 @@ complete accessibility parity remain open.
 The pinned hierarchy/flow reference renders four funnel stages, four treemap
 leaves, three Sankey nodes with two links, and four sunburst sectors in all
 three browsers. This records the G8 reference mark inventory against the
-existing Aeris public family, engine-frame and GPUI fixtures. A paired Sankey
-fixture confirms the pinned 18:11 SVG link-width ratio and that Aeris public
+existing Tickparse Charts public family, engine-frame and GPUI fixtures. A paired Sankey
+fixture confirms the pinned 18:11 SVG link-width ratio and that Tickparse Charts public
 link hit regions rank 18 above 11 in Chromium, Firefox and WebKit. A paired
 sunburst fixture confirms all four sector area shares track 12/14/18/24
 within five percentage points in the same browsers. A pinned animation-free
-funnel fixture and Aeris exact stage hits each track the four trapezoid
+funnel fixture and Tickparse Charts exact stage hits each track the four trapezoid
 area shares within five percentage points. Other direct
 geometry and manual visual comparison remain open.
 
 A pinned declarative Recharts fixture now confirms its X/Y axes, two lines, two
-legend entries and Jan tooltip in Chromium, Firefox and WebKit. Matching Aeris
+legend entries and Jan tooltip in Chromium, Firefox and WebKit. Matching Tickparse Charts
 React first-pane ownership through Strict Mode/remount, references and default
 controls pass in all three browsers. Complete visual and authoring comparison
 remains open.
 
 A pinned Recharts `Brush` traveller drag narrows its selected slide in Chromium,
-Firefox and WebKit. Aeris' existing public brush fixtures cover chart-routed
+Firefox and WebKit. Tickparse Charts' existing public brush fixtures cover chart-routed
 pointer/touch selection, accessible keyboard controls, semantic ranges and
 linked no-echo sync. A pinned `syncId` hover now shows Feb in both Recharts
-tooltips in Chromium, Firefox and WebKit; Aeris' public point-crosshair fixture
+tooltips in Chromium, Firefox and WebKit; Tickparse Charts' public point-crosshair fixture
 routes the same category identity across unequal category lists without echo. A full
 paired interaction review remains open because Recharts' SVG traveller strip and
-Aeris' engine selection/DOM controls have
+Tickparse Charts' engine selection/DOM controls have
 different presentation paths.
 
 The pinned line/area/scatter reference paints two line paths, one area fill and
-stroke, and four scatter symbols. A paired Aeris chart keeps the same four rows
+stroke, and four scatter symbols. A paired Tickparse Charts chart keeps the same four rows
 in one category line/area pane and one numeric scatter pane, with all four exact
 row hits for each series and matching V2 values. The six cases pass across
 Chromium, Firefox and WebKit. Range/interpolation/marker variants and calibrated
@@ -612,8 +612,8 @@ The pinned Recharts 3.10.1 package exports no first-class box-plot or heatmap
 component. Its G1 Scatter shape and Treemap color examples are analogues.
 A pinned three-browser fixture verifies four numeric Scatter points in source-value
 order and four blue Treemap leaves with positive area; those marks are not claimed
-as geometric equivalents of the Aeris families.
-Aeris' typed box-plot and heatmap public fixtures already verify ordered data,
+as geometric equivalents of the Tickparse Charts families.
+Tickparse Charts' typed box-plot and heatmap public fixtures already verify ordered data,
 colors, atomic mutation, V2 restore, accessibility and exact hits. Their
 presented Canvas2D/WebGPU frames have matching flat interiors; a Chromium
 SwiftShader comparison found zero pixels beyond one channel of difference
@@ -621,7 +621,7 @@ for both families. GPUI/Canvas2D structural frame fixtures also pass.
 Calibrated visual and legend review remains open.
 
 The pinned `ComposedChart` paints area, four bars and line in that order over
-the same rows. A paired Aeris first-pane chart retains area/column/line order,
+the same rows. A paired Tickparse Charts first-pane chart retains area/column/line order,
 matching V2 values, a visible export and exact hits for all three layers.
 Six cases pass across Chromium, Firefox and WebKit; broader overlay and visual
 comparisons remain open.
@@ -704,30 +704,30 @@ The pinned Recharts migration fixture also confirms in Chromium, Firefox and
 WebKit that its root import and host toggle replace a standalone line with one
 composed line and four bars. The packed-consumer smoke and public pie/donut plus
 slice-legend browser fixtures pass six cases across Chromium, Firefox and WebKit.
-The guide also maps pinned line/area/scatter source rows to Aeris XY rows and distinguishes
-Recharts custom box/heatmap analogues from Aeris typed `box_plot` and
+The guide also maps pinned line/area/scatter source rows to Tickparse Charts XY rows and distinguishes
+Recharts custom box/heatmap analogues from Tickparse Charts typed `box_plot` and
 `heatmap_grid` rows. Accessibility title/description, atomic V2 restore,
 image export and automatic backend fallback now have a migration path. The guide still
 needs a row-by-row review before G8 closes.
 
 The pinned Recharts 3.10.1 donut has four `Cell` colors in source order and
 sector path lengths ranked by value. A paired
-Aeris first-pane donut with the same four values and colors retains them in V2,
+Tickparse Charts first-pane donut with the same four values and colors retains them in V2,
 exports a visible frame, and exposes all four exact slice hits with hit area
 ordering matching their values. The six paired browser cases pass in Chromium,
 Firefox and WebKit. Radar/radial-bar paired geometry and calibrated visual
 review remain open. A separate pinned radar/radial-bar fixture confirms one
-polygon and four radial-bar sectors in all three browsers. Aeris already has
+polygon and four radial-bar sectors in all three browsers. Tickparse Charts already has
 four-row public hit fixtures for those families. A matching two-pane public
 fixture now also persists the pinned four values and exposes all four row hits
 for both families in Chromium, Firefox and WebKit; direct paired geometry and
 manual visual review remain open.
-A pinned/Aeris treemap pair now ranks four leaf rectangle areas and exact hit
+A pinned/Tickparse Charts treemap pair now ranks four leaf rectangle areas and exact hit
 regions in the same 12/14/18/24 value order across Chromium, Firefox and
 WebKit. Each normalized area share is within five percentage points of its
 input share. Calibrated dimensions and other layout families remain open.
 
-The new axis-free Sankey recipe maps Recharts numeric node indexes to stable Aeris node IDs
+The new axis-free Sankey recipe maps Recharts numeric node indexes to stable Tickparse Charts node IDs
 and bundles through the installed tarball. The six-consumer pack smoke passes; public
 layout-family hit/restore and Sankey accessibility fixtures pass nine cases across
 Chromium, Firefox and WebKit. Complete hierarchy/flow visual and manual parity remains open.
@@ -821,7 +821,7 @@ both libraries. All-negative positions now stack upward to one. The change is sh
 columns, horizontal bars and stacked areas in `general_series.rs`, so every executor, hit test,
 label and export inherits it. A new engine regression
 (`percent_stacks_follow_recharts_expand_for_mixed_signs`) and the rewritten public pair
-(`Aeris mixed-sign percent clips overshooting bars like the pinned expand`) pass in Chromium,
+(`Tickparse Charts mixed-sign percent clips overshooting bars like the pinned expand`) pass in Chromium,
 Firefox and WebKit beside the pinned Recharts fixture. The earlier advice to keep the
 independent-sign policy was presented and declined. The migration guide now recommends
 `stack_mode: "normal"` when mixed-sign shares must stay readable.
@@ -865,7 +865,7 @@ transient Chromium `ERR_NO_BUFFER_SPACE` network error in a drawings test that p
 
 ### G9 — Two builds and business/comparison charts (2026-11-01)
 
-**Two builds.** One `complete` Cargo feature on `aeris_charts_engine` and `aeris_charts_wasm`
+**Two builds.** One `complete` Cargo feature on `charts_engine` and `charts_wasm`
 selects the build; `ChartEngine::build_includes_complete_families()` reports it. The package
 builds both WASM variants with identical wasm-pack/wasm-opt arguments and ships four entries:
 the root and `/react` (standard), and `/complete` and `/complete/react`, from the same
@@ -1068,7 +1068,7 @@ algorithm references. `g12_relationships.spec.mjs` runs on `chromium-complete`.
 
 Gate evidence (2026-11-07, local Windows): `cargo fmt`; workspace clippy on both feature sets;
 wasm32 clippy on both builds; workspace tests (2,197 passed standard, 2,278 passed with
-`aeris_charts_engine/complete`; engine alone 1,441 standard and 1,522 complete plus the ignored
+`charts_engine/complete`; engine alone 1,441 standard and 1,522 complete plus the ignored
 release-only tick-cost measurement); `perf_gate` in strict mode (60 targets pass); GPUI clippy and
 tests with `gpui-backend` on both feature sets (237 passed each, including the gallery example)
 and GPUI pixel parity all pass. The package gates (lint, build, typecheck, API snapshot,
@@ -1206,12 +1206,12 @@ the 3D examples as it does the other complete-only families.
 The web demo's General tab left all 29 complete-only cards (gauge, relationships, hierarchy, maps,
 3D and statistics) blank on the default server, because the dashboard imported only the standard
 entry and skipped those cards. `general_dashboard.js` now loads
-`dist/aeris_charts_financial_complete.js` on first use for complete-only cards, as a consumer of
-`@aeristerminal/aeris-charts/complete` does, and keeps the standard entry for the rest, so the
+`dist/charts_financial_complete.js` on first use for complete-only cards, as a consumer of
+`@tickparse/charts/complete` does, and keeps the standard entry for the rest, so the
 financial tab never downloads the larger build. `general_charts.spec.mjs` now requires every card
 to mount on every project.
 
-The Aeris Terminal attribution logo is scoped to financial charts: `create_chart` shows it only
+The Tickparse attribution logo is scoped to financial charts: `create_chart` shows it only
 while the chart has at least one financial-time pane, rechecked on each repaint, so general-only
 charts carry no logo and adding or removing a financial pane adds or removes it. NOTICE section
 7(b), the readme, `docs/public_api.md` and `docs/architecture.md` state the same scope.
@@ -1226,9 +1226,9 @@ Earlier test counts and timings are historical observations in Git history, not 
 
 | Gap | Evidence | Required correction | Phase |
 | --- | --- | --- | --- |
-| Parity evidence | Every matrix row has automated pinned/Aeris pairs; manual assistive-technology, competitor screenshot, calibrated GPUI window and official-runner benchmark evidence are still due | Maintainer collects the items in **Manual phase-closure evidence** | R8 |
+| Parity evidence | Every matrix row has automated pinned/Tickparse Charts pairs; manual assistive-technology, competitor screenshot, calibrated GPUI window and official-runner benchmark evidence are still due | Maintainer collects the items in **Manual phase-closure evidence** | R8 |
 | G2 evidence after default changes | `867029a` changed automatic domains, vertical category order, general-only gutters and plot clipping after the G2 rows were verified; 34 current public browser cases and focused engine regressions pass, with two expected CDP-only skips | Complete calibrated viewport/theme screenshots and investigate any recurrence of the one WebKit zero-size page error in the final gate | R8 |
-| Pinned legend placement | Recharts 3.10.0 added legend `position`/`offset`; Aeris has shared top/bottom lanes, outside side gutters, inside side and center/corner insets with bounded offsets and engine hit coordinates; custom-coordinate placement now has chart-width/pane-height pixel or percent coordinates, lower-right anchoring, engine hits, Chromium/Firefox/WebKit canvas input, Canvas2D/WebGPU image-export pixels and GPUI/Canvas2D axis-layer stream parity at 1×, 1.5× and 2× DPR; calibrated GPUI window pixels remain open | Complete the legend/tooltip parity row and calibrated GPUI image evidence | R8 |
+| Pinned legend placement | Recharts 3.10.0 added legend `position`/`offset`; Tickparse Charts has shared top/bottom lanes, outside side gutters, inside side and center/corner insets with bounded offsets and engine hit coordinates; custom-coordinate placement now has chart-width/pane-height pixel or percent coordinates, lower-right anchoring, engine hits, Chromium/Firefox/WebKit canvas input, Canvas2D/WebGPU image-export pixels and GPUI/Canvas2D axis-layer stream parity at 1×, 1.5× and 2× DPR; calibrated GPUI window pixels remain open | Complete the legend/tooltip parity row and calibrated GPUI image evidence | R8 |
 
 Since the 2026-11-08 closure these rows are deferred: none blocks production, and each is picked up
 only if a future need arises.
@@ -1511,7 +1511,7 @@ These items need a person, hardware or a controlled runner. R8 closes, and matri
 4. Calibrated GPUI window captures at DPR 1.5 and 2 (this machine is 1.25) with
    `npm run test:gpui-webgpu` on a runner whose canonical WebGPU hash matches.
 5. Official-runner `node benchmarks/benchmark.mjs release` on a clean checkout with
-   `AERIS_CHARTS_BENCH_ENV_CLASS=official-benchmark-runner`, then record a baseline and add
+   `CHARTS_BENCH_ENV_CLASS=official-benchmark-runner`, then record a baseline and add
    family budgets (p95 input/frame, steady allocation, retained memory, cold startup, disposal)
    from it.
 6. Manual touch and keyboard pass on a real touchscreen for legend, brush and selection.
@@ -1539,7 +1539,7 @@ and agent-reviewed evidence; items 1 and 3 still need a person's sign-off before
   passes on the accent (4.80:1) and raised tile (4.68:1) tones as well. Borders are decorative
   and were not judged.
 - **Item 3, agent review done.** `g8_screenshot_review.spec.mjs` (opt-in with
-  `AERIS_G8_SCREENSHOTS=1`) captures Aeris/Recharts pairs for all 17 matrix rows at default,
+  `CHARTS_G8_SCREENSHOTS=1`) captures Tickparse Charts/Recharts pairs for all 17 matrix rows at default,
   small, large and long/Unicode-label sizes plus dark, hover and focus states into the ignored
   `target/g8_screenshots/`. Defects fixed from the review: the tooltip could sit under axis
   labels (it is now the last primitive of the axis layer in every executor, and placement follows
@@ -1590,18 +1590,18 @@ BSD-2-Clause) is only a demo devDependency that renders the reference page.
 2026-10-31, so the new families cannot all fit one build. By maintainer decision the package ships
 two builds of the same crates, with identical behaviour for every family both contain:
 
-- **Standard** (`@aeristerminal/aeris-charts`, `/react`): every current family plus groups A and C.
+- **Standard** (`@tickparse/charts`, `/react`): every current family plus groups A and C.
   It keeps the existing size ceilings.
-- **Complete** (`@aeristerminal/aeris-charts/complete`, `/complete/react`): standard plus groups B,
+- **Complete** (`@tickparse/charts/complete`, `/complete/react`): standard plus groups B,
   D and E, with its own measured size ceilings.
 
-The split is one `complete` Cargo feature on `aeris_charts_engine` and `aeris_charts_wasm`. It
+The split is one `complete` Cargo feature on `charts_engine` and `charts_wasm`. It
 gates whole family modules, not individual options, and Rust hosts (GPUI, native) enable it the
 same way. This is the only feature added. It is justified by the measured size constraint, not
 speculation. Creating a complete-only family through the standard build fails atomically, with a
 typed error naming the `/complete` entry. Both builds run the full gates.
 
-**Map data.** By maintainer decision hosts supply map shapes as GeoJSON or TopoJSON. Aeris bundles
+**Map data.** By maintainer decision hosts supply map shapes as GeoJSON or TopoJSON. Tickparse Charts bundles
 no world geometry. Tests use the ISC-licensed `world-atlas` package as fixture data.
 
 Every phase also has the standing exit rules of R6/R7. The exit criteria cover:
@@ -1751,10 +1751,10 @@ rules.
 
 ## Parity coverage matrix
 
-Each row must acquire exact versioned reference examples, Aeris API mappings, named automated
+Each row must acquire exact versioned reference examples, Tickparse Charts API mappings, named automated
 fixtures, manual checks where needed, and recorded differences before it can be marked verified.
 Status is deliberately conservative: **Partial** means code exists but the full row is unverified;
-**Open** means the product contract still needs delivery. These are Aeris requirements, including
+**Open** means the product contract still needs delivery. These are Tickparse Charts requirements, including
 platform capabilities beyond the competitor's browser rendering model.
 
 | Capability | Status | Required outcome | Phase |
@@ -1794,13 +1794,13 @@ lifecycle, responsive layout, documentation, distribution and measured performan
 
 Keep one public library, one `ChartEngine` and one ordered frame contract. Preserve the specialized
 financial data and coordinate paths while completing general charting as a first-class capability.
-The browser package is `@aeristerminal/aeris-charts` with an optional `/react` entry. Package naming
+The browser package is `@tickparse/charts` with an optional `/react` entry. Package naming
 or distribution changes require a compatibility decision; this plan does not introduce another
 product. [architecture.md](../docs/architecture.md) describes current ownership and execution; this document
 specifies the target and acceptance gates.
 
 The existing shared-engine direction is sound. Replacing it with a browser-only renderer or making
-financial storage universally generic would harm Aeris: charts would diverge across backends or
+financial storage universally generic would harm Tickparse Charts: charts would diverge across backends or
 financial updates would pay unnecessary work. Retain the working foundations and finish their
 contracts.
 
@@ -1843,15 +1843,15 @@ baseline pinned to 3.10.1 so release claims have a reproducible comparison.
 The 3.10.0 features already inside the pinned baseline need explicit G8 checks: legend
 position/offset in the legend and tooltip row, automatic X-axis height in scales and responsive
 layout, and Sankey accessibility metadata in the hierarchy/flow and accessibility rows. Their
-presence in the pinned release notes is scope evidence, not proof that Aeris supports them.
+presence in the pinned release notes is scope evidence, not proof that Tickparse Charts supports them.
 The canary adds an experimental chart theme system with automatic color-scheme selection,
-per-family active styles and hierarchy colors. Aeris has its own portable style/theme model;
+per-family active styles and hierarchy colors. Tickparse Charts has its own portable style/theme model;
 compare visual and accessibility outcomes, but do not substitute the canary API for the pinned
-baseline. The canary's Bar-local data prop maps conceptually to Aeris series-local data; angled
+baseline. The canary's Bar-local data prop maps conceptually to Tickparse Charts series-local data; angled
 polar labels and text paths are additional presentation capabilities outside this stable baseline.
 Reassess them when 3.11 becomes stable. The 3.11 canary release notes also contain correctness
 fixes for stacks, brushes, axes, transitions, polar labels and synchronization; use them as
-regression ideas, not evidence that current Aeris behavior is wrong.
+regression ideas, not evidence that current Tickparse Charts behavior is wrong.
 
 ## Architecture rules
 
@@ -1870,9 +1870,9 @@ Framework-neutral API / React authoring / native host
 
 | Owner | Responsibility |
 | --- | --- |
-| `aeris_charts_core` | Platform-free scale math, validation fundamentals, financial storage and shared option/value types; f64 media-space math |
-| `aeris_charts_engine` | General datasets, axes, domain resolution, series/layout algorithms, mutations, interaction, transitions, persistence and frame construction |
-| `aeris_charts_render` | Ordered primitives and shared lowering/tessellation math; no host or chart-family policy |
+| `charts_core` | Platform-free scale math, validation fundamentals, financial storage and shared option/value types; f64 media-space math |
+| `charts_engine` | General datasets, axes, domain resolution, series/layout algorithms, mutations, interaction, transitions, persistence and frame construction |
+| `charts_render` | Ordered primitives and shared lowering/tessellation math; no host or chart-family policy |
 | Executors | Execute prepared primitives with equivalent clipping/blending/text; own bounded device/font/image resources and recovery |
 | WASM and TypeScript | Bulk conversion, platform input, resource initialization, typed handles, host callbacks, DOM presentation and accessibility |
 | React | Declarative ownership and reconciliation through the public imperative API; no duplicate data/geometry/interaction model |
@@ -2002,9 +2002,9 @@ committing code:
 ```text
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo clippy -p aeris_charts_wasm --target wasm32-unknown-unknown --locked -- -D warnings
+cargo clippy -p charts_wasm --target wasm32-unknown-unknown --locked -- -D warnings
 cargo test --workspace --locked
-cargo run -p aeris_charts_native --example perf_gate --release
+cargo run -p charts_native --example perf_gate --release
 
 cd packages/charts
 npm ci
@@ -2042,7 +2042,7 @@ files.
 
 ## Definition of completion
 
-Aeris is competitively complete for this plan when a consumer can build the full required Recharts
+Tickparse Charts is competitively complete for this plan when a consumer can build the full required Recharts
 capability matrix through a coherent published API, combine it with the established financial
 product, and rely on equivalent semantic output across supported backends. Routine changes retain
 identity; invalid updates are atomic; controls are accessible; styles and layouts are deliberate;

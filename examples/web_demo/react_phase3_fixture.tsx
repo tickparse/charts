@@ -14,7 +14,7 @@ import {
   GeneralSeries,
   GeneralTooltip,
   MappedGeneralSeries,
-  AerisChart,
+  Chart,
   type GeneralAxisSpec,
   type GeneralSeriesSpec,
 } from "../../packages/charts/dist/react.js";
@@ -203,7 +203,7 @@ export async function exerciseReactAdapter(): Promise<Record<string, unknown>> {
       : general_series;
     root.render(
       <StrictMode>
-        <AerisChart
+        <Chart
           options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
           style={{ width: "720px", height: "480px" }}
           onChartReady={(value) => { chart = value; }}
@@ -225,7 +225,7 @@ export async function exerciseReactAdapter(): Promise<Record<string, unknown>> {
               }}
             />
           </> : null}
-        </AerisChart>
+        </Chart>
       </StrictMode>,
     );
   };
@@ -340,14 +340,14 @@ export async function exerciseReactFailureCleanup(): Promise<Record<string, unkn
   console.error = () => {};
   try {
     root.render(
-      <AerisChart
+      <Chart
         options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
         onChartReady={(value) => { chart = value; }}
       >
         <FailureBoundary onFailure={(error) => { failure = error; }}>
           <GeneralPane options={pane_options} axes={axes} series={invalid_series} />
         </FailureBoundary>
-      </AerisChart>,
+      </Chart>,
     );
     await wait_until(() => chart !== null && failure !== null);
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -387,7 +387,7 @@ export async function exerciseReactCallbackFailureCleanup(): Promise<Record<stri
   console.error = () => {};
   try {
     root.render(
-      <AerisChart
+      <Chart
         options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
         onChartReady={(value) => { chart = value; }}
       >
@@ -399,7 +399,7 @@ export async function exerciseReactCallbackFailureCleanup(): Promise<Record<stri
             onSeriesReady={() => { throw new Error("expected readiness callback failure"); }}
           />
         </FailureBoundary>
-      </AerisChart>,
+      </Chart>,
     );
     await wait_until(() => chart !== null && failure !== null);
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -411,7 +411,7 @@ export async function exerciseReactCallbackFailureCleanup(): Promise<Record<stri
     };
 
     root.render(
-      <AerisChart
+      <Chart
         options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
         onChartReady={(value) => { chart = value; }}
       >
@@ -423,7 +423,7 @@ export async function exerciseReactCallbackFailureCleanup(): Promise<Record<stri
             onSeriesReady={(_key, value) => { retried = value; }}
           />
         </FailureBoundary>
-      </AerisChart>,
+      </Chart>,
     );
     await wait_until(() => retried !== null && safely(() => (retried as general_series_api).dataAt(0)?.value === 42));
     const after_retry = {
@@ -469,7 +469,7 @@ export async function exerciseReactDeclarations(): Promise<Record<string, unknow
   };
   const render = (rows: typeof original, title: string) => root.render(
     <StrictMode>
-      <AerisChart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
+      <Chart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
         onChartReady={(value) => { chart = value; }}>
         <GeneralPane options={pane_options} onSeriesReady={(_key, value) => { series = value; }}>
           <GeneralAxis id="month" dimension="x" position="bottom" scale="band" />
@@ -478,7 +478,7 @@ export async function exerciseReactDeclarations(): Promise<Record<string, unknow
             options={{ x_axis_id: "month", y_axis_id: "sales", title }}
             data={rows} mapRow={mapRow} />
         </GeneralPane>
-      </AerisChart>
+      </Chart>
     </StrictMode>,
   );
   try {
@@ -568,13 +568,13 @@ export async function exerciseReactCompositionTransactions(): Promise<Record<str
       options={{ x_axis_id: "month", y_axis_id: "sales", title: "Mapped" }}
       data={updated ? updated_rows : initial_rows} mapRow={mapRow} />;
     root.render(
-      <AerisChart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
+      <Chart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
         onChartReady={(value) => { chart = value; }}>
         <GeneralPane options={pane_options} axes={updated ? updated_axes : initial_axes} series={pane_series}
           onSeriesReady={(key, value) => { ready.set(key, value); }}>
           {fragment ? <>{[mapped]}</> : [mapped]}
         </GeneralPane>
-      </AerisChart>,
+      </Chart>,
     );
   };
 
@@ -658,7 +658,7 @@ export async function exerciseReactGeneralFirstPane(): Promise<Record<string, un
   let series: general_series_api | null = null;
   const render = (visible: boolean) => root.render(
     <StrictMode>
-      <AerisChart options={{ backend: "canvas2d", autoSize: false, accessibility: false,
+      <Chart options={{ backend: "canvas2d", autoSize: false, accessibility: false,
         initialPane: pane_options }} onChartReady={(created) => { chart = created; }}>
         {visible && <GeneralPane options={pane_options} useInitialPane
           onPaneReady={(created) => { pane = created; }}
@@ -669,7 +669,7 @@ export async function exerciseReactGeneralFirstPane(): Promise<Record<string, un
             options={{ x_axis_id: "month", y_axis_id: "sales" }}
             data={[{ id: "jan", x: "Jan", y: 12 }]} />
         </GeneralPane>}
-      </AerisChart>
+      </Chart>
     </StrictMode>,
   );
   try {
@@ -708,7 +708,7 @@ export async function exerciseReactResponsiveGeneralFirstPane(): Promise<Record<
   let series: general_series_api | null = null;
   root.render(
     <StrictMode>
-      <AerisChart options={{ backend: "canvas2d", autoSize: true, accessibility: false,
+      <Chart options={{ backend: "canvas2d", autoSize: true, accessibility: false,
         initialPane: pane_options }} style={{ width: "100%", height: "100%" }}
         onChartReady={(created) => { chart = created; }}>
         <GeneralPane options={pane_options} useInitialPane
@@ -719,7 +719,7 @@ export async function exerciseReactResponsiveGeneralFirstPane(): Promise<Record<
             options={{ x_axis_id: "month", y_axis_id: "sales" }}
             data={[{ id: "jan", x: "Jan", y: 12 }, { id: "feb", x: "Feb", y: 18 }]} />
         </GeneralPane>
-      </AerisChart>
+      </Chart>
     </StrictMode>,
   );
   try {
@@ -773,14 +773,14 @@ export async function exerciseReactUnsupportedChild(): Promise<Record<string, un
   console.error = () => {};
   try {
     root.render(
-      <AerisChart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
+      <Chart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
         onChartReady={(value) => { chart = value; }}>
         <FailureBoundary onFailure={(error) => { failure = error; }}>
           <GeneralPane options={pane_options}>
             <div />
           </GeneralPane>
         </FailureBoundary>
-      </AerisChart>,
+      </Chart>,
     );
     await wait_until(() => chart !== null && failure !== null);
     const live = chart as chart_api;
@@ -809,7 +809,7 @@ export async function exerciseReactComponents(): Promise<Record<string, unknown>
   const rows = [{ id: "jan", x: "Jan", y: 12 }, { id: "feb", x: "Feb", y: 19 }];
   const render = (value: number) => root.render(
     <StrictMode>
-      <AerisChart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
+      <Chart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
         onChartReady={(created) => { chart = created; }}>
         <GeneralPane options={pane_options}
           onSeriesReady={(_key, created) => { series = created; }}
@@ -825,7 +825,7 @@ export async function exerciseReactComponents(): Promise<Record<string, unknown>
           <GeneralTooltip />
           <GeneralBrushControls options={{ axis: "month" }} />
         </GeneralPane>
-      </AerisChart>
+      </Chart>
     </StrictMode>,
   );
   try {
@@ -875,7 +875,7 @@ export async function exerciseReactControlledBrush(): Promise<Record<string, unk
   const changes: (general_brush_range | null)[] = [];
   const rows = [{ id: "jan", x: "Jan", y: 12 }, { id: "feb", x: "Feb", y: 19 }];
   const render = (range: general_brush_range | null | undefined) => root.render(
-    <AerisChart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
+    <Chart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
       onChartReady={(created) => { chart = created; }}>
       <GeneralPane options={pane_options}>
         <GeneralAxis id="month" dimension="x" position="bottom" scale="band" />
@@ -885,7 +885,7 @@ export async function exerciseReactControlledBrush(): Promise<Record<string, unk
         <GeneralBrushControls options={{ axis: "month" }} range={range}
           onChange={(snapshot) => { changes.push(snapshot?.range ?? null); }} />
       </GeneralPane>
-    </AerisChart>,
+    </Chart>,
   );
   try {
     render({ type: "category", from: "Feb", to: "Feb" });
@@ -929,7 +929,7 @@ export async function exerciseReactChartReadyFailure(): Promise<Record<string, u
   try {
     root.render(
       <FailureBoundary key="failed" onFailure={(error) => { failure = error; }}>
-        <AerisChart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
+        <Chart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
           onChartReady={(created) => {
             failed_chart = created;
             throw new Error("expected chart readiness failure");
@@ -940,7 +940,7 @@ export async function exerciseReactChartReadyFailure(): Promise<Record<string, u
     const stale = !safely(() => (failed_chart as chart_api).backend().length > 0);
     root.render(
       <FailureBoundary key="retry" onFailure={(error) => { failure = error; }}>
-        <AerisChart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
+        <Chart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
           onChartReady={(created) => { retried_chart = created; }} />
       </FailureBoundary>,
     );
@@ -967,26 +967,26 @@ export async function exerciseReactFinancialFailure(): Promise<Record<string, un
   console.error = () => {};
   try {
     root.render(
-      <AerisChart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
+      <Chart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
         onChartReady={(created) => { chart = created; }}>
         <FailureBoundary key="failed" onFailure={(error) => { failure = error; }}>
           <FinancialSeries kind="candlestick"
             data={[{ time: 1735689600, open: 1, high: 3, low: 1, close: 2 }]}
             onSeriesReady={() => { throw new Error("expected financial readiness failure"); }} />
         </FailureBoundary>
-      </AerisChart>,
+      </Chart>,
     );
     await wait_until(() => chart !== null && failure !== null);
     const after_failure = (chart as chart_api).series_order().length;
     root.render(
-      <AerisChart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
+      <Chart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
         onChartReady={(created) => { chart = created; }}>
         <FailureBoundary key="retry" onFailure={(error) => { failure = error; }}>
           <FinancialSeries kind="candlestick"
             data={[{ time: 1735689600, open: 1, high: 3, low: 1, close: 2 }]}
             onSeriesReady={(created) => { retried = created; }} />
         </FailureBoundary>
-      </AerisChart>,
+      </Chart>,
     );
     await wait_until(() => retried !== null && safely(() => (retried as series_api).data()[0]?.close === 2));
     const result = {
@@ -1016,7 +1016,7 @@ export async function exerciseReactHydration(): Promise<Record<string, unknown>>
     original_console_error(...parts);
   };
   const element = (value: number) => (
-    <AerisChart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
+    <Chart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
       style={{ width: 720, height: 480 }} onChartReady={(created) => { chart = created; }}>
       <GeneralPane options={pane_options} onSeriesReady={(_key, created) => { series = created; }}>
         <GeneralAxis id="month" dimension="x" scale="band" />
@@ -1025,7 +1025,7 @@ export async function exerciseReactHydration(): Promise<Record<string, unknown>>
           options={{ x_axis_id: "month", y_axis_id: "sales" }}
           data={[{ id: "jan", x: "Jan", y: value }]} />
       </GeneralPane>
-    </AerisChart>
+    </Chart>
   );
   const markup = renderToString(element(12));
   host.innerHTML = markup;
@@ -1063,7 +1063,7 @@ export async function exerciseReactAxisPreflight(): Promise<Record<string, unkno
   let validation_count = 0;
   const rows = [{ id: "jan", x: "Jan", y: 12 }];
   const render = (x_scale: "band" | "linear", title: string) => root.render(
-    <AerisChart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
+    <Chart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
       onChartReady={(created) => { chart = created; }}>
       <GeneralPane options={pane_options}
         onSeriesReady={(_key, created) => { series = created; }}
@@ -1073,7 +1073,7 @@ export async function exerciseReactAxisPreflight(): Promise<Record<string, unkno
         <GeneralSeries seriesKey="sales" kind="column"
           options={{ x_axis_id: "month", y_axis_id: "sales", title }} data={rows} />
       </GeneralPane>
-    </AerisChart>,
+    </Chart>,
   );
   try {
     render("band", "Sales");
@@ -1118,7 +1118,7 @@ export async function exerciseReactReferencePreflight(): Promise<Record<string, 
   let validation_count = 0;
   const rows = [{ id: "jan", x: "Jan", y: 12 }];
   const render = (value: number | string, title: string) => root.render(
-    <AerisChart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
+    <Chart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
       onChartReady={(created) => { chart = created; }}>
       <GeneralPane options={pane_options}
         onSeriesReady={(_key, created) => { series = created; }}
@@ -1130,7 +1130,7 @@ export async function exerciseReactReferencePreflight(): Promise<Record<string, 
           options={{ x_axis_id: "month", y_axis_id: "sales", title }} data={rows} />
         <GeneralReference referenceKey="target" options={{ kind: "line", axis_id: "sales", value }} />
       </GeneralPane>
-    </AerisChart>,
+    </Chart>,
   );
   try {
     render(14, "Sales");
@@ -1177,7 +1177,7 @@ export async function exerciseReactSeriesPreflight(): Promise<Record<string, unk
   const rows = [{ id: "jan", x: "Jan", y: 12 }];
   const render = (kind: "column" | "range_bar" | "scatter", title: string,
     data: readonly unknown[] = rows) => root.render(
-    <AerisChart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
+    <Chart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
       onChartReady={(created) => { chart = created; }}>
       <GeneralPane options={pane_options}
         onSeriesReady={(_key, created) => { series = created; }}
@@ -1188,7 +1188,7 @@ export async function exerciseReactSeriesPreflight(): Promise<Record<string, unk
           options={{ x_axis_id: "month", y_axis_id: "sales", title }}
           data={data as never} />
       </GeneralPane>
-    </AerisChart>,
+    </Chart>,
   );
   try {
     render("column", "Sales");
@@ -1244,7 +1244,7 @@ export async function exerciseReactReferenceAxisPreflight(): Promise<Record<stri
   let validation_count = 0;
   const rows = [{ id: "jan", x: "Jan", y: 12 }];
   const render = (scale: "linear" | "log", value: number) => root.render(
-    <AerisChart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
+    <Chart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
       onChartReady={(created) => { chart = created; }}>
       <GeneralPane options={pane_options}
         onSeriesReady={(_key, created) => { series = created; }}
@@ -1256,7 +1256,7 @@ export async function exerciseReactReferenceAxisPreflight(): Promise<Record<stri
           options={{ x_axis_id: "month", y_axis_id: "sales", title: "Sales" }} data={rows} />
         <GeneralReference referenceKey="target" options={{ kind: "line", axis_id: "sales", value }} />
       </GeneralPane>
-    </AerisChart>,
+    </Chart>,
   );
   try {
     render("linear", 0);
@@ -1296,7 +1296,7 @@ export async function exerciseReactLogDataPreflight(): Promise<Record<string, un
   let validation_error: string | null = null;
   let validation_count = 0;
   const render = (scale: "linear" | "log", y: number) => root.render(
-    <AerisChart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
+    <Chart options={{ backend: "canvas2d", autoSize: false, accessibility: false }}
       onChartReady={(created) => { chart = created; }}>
       <GeneralPane options={{ horizontal_domain: { type: "continuous", scale: "linear" } }}
         onSeriesReady={(_key, created) => { series = created; }}
@@ -1307,7 +1307,7 @@ export async function exerciseReactLogDataPreflight(): Promise<Record<string, un
           options={{ x_axis_id: "x", y_axis_id: "y" }}
           data={[{ id: "sample", x: 1, y }]} />
       </GeneralPane>
-    </AerisChart>,
+    </Chart>,
   );
   try {
     render("linear", -5);
@@ -1397,7 +1397,7 @@ export async function exerciseReactRetainedIdentities(): Promise<Record<string, 
   };
   const render = () => root.render(
     <StrictMode>
-      <AerisChart options={options_canvas} onChartReady={(created) => { chart = created; }}>
+      <Chart options={options_canvas} onChartReady={(created) => { chart = created; }}>
         <GeneralPane options={pane_options}
           onPaneReady={(created) => { pane = created; }}
           onSeriesReady={(key, created) => { series_ready.push(key); series.set(key, created); }}
@@ -1417,7 +1417,7 @@ export async function exerciseReactRetainedIdentities(): Promise<Record<string, 
           <GeneralReference referenceKey="target" options={{ kind: "line", axis_id: "sales",
             value: state.reference_value, color: state.reference_color }} />
         </GeneralPane>
-      </AerisChart>
+      </Chart>
     </StrictMode>,
   );
   try {
@@ -1500,7 +1500,7 @@ export async function exerciseReactReferenceAxisRemoval(): Promise<Record<string
   const errors: string[] = [];
   const rows = [{ id: "jan", x: "Jan", y: 12 }, { id: "feb", x: "Feb", y: 19 }];
   const render = (variant: "valid" | "removed_axis" | "missing_axis", title: string) => root.render(
-    <AerisChart options={options_canvas} onChartReady={(created) => { chart = created; }}>
+    <Chart options={options_canvas} onChartReady={(created) => { chart = created; }}>
       <GeneralPane options={pane_options}
         onPaneReady={(created) => { pane = created; }}
         onSeriesReady={(key) => { series_ready.push(key); }}
@@ -1518,7 +1518,7 @@ export async function exerciseReactReferenceAxisRemoval(): Promise<Record<string
         <GeneralReference referenceKey="alt-target" options={{ kind: "line",
           axis_id: variant === "missing_axis" ? "missing" : "alt", value: 3 }} />
       </GeneralPane>
-    </AerisChart>,
+    </Chart>,
   );
   try {
     render("valid", "Sales");
@@ -1567,7 +1567,7 @@ export async function exerciseReactInvalidSeriesBatch(): Promise<Record<string, 
   const invalid_rows = [{ id: "jan", x: 7 as unknown as string, y: 12 }];
   const render = (title: string, extra: boolean, data: readonly { id: string; x: string; y: number }[]) =>
     root.render(
-      <AerisChart options={options_canvas} onChartReady={(created) => { chart = created; }}>
+      <Chart options={options_canvas} onChartReady={(created) => { chart = created; }}>
         <GeneralPane options={pane_options}
           onPaneReady={(created) => { pane = created; }}
           onSeriesReady={(key) => { series_ready.push(key); }}
@@ -1580,7 +1580,7 @@ export async function exerciseReactInvalidSeriesBatch(): Promise<Record<string, 
             options={{ x_axis_id: "month", y_axis_id: "sales", title: "Extra" }} data={invalid_rows} /> : null}
           <GeneralReference referenceKey="target" options={{ kind: "line", axis_id: "sales", value: 14 }} />
         </GeneralPane>
-      </AerisChart>,
+      </Chart>,
     );
   try {
     render("Sales", false, rows);
@@ -1655,7 +1655,7 @@ export async function exerciseReactCallbackFailures(): Promise<Record<string, un
     title: "Sales", extra: false, extra_reference: false, mapper: good_mapper, mapped_rows: first_rows,
   };
   const render = () => root.render(
-    <AerisChart options={options_canvas} onChartReady={(created) => { chart = created; }}>
+    <Chart options={options_canvas} onChartReady={(created) => { chart = created; }}>
       <GeneralPane options={pane_options}
         onPaneReady={(created) => { pane = created; }}
         onSeriesReady={(key, created) => {
@@ -1691,7 +1691,7 @@ export async function exerciseReactCallbackFailures(): Promise<Record<string, un
         {state.extra_reference ? <GeneralReference referenceKey="floor"
           options={{ kind: "line", axis_id: "sales", value: 2 }} /> : null}
       </GeneralPane>
-    </AerisChart>,
+    </Chart>,
   );
   const sales_title = (live: chart_api, index: number): string | undefined => live.general_series_order(index)
     .find((item) => handles.get(item.id) === "sales")?.options().title;
@@ -1784,7 +1784,7 @@ export async function exerciseReactFailureDelivery(): Promise<Record<string, unk
     throw new Error("expected mapper failure");
   };
   const render = (mode: "valid" | "engine" | "mapper", handler: boolean, boundary_key: string) => root.render(
-    <AerisChart options={options_canvas} onChartReady={(created) => { chart = created; }}>
+    <Chart options={options_canvas} onChartReady={(created) => { chart = created; }}>
       <FinancialSeries kind="candlestick" data={candles} onSeriesReady={(created) => { financial = created; }} />
       <FailureBoundary key={boundary_key} onFailure={(error) => { boundary.push(error.message); }}>
         <GeneralPane options={pane_options}
@@ -1803,7 +1803,7 @@ export async function exerciseReactFailureDelivery(): Promise<Record<string, unk
             mapRow={mode === "mapper" ? throwing_mapper : good_mapper} />
         </GeneralPane>
       </FailureBoundary>
-    </AerisChart>,
+    </Chart>,
   );
   const original_console_error = console.error;
   console.error = () => {};
@@ -1889,7 +1889,7 @@ export async function mountReactFormatterFixture(): Promise<Record<string, unkno
   const sales_rows = [{ id: "jan", x: "Jan", y: 42 }, { id: "feb", x: "Feb", y: 55 }];
   const margin_rows = [{ id: "jan-m", x: "Jan", y: 21 }, { id: "feb-m", x: "Feb", y: 28 }];
   const render = (generation: number) => root.render(
-    <AerisChart options={options_canvas} style={{ width: 720, height: 480 }}
+    <Chart options={options_canvas} style={{ width: 720, height: 480 }}
       onChartReady={(created) => { created.resize(720, 480, 1); chart = created; }}>
       <GeneralPane options={pane_options}
         onPaneReady={(created) => { pane = created; }}
@@ -1909,7 +1909,7 @@ export async function mountReactFormatterFixture(): Promise<Record<string, unkno
           format_detail: (item) => item.title === "Margin" ? `D${generation}:${item.value}` : undefined,
         }} />
       </GeneralPane>
-    </AerisChart>,
+    </Chart>,
   );
   render(0);
   await wait_until(() => chart !== null && pane !== null && ready === 2
@@ -1960,7 +1960,7 @@ export async function mountReactTwoPaneFixture(): Promise<Record<string, unknown
   const beta_rows = [{ id: "jan-b", x: "Jan", y: 40 }, { id: "feb-b", x: "Feb", y: 45 }];
   const gamma_rows = [{ id: "jan-g", x: "Jan", y: 20 }, { id: "feb-g", x: "Feb", y: 25 }];
   const render = (show_a: boolean) => root.render(
-    <AerisChart options={options_canvas} style={{ width: 720, height: 480 }}
+    <Chart options={options_canvas} style={{ width: 720, height: 480 }}
       onChartReady={(created) => { created.resize(720, 480, 1); chart = created; }}>
       {show_a ? <GeneralPane key="a" options={pane_options}
         onPaneReady={(created) => { panes.set("a", created); }}
@@ -1984,7 +1984,7 @@ export async function mountReactTwoPaneFixture(): Promise<Record<string, unknown
         <GeneralLegend options={{ label: "Legend B" }} />
         <GeneralTooltip options={{ lang: "x-b" }} />
       </GeneralPane>
-    </AerisChart>,
+    </Chart>,
   );
   render(true);
   await wait_until(() => chart !== null && panes.size === 2 && ready === 3
@@ -2045,7 +2045,7 @@ export async function exerciseReactDualBrush(): Promise<Record<string, unknown>>
   const rows = [{ id: "jan", x: "Jan", y: 12 }, { id: "feb", x: "Feb", y: 19 }, { id: "mar", x: "Mar", y: 25 }];
   let state: dual_brush_state = { month: { type: "category", from: "Feb", to: "Mar" }, sales: undefined, scale: "linear" };
   const render = () => root.render(
-    <AerisChart options={options_canvas} onChartReady={(created) => { chart = created; }}>
+    <Chart options={options_canvas} onChartReady={(created) => { chart = created; }}>
       <GeneralPane options={pane_options}>
         <GeneralAxis id="month" dimension="x" position="bottom" scale="band" />
         <GeneralAxis id="sales" dimension="y" position="left" scale={state.scale} />
@@ -2056,7 +2056,7 @@ export async function exerciseReactDualBrush(): Promise<Record<string, unknown>>
         <GeneralBrushControls options={{ axis: "sales", label: "Sales brush" }} range={state.sales}
           onChange={(snapshot) => { sales_changes.push(snapshot); }} />
       </GeneralPane>
-    </AerisChart>
+    </Chart>
   );
   const snapshot = () => {
     const current = (chart as chart_api).general_brush_snapshot();
@@ -2169,7 +2169,7 @@ export async function exerciseReactImperativeParity(): Promise<Record<string, un
   let direct_chart: chart_api | null = null;
   try {
     root.render(
-      <AerisChart options={options_canvas} style={{ width: "100%", height: 560 }}
+      <Chart options={options_canvas} style={{ width: "100%", height: 560 }}
         onChartReady={(created) => { react_chart = created; }}>
         <FinancialSeries kind="candlestick" data={candles} />
         <GeneralPane options={{ horizontal_domain: domain }}
@@ -2188,7 +2188,7 @@ export async function exerciseReactImperativeParity(): Promise<Record<string, un
           <GeneralTooltip />
           <GeneralBrushControls options={{ axis: "month" }} />
         </GeneralPane>
-      </AerisChart>,
+      </Chart>,
     );
     await wait_until(() => react_chart !== null && react_pane !== null && series_ready === 1
       && reference_ready === 1);

@@ -17,15 +17,15 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const scratch = mkdtempSync(join(tmpdir(), "aeris_charts-build-variant-"));
+const scratch = mkdtempSync(join(tmpdir(), "charts-build-variant-"));
 const fake_family = "__complete_only_fixture";
 
 const stub_glue = {
   name: "stub-glue",
   setup(context) {
-    context.onResolve({ filter: /\/pkg\/aeris_charts_wasm\.js$/ }, () => ({ path: "glue", namespace: "stub" }));
+    context.onResolve({ filter: /\/pkg\/charts_wasm\.js$/ }, () => ({ path: "glue", namespace: "stub" }));
     context.onLoad({ filter: /.*/, namespace: "stub" }, () => ({
-      contents: "export const build_includes_complete_families = () => globalThis.__aeris_complete_build === true;",
+      contents: "export const build_includes_complete_families = () => globalThis.__charts_complete_build === true;",
       loader: "js",
     }));
   },
@@ -49,7 +49,7 @@ try {
     assert.throws(() => mod.build_variant(), (error) => error.code === "unsupported_operation",
       "build_variant() must refuse to answer before the engine is initialized");
 
-    globalThis.__aeris_complete_build = variant === "complete";
+    globalThis.__charts_complete_build = variant === "complete";
     mod.record_loaded_build();
     assert.equal(mod.build_variant(), variant);
     assert.equal(mod.buildVariant, mod.build_variant);
@@ -60,10 +60,10 @@ try {
       mod.require_family_in_build(fake_family);
     } else {
       assert.throws(() => mod.require_family_in_build(fake_family), (error) => {
-        assert.equal(error.name, "AerisChartsError");
+        assert.equal(error.name, "ChartError");
         assert.equal(error.code, "complete_build_required");
         assert.match(error.message, new RegExp(fake_family));
-        assert.match(error.message, /"@aeristerminal\/aeris-charts\/complete"/);
+        assert.match(error.message, /"@tickparse\/charts\/complete"/);
         return true;
       });
     }

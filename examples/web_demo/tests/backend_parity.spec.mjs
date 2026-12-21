@@ -13,7 +13,7 @@ const reference_baseline = JSON.parse(readFileSync(new URL("../fixtures/d1/refer
 const reference_matrix = JSON.parse(readFileSync(new URL("../fixtures/d1/reference_matrix.json", import.meta.url), "utf8"));
 const reference_features = JSON.parse(readFileSync(new URL("../fixtures/d1/reference_features.json", import.meta.url), "utf8"));
 const repository_root = fileURLToPath(new URL("../../..", import.meta.url));
-const test_port = Number.parseInt(process.env.AERIS_CHARTS_TEST_PORT ?? "4174", 10);
+const test_port = Number.parseInt(process.env.CHARTS_TEST_PORT ?? "4174", 10);
 const test_base_url = `http://127.0.0.1:${test_port}`;
 
 test.beforeEach(async ({ page }) => {
@@ -112,7 +112,7 @@ test("polar families retain flat fills and bounded Canvas2D/WebGPU edge residual
       const actual_backend = await page.evaluate(async ({ backend, family }) => {
         window.__polar_parity_chart?.remove();
         document.getElementById("polar-parity-host")?.remove();
-        const { create_chart } = await import("/dist/aeris_charts_financial.js");
+        const { create_chart } = await import("/dist/charts_financial.js");
         const host = document.createElement("div");
         host.id = "polar-parity-host";
         host.style.cssText = "position:fixed;left:0;top:0;width:400px;height:400px;background:#fff;z-index:9999";
@@ -172,7 +172,7 @@ test("box plots and heatmap cells retain flat fills across Canvas2D and WebGPU",
       const actual = await page.evaluate(async ({ backend, family }) => {
         window.__g8_distribution_parity?.remove();
         document.getElementById("g8-distribution-host")?.remove();
-        const { create_chart } = await import("/dist/aeris_charts_financial.js");
+        const { create_chart } = await import("/dist/charts_financial.js");
         const host = document.createElement("div");
         host.id = "g8-distribution-host";
         host.style.cssText = "position:fixed;left:0;top:0;width:400px;height:400px;background:#fff;z-index:9999";
@@ -244,7 +244,7 @@ test("scaled four-color image matches WebGPU, Canvas2D, and native", async ({ br
   await page.goto("/");
   const capture = async (backend) => {
     const actual_backend = await page.evaluate(async (requested_backend) => {
-      const api = await import("/dist/aeris_charts_financial.js");
+      const api = await import("/dist/charts_financial.js");
       const prior = window.__image_parity_chart;
       prior?.remove();
       document.getElementById("image-parity-host")?.remove();
@@ -303,7 +303,7 @@ test("dashed and dotted pane paths, stepped series and stroked circles share bro
     const actual_backend = await page.evaluate(async (requested) => {
       window.__contract_chart?.remove();
       document.getElementById("contract-host")?.remove();
-      const api = await import("/dist/aeris_charts_financial.js");
+      const api = await import("/dist/charts_financial.js");
       const host = document.createElement("div");
       host.id = "contract-host";
       host.style.cssText = "position:fixed;left:0;top:0;width:360px;height:220px;background:#fff;z-index:9999";
@@ -382,7 +382,7 @@ test("transparent rounded tooltip keeps its outlined interior clear", async ({ b
   await page.goto("/");
   for (const backend of ["auto", "canvas2d"]) {
     const geometry = await page.evaluate(async (requested_backend) => {
-      const api = await import("/dist/aeris_charts_financial.js");
+      const api = await import("/dist/charts_financial.js");
       window.__round_rect_chart?.remove();
       document.getElementById("round-rect-host")?.remove();
       const host = document.createElement("div");
@@ -459,7 +459,7 @@ test("translucent zig-zag joins match Canvas2D on WebGPU", async ({ browser }) =
   await page.goto("/");
   const capture = async (backend) => {
     const geometry = await page.evaluate(async (requested_backend) => {
-      const api = await import("/dist/aeris_charts_financial.js");
+      const api = await import("/dist/charts_financial.js");
       window.__join_chart?.remove();
       document.getElementById("join-host")?.remove();
       const host = document.createElement("div");
@@ -515,7 +515,7 @@ test("translucent chart background composites the same on both browser backends"
   await page.goto("/");
   const capture = async (backend) => {
     const actual = await page.evaluate(async (requested) => {
-      const api = await import("/dist/aeris_charts_financial.js");
+      const api = await import("/dist/charts_financial.js");
       window.__alpha_chart?.remove();
       document.getElementById("alpha-host")?.remove();
       const host = document.createElement("div");
@@ -555,7 +555,7 @@ test("oversized text run remains visible on the WebGPU chart", async ({ browser 
   await page.goto("/");
   const capture = async (backend) => {
     const actual = await page.evaluate(async (requested) => {
-      const api = await import("/dist/aeris_charts_financial.js");
+      const api = await import("/dist/charts_financial.js");
       window.__wide_chart?.remove();
       document.getElementById("wide-host")?.remove();
       const host = document.createElement("div");
@@ -660,21 +660,21 @@ function css_to_device(css, pixel_ratio) {
   return Math.round(css * pixel_ratio);
 }
 
-// Regional comparison with per-image axis geometry. Aeris negotiates compact strips while
+// Regional comparison with per-image axis geometry. subject negotiates compact strips while
 // the pinned reference keeps its own sizes, so each image is cropped with its own geometry
 // ({ price_axis_width, time_axis_height } in CSS px). Windows anchor on shared edges — panes
 // and price strips on the top-right (same spacing, same right-anchored last bar, same top
 // edge), time strips on the bottom-right (same bottom edge) — so equal content coincides and
 // only genuine rendering differences (sizes, glyphs, density) remain in the diff.
-function regional_fidelity_report(Aeris, reference, pixel_ratio, Aeris_geom, reference_geom) {
-  expect([Aeris.width, Aeris.height]).toEqual([reference.width, reference.height]);
+function regional_fidelity_report(subject, reference, pixel_ratio, subject_geom, reference_geom) {
+  expect([subject.width, subject.height]).toEqual([reference.width, reference.height]);
   const layout = (image, geom) => ({
     pane_w: css_to_device(fixture.css_width - geom.price_axis_width, pixel_ratio),
     pane_h: css_to_device(fixture.css_height - geom.time_axis_height, pixel_ratio),
     full_w: image.width,
     full_h: image.height,
   });
-  const n = layout(Aeris, Aeris_geom);
+  const n = layout(subject, subject_geom);
   const r = layout(reference, reference_geom);
   // Intersect two windows anchored on shared edges: panes and price strips anchor
   // top-right (common top edge; bars coincide because spacing and the right-anchored last
@@ -683,36 +683,36 @@ function regional_fidelity_report(Aeris, reference, pixel_ratio, Aeris_geom, ref
     const w = Math.min(n_w, r_w);
     const h = Math.min(n_h, r_h);
     return [
-      crop_png(Aeris, n_right - w, 0, w, h),
+      crop_png(subject, n_right - w, 0, w, h),
       crop_png(reference, r_right - w, 0, w, h),
     ];
   };
   const pairBottomRight = (n_right, n_w, n_h, r_right, r_w, r_h) => {
     const w = Math.min(n_w, r_w);
     const h = Math.min(n_h, r_h);
-    const H = Aeris.height;
+    const H = subject.height;
     return [
-      crop_png(Aeris, n_right - w, H - h, w, h),
+      crop_png(subject, n_right - w, H - h, w, h),
       crop_png(reference, r_right - w, H - h, w, h),
     ];
   };
-  const W = Aeris.width;
+  const W = subject.width;
   const regions = {
-    full: [Aeris, reference],
+    full: [subject, reference],
     pane: pairTopRight(n.pane_w, n.pane_w, n.pane_h, r.pane_w, r.pane_w, r.pane_h),
     price_axis: pairTopRight(
       W, W - n.pane_w, n.pane_h,
       W, W - r.pane_w, r.pane_h,
     ),
     time_axis: pairBottomRight(
-      n.pane_w, n.pane_w, Aeris.height - n.pane_h,
+      n.pane_w, n.pane_w, subject.height - n.pane_h,
       r.pane_w, r.pane_w, reference.height - r.pane_h,
     ),
   };
   const report = {};
   const visuals = {};
-  for (const [name, [Aeris_region, reference_region]] of Object.entries(regions)) {
-    const stats = image_stats(Aeris_region, reference_region);
+  for (const [name, [subject_region, reference_region]] of Object.entries(regions)) {
+    const stats = image_stats(subject_region, reference_region);
     report[name] = {
       total_pixels: stats.total_pixels,
       different_pixels: stats.different_pixels,
@@ -1121,7 +1121,7 @@ test("public time and price scale handles are engine-owned and reference-compati
   expect(result.percentage_range.to).toBeCloseTo(reference_modes.percentage.range.to, 9);
   // Pane heights differ by design (compact 22px time strip vs the reference's), so media
   // coordinates cannot match across libraries; per-side roundtrips prove each mode's math
-  // instead (Aeris roundtrips are asserted with the Aeris result above).
+  // instead (subject roundtrips are asserted with the subject result above).
   expect(reference_modes.percentage.roundtrip).toBeCloseTo(result.source_price, 9);
   // Compact strips are narrower than the reference's by design; ranges and logical ranges
   // above still match exactly.
@@ -1146,7 +1146,7 @@ test("public time and price scale handles are engine-owned and reference-compati
 
   await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d&leftScale=1&dpr=1");
   await wait_for_chart(page);
-  const Aeris_left = await page.evaluate(async () => {
+  const subject_left = await page.evaluate(async () => {
     const chart = window.__chart;
     const series = window.__main;
     const source_price = window.__data[900].close;
@@ -1162,10 +1162,10 @@ test("public time and price scale handles are engine-owned and reference-compati
       source_price,
     };
   });
-  expect(Aeris_left.left_width).toBeGreaterThan(0);
-  expect(Aeris_left.right_width).toBe(0);
-  expect(Aeris_left.pane_width + Aeris_left.left_width).toBe(fixture.css_width);
-  expect(Aeris_left.roundtrip).toBeCloseTo(Aeris_left.source_price, 9);
+  expect(subject_left.left_width).toBeGreaterThan(0);
+  expect(subject_left.right_width).toBe(0);
+  expect(subject_left.pane_width + subject_left.left_width).toBe(fixture.css_width);
+  expect(subject_left.roundtrip).toBeCloseTo(subject_left.source_price, 9);
 
   await page.goto("/reference.html?leftScale=1");
   await page.waitForFunction(() => document.documentElement.dataset.ready === "true");
@@ -1181,17 +1181,17 @@ test("public time and price scale handles are engine-owned and reference-compati
       roundtrip: series.coordinateToPrice(series.priceToCoordinate(source_price)),
       logical_range: chart.timeScale().getVisibleLogicalRange(),
     };
-  }, Aeris_left.source_price);
-  expect(Aeris_left.left_width).toBeLessThan(reference_left.left_width);
-  expect(Aeris_left.right_width).toBe(reference_left.right_width);
-  expect(Aeris_left.pane_width).toBeGreaterThan(reference_left.pane_width);
-  expect(Aeris_left.range).toEqual(reference_left.range);
+  }, subject_left.source_price);
+  expect(subject_left.left_width).toBeLessThan(reference_left.left_width);
+  expect(subject_left.right_width).toBe(reference_left.right_width);
+  expect(subject_left.pane_width).toBeGreaterThan(reference_left.pane_width);
+  expect(subject_left.range).toEqual(reference_left.range);
   // Media coordinates couple to pane height (compact 22px time strip vs the reference's),
   // so each side proves its own mapping with a roundtrip instead.
-  expect(reference_left.roundtrip).toBeCloseTo(Aeris_left.source_price, 9);
-  expect(Aeris_left.logical_range.to).toBe(reference_left.logical_range.to);
+  expect(reference_left.roundtrip).toBeCloseTo(subject_left.source_price, 9);
+  expect(subject_left.logical_range.to).toBe(reference_left.logical_range.to);
   expect(
-    Math.abs(Aeris_left.logical_range.from - reference_left.logical_range.from)
+    Math.abs(subject_left.logical_range.from - reference_left.logical_range.from)
   ).toBeLessThanOrEqual(1);
 });
 
@@ -1210,7 +1210,7 @@ test("browser and GPUI fixture negotiate the same axis width with the same glyph
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   await wait_for_chart(page);
   const width = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:absolute;left:-10000px;width:800px;height:500px";
     document.body.append(host);
@@ -1253,14 +1253,14 @@ test("axis cap centering measures the painted axis font size", async ({ page }) 
   expect(fonts.some((font) => /\b22px\b/.test(font)), `unexpected reduced axis font: ${fonts}`).toBe(false);
 });
 
-test("reference 5.2 reference is deterministic and reports Aeris fidelity @machine", async ({ page }, test_info) => {
+test("reference 5.2 reference is deterministic and reports subject fidelity @machine", async ({ page }, test_info) => {
   // Pin bar spacing like the matrix cases: compact strips change default-fit spacing, so only
   // equal spacing keeps bars pixel-aligned for the comparison.
   await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d&spacing=6");
   await wait_for_chart(page);
   await settle_page(page);
-  const Aeris = PNG.sync.read(await page.screenshot({ animations: "disabled", fullPage: false }));
-  const Aeris_axis_width = Number(await page.getAttribute("html", "data-price-axis-width"));
+  const subject = PNG.sync.read(await page.screenshot({ animations: "disabled", fullPage: false }));
+  const subject_axis_width = Number(await page.getAttribute("html", "data-price-axis-width"));
 
   await page.goto("/reference.html?spacing=6");
   await page.waitForFunction(() => document.documentElement.dataset.ready === "true");
@@ -1273,39 +1273,39 @@ test("reference 5.2 reference is deterministic and reports Aeris fidelity @machi
   const reference = PNG.sync.read(reference_first);
 
   // Comparing presented pages puts both libraries through the same Chromium compositor and avoids
-  // the unequal public screenshot resolutions (Aeris is device-pixel-sized; reference is CSS-sized).
+  // the unequal public screenshot resolutions (subject is device-pixel-sized; reference is CSS-sized).
   const expected_size = [
     Math.round(fixture.css_width * fixture.pixel_ratio),
     Math.round(fixture.css_height * fixture.pixel_ratio),
   ];
-  expect([Aeris.width, Aeris.height]).toEqual(expected_size);
+  expect([subject.width, subject.height]).toEqual(expected_size);
   expect([reference.width, reference.height]).toEqual(expected_size);
 
   const reference_axis_width = Number(await page.getAttribute("html", "data-price-axis-width"));
   const reference_pane_height = await page.evaluate(() => window.__reference.chart.panes()[0].getHeight());
 
   const { report, visuals } = regional_fidelity_report(
-    Aeris,
+    subject,
     reference,
     fixture.pixel_ratio,
-    { price_axis_width: Aeris_axis_width, time_axis_height: fixture.time_axis_height },
+    { price_axis_width: subject_axis_width, time_axis_height: fixture.time_axis_height },
     {
       price_axis_width: reference_axis_width,
       time_axis_height: fixture.css_height - reference_pane_height,
     },
   );
-  await test_info.attach("Aeris.png", { body: PNG.sync.write(Aeris), contentType: "image/png" });
+  await test_info.attach("subject.png", { body: PNG.sync.write(subject), contentType: "image/png" });
   await test_info.attach("reference-5.2.0.png", { body: PNG.sync.write(reference), contentType: "image/png" });
-  await test_info.attach("aeris_charts-reference-diff.png", { body: PNG.sync.write(visuals.full), contentType: "image/png" });
-  console.log(`Aeris/reference 5.2 fidelity report: ${JSON.stringify(report)}`);
-  await test_info.attach("aeris_charts-reference-report.json", {
+  await test_info.attach("charts-reference-diff.png", { body: PNG.sync.write(visuals.full), contentType: "image/png" });
+  console.log(`subject/reference 5.2 fidelity report: ${JSON.stringify(report)}`);
+  await test_info.attach("charts-reference-report.json", {
     body: Buffer.from(JSON.stringify({ fixture: fixture.name, ref_version: "5.2.0", regions: report }, null, 2)),
     contentType: "application/json",
   });
 
   // This gate currently establishes a reproducible upstream reference and makes divergence
   // visible. The explicit ceilings prevent fidelity regressions and are lowered region-by-region
-  // as Aeris closes each measured gap; they are intentionally not represented as pixel parity.
+  // as subject closes each measured gap; they are intentionally not represented as pixel parity.
   // Compact axes (9/2026) intentionally diverge in both axis regions; the pane ceiling still
   // guards chart-content fidelity at its historical level.
   expect(reference_baseline.fixture).toBe(fixture.name);
@@ -1509,15 +1509,15 @@ test("reference spacing, DPR, and theme matrix reports regional fidelity @machin
     await matrix_page.goto(`${test_base_url}/?${query}`);
     await wait_for_chart(matrix_page);
     await settle_page(matrix_page);
-    const Aeris_spacing = Number(await matrix_page.getAttribute("html", "data-bar-spacing"));
-    expect(Aeris_spacing).toBeCloseTo(entry.spacing, 9);
-    const Aeris_range = JSON.parse(await matrix_page.getAttribute("html", "data-visible-logical-range"));
-    const Aeris_axis_width = Number(await matrix_page.getAttribute("html", "data-price-axis-width"));
-    const Aeris_price_extent = await matrix_page.evaluate(() => [
+    const subject_spacing = Number(await matrix_page.getAttribute("html", "data-bar-spacing"));
+    expect(subject_spacing).toBeCloseTo(entry.spacing, 9);
+    const subject_range = JSON.parse(await matrix_page.getAttribute("html", "data-visible-logical-range"));
+    const subject_axis_width = Number(await matrix_page.getAttribute("html", "data-price-axis-width"));
+    const subject_price_extent = await matrix_page.evaluate(() => [
       window.__chart.coordinate_to_price(0),
       window.__chart.coordinate_to_price(window.__chart.wasm.pane_height(0) - 1),
     ]);
-    const Aeris = PNG.sync.read(await matrix_page.screenshot({ animations: "disabled", fullPage: false }));
+    const subject = PNG.sync.read(await matrix_page.screenshot({ animations: "disabled", fullPage: false }));
 
     await matrix_page.goto(`${test_base_url}/reference.html?${query}`);
     await matrix_page.waitForFunction(() => document.documentElement.dataset.ready === "true");
@@ -1530,36 +1530,36 @@ test("reference spacing, DPR, and theme matrix reports regional fidelity @machin
     const reference_pane_height = await matrix_page.evaluate(() => window.__reference.chart.panes()[0].getHeight());
     // Compact axes are intentionally narrower than the reference's strips; the shared
     // content contract is equal ranges, spacing, and price extents (asserted below).
-    expect(Aeris_axis_width).toBeLessThan(reference_axis_width);
+    expect(subject_axis_width).toBeLessThan(reference_axis_width);
     const reference_price_extent = await matrix_page.evaluate(() => [
       window.__reference.series.coordinateToPrice(0),
       window.__reference.series.coordinateToPrice(window.__reference.chart.panes()[0].getHeight() - 1),
     ]);
     const reference = PNG.sync.read(await matrix_page.screenshot({ animations: "disabled", fullPage: false }));
-    expect([Aeris.width, Aeris.height]).toEqual([
+    expect([subject.width, subject.height]).toEqual([
       Math.round(fixture.css_width * entry.dpr),
       Math.round(fixture.css_height * entry.dpr),
     ]);
     const { report, visuals } = regional_fidelity_report(
-      Aeris,
+      subject,
       reference,
       entry.dpr,
-      { price_axis_width: Aeris_axis_width, time_axis_height: fixture.time_axis_height },
+      { price_axis_width: subject_axis_width, time_axis_height: fixture.time_axis_height },
       {
         price_axis_width: reference_axis_width,
         time_axis_height: fixture.css_height - reference_pane_height,
       },
     );
     matrix[entry.name] = report;
-    console.log(`${entry.name}: axis ${Aeris_axis_width}px, ranges Aeris ${JSON.stringify(Aeris_range)} reference ${JSON.stringify(reference_range)}, price extents Aeris ${JSON.stringify(Aeris_price_extent)} reference ${JSON.stringify(reference_price_extent)}; ${JSON.stringify(report)}`);
+    console.log(`${entry.name}: axis ${subject_axis_width}px, ranges subject ${JSON.stringify(subject_range)} reference ${JSON.stringify(reference_range)}, price extents subject ${JSON.stringify(subject_price_extent)} reference ${JSON.stringify(reference_price_extent)}; ${JSON.stringify(report)}`);
     if (entry.spacing === 50) {
-      await test_info.attach(`${entry.name}-Aeris.png`, { body: PNG.sync.write(Aeris), contentType: "image/png" });
+      await test_info.attach(`${entry.name}-subject.png`, { body: PNG.sync.write(subject), contentType: "image/png" });
       await test_info.attach(`${entry.name}-reference.png`, { body: PNG.sync.write(reference), contentType: "image/png" });
       await test_info.attach(`${entry.name}-diff.png`, { body: PNG.sync.write(visuals.full), contentType: "image/png" });
     }
     await context.close();
   }
-  await test_info.attach("aeris_charts-reference_matrix.json", {
+  await test_info.attach("charts-reference_matrix.json", {
     body: Buffer.from(JSON.stringify({ ref_version: "5.2.0", cases: matrix }, null, 2)),
     contentType: "application/json",
   });
@@ -1596,12 +1596,12 @@ test("reference marker and overlay-volume fixtures report regional fidelity @mac
     await wait_for_chart(feature_page);
     await settle_page(feature_page);
     const axis_width = Number(await feature_page.getAttribute("html", "data-price-axis-width"));
-    const Aeris_range = JSON.parse(await feature_page.getAttribute("html", "data-visible-logical-range"));
-    const Aeris_price_extent = await feature_page.evaluate(() => [
+    const subject_range = JSON.parse(await feature_page.getAttribute("html", "data-visible-logical-range"));
+    const subject_price_extent = await feature_page.evaluate(() => [
       window.__chart.coordinate_to_price(0),
       window.__chart.coordinate_to_price(window.__chart.wasm.pane_height(0) - 1),
     ]);
-    const Aeris = PNG.sync.read(await feature_page.screenshot({ animations: "disabled", fullPage: false }));
+    const subject = PNG.sync.read(await feature_page.screenshot({ animations: "disabled", fullPage: false }));
 
     await feature_page.goto(`${test_base_url}/reference.html?${query}`);
     await feature_page.waitForFunction(() => document.documentElement.dataset.ready === "true");
@@ -1617,22 +1617,22 @@ test("reference marker and overlay-volume fixtures report regional fidelity @mac
     // Compact axes are intentionally narrower than the reference's strips; the shared
     // content contract is equal ranges and price extents (asserted below).
     expect(axis_width).toBeLessThan(reference_axis_width);
-    // Same right-anchored last bar on both sides; the wider Aeris pane shows more bars to
+    // Same right-anchored last bar on both sides; the wider subject pane shows more bars to
     // the left (pinning a range here would refit bar spacing and break pixel alignment, so
     // the ranges agree on the anchor and order on the edge instead). Edge prices agree
     // relatively: the extra visible bars can nudge autoscale extrema, so this proves mapping
     // sanity (1e-3) rather than bit-exact autoscale inputs.
-    expect(Aeris_range.to).toBe(reference_range.to);
-    expect(Aeris_range.from).toBeLessThan(reference_range.from);
+    expect(subject_range.to).toBe(reference_range.to);
+    expect(subject_range.from).toBeLessThan(reference_range.from);
     for (const [got, want] of [
-      [Aeris_price_extent[0], reference_price_extent[0]],
-      [Aeris_price_extent[1], reference_price_extent[1]],
+      [subject_price_extent[0], reference_price_extent[0]],
+      [subject_price_extent[1], reference_price_extent[1]],
     ]) {
       expect(Math.abs(got - want) / Math.abs(want)).toBeLessThan(1e-3);
     }
     const reference = PNG.sync.read(await feature_page.screenshot({ animations: "disabled", fullPage: false }));
     const { report, visuals } = regional_fidelity_report(
-      Aeris,
+      subject,
       reference,
       fixture.pixel_ratio,
       { price_axis_width: axis_width, time_axis_height: fixture.time_axis_height },
@@ -1641,11 +1641,11 @@ test("reference marker and overlay-volume fixtures report regional fidelity @mac
         time_axis_height: fixture.css_height - reference_pane_height,
       },
     );
-    captures[feature] = { Aeris, reference };
-    console.log(`${feature} ranges: Aeris ${JSON.stringify(Aeris_range)} reference ${JSON.stringify(reference_range)}, price extents Aeris ${JSON.stringify(Aeris_price_extent)} reference ${JSON.stringify(reference_price_extent)}`);
+    captures[feature] = { subject, reference };
+    console.log(`${feature} ranges: subject ${JSON.stringify(subject_range)} reference ${JSON.stringify(reference_range)}, price extents subject ${JSON.stringify(subject_price_extent)} reference ${JSON.stringify(reference_price_extent)}`);
     feature_reports[feature] = report;
     console.log(`${feature}: ${JSON.stringify(report)}`);
-    await test_info.attach(`${feature}-Aeris.png`, { body: PNG.sync.write(Aeris), contentType: "image/png" });
+    await test_info.attach(`${feature}-subject.png`, { body: PNG.sync.write(subject), contentType: "image/png" });
     await test_info.attach(`${feature}-reference.png`, { body: PNG.sync.write(reference), contentType: "image/png" });
     await test_info.attach(`${feature}-diff.png`, { body: PNG.sync.write(visuals.full), contentType: "image/png" });
     await context.close();
@@ -1653,12 +1653,12 @@ test("reference marker and overlay-volume fixtures report regional fidelity @mac
   const footprints = {};
   for (const feature of ["markers", "volume"]) {
     footprints[feature] = {
-      Aeris: changed_footprint(captures.base.Aeris, captures[feature].Aeris),
+      subject: changed_footprint(captures.base.subject, captures[feature].subject),
       reference: changed_footprint(captures.base.reference, captures[feature].reference),
     };
   }
   console.log(`feature footprints: ${JSON.stringify(footprints)}`);
-  await test_info.attach("aeris_charts-reference_features.json", {
+  await test_info.attach("charts-reference_features.json", {
     body: Buffer.from(JSON.stringify({ ref_version: "5.2.0", features: feature_reports, footprints }, null, 2)),
     contentType: "application/json",
   });
@@ -2048,7 +2048,7 @@ test("outside legend paint reaches Canvas2D and WebGPU axis layers", async ({ pa
     await page.goto(`/?backend=${backend}`);
     await wait_for_chart(page);
     const actual = await page.evaluate(async (requested_backend) => {
-      const { create_chart } = await import("/dist/aeris_charts_financial.js");
+      const { create_chart } = await import("/dist/charts_financial.js");
       const host = document.createElement("div");
       host.id = "legend-parity-host";
       host.style.cssText = "width:400px;height:300px";
@@ -2092,7 +2092,7 @@ test("custom coordinate legend survives Canvas2D and WebGPU image export", async
     await page.goto(`/?backend=${backend}`);
     await wait_for_chart(page);
     const actual = await page.evaluate(async (requested_backend) => {
-      const { create_chart } = await import("/dist/aeris_charts_financial.js");
+      const { create_chart } = await import("/dist/charts_financial.js");
       const host = document.createElement("div");
       host.style.cssText = "width:400px;height:300px";
       document.body.replaceChildren(host);
@@ -2137,7 +2137,7 @@ test("multiline axis labels paint in presented Canvas2D and WebGPU frames", asyn
     await page.goto(`/?backend=${backend}`);
     await wait_for_chart(page);
     const actual = await page.evaluate(async (requested) => {
-      const { create_chart } = await import("/dist/aeris_charts_financial.js");
+      const { create_chart } = await import("/dist/charts_financial.js");
       const host = document.createElement("div");
       host.id = "axis-parity-host";
       host.style.cssText = "width:424px;height:300px;background:#fff";
@@ -2205,7 +2205,7 @@ test("fixed-clock general line motion reaches presented Canvas2D and WebGPU fram
     await page.goto(`/?backend=${backend}`);
     await wait_for_chart(page);
     const actual = await page.evaluate(async (requested) => {
-      const { create_chart } = await import("/dist/aeris_charts_financial.js");
+      const { create_chart } = await import("/dist/charts_financial.js");
       const host = document.createElement("div");
       host.id = "moving-line-host";
       host.style.cssText = "width:420px;height:260px;background:#fff";
@@ -2291,7 +2291,7 @@ test("optional reference regions match in presented Canvas2D and WebGPU frames",
     await page.goto(`/?backend=${backend}`);
     await wait_for_chart(page);
     const actual = await page.evaluate(async (requested) => {
-      const { create_chart } = await import("/dist/aeris_charts_financial.js");
+      const { create_chart } = await import("/dist/charts_financial.js");
       const host = document.createElement("div");
       host.id = "reference-parity-host";
       host.style.cssText = "width:420px;height:300px;background:#fff";

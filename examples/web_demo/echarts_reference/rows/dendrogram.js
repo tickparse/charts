@@ -1,5 +1,5 @@
 // Dendrogram: the tree row's hierarchy drawn top-down. ECharts 6.1.0 has no cluster layout, so the
-// reference is its `tree` series with `orient: "TB"` and polyline edges; Aeris uses the
+// reference is its `tree` series with `orient: "TB"` and polyline edges; subject uses the
 // d3-hierarchy 3.1.2 `cluster()` algorithm, which aligns every leaf on the deepest level, and
 // draws orthogonal elbow links.
 import { nested, nodes, series_color } from "./tree.js";

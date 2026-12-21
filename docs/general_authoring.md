@@ -16,10 +16,10 @@ declaration; render their returned declarations as direct pane children.
 
 ```tsx
 import {
-  AerisChart, GeneralAxis, GeneralBrushControls, GeneralDataLabels,
+  Chart, GeneralAxis, GeneralBrushControls, GeneralDataLabels,
   GeneralLegend, GeneralPane, GeneralReference, GeneralTooltip,
   MappedGeneralSeries,
-} from "@aeristerminal/aeris-charts/react";
+} from "@tickparse/charts/react";
 
 type Sale = { id: string; month: string; amount: number };
 const mapSale = (row: Sale) => ({
@@ -27,7 +27,7 @@ const mapSale = (row: Sale) => ({
 });
 
 export function SalesChart({ sales }: { sales: readonly Sale[] }) {
-  return <AerisChart options={{ autoSize: true, initialPane: { horizontal_domain: { type: "category", scale: "band" } } }}
+  return <Chart options={{ autoSize: true, initialPane: { horizontal_domain: { type: "category", scale: "band" } } }}
     style={{ width: "100%", height: 400 }}>
     <GeneralPane options={{ horizontal_domain: { type: "category", scale: "band" } }} useInitialPane>
       <GeneralAxis id="month" dimension="x" scale="band" position="bottom" />
@@ -41,7 +41,7 @@ export function SalesChart({ sales }: { sales: readonly Sale[] }) {
       <GeneralLegend /><GeneralTooltip />
       <GeneralBrushControls options={{ axis: "month" }} />
     </GeneralPane>
-  </AerisChart>;
+  </Chart>;
 }
 ```
 
@@ -64,7 +64,7 @@ committed pane; without it, the error reaches the nearest React error boundary.
 keeps the complete new graph, every other new handle still receives its callback, and the failure
 is reported once (several failures arrive together as an `AggregateError`).
 
-For a general-only chart, supply the same domain in `AerisChart`'s `initialPane` and the first
+For a general-only chart, supply the same domain in `Chart`'s `initialPane` and the first
 `GeneralPane`'s `options`, then set `useInitialPane`. That declaration owns the existing first pane,
 so no empty financial pane consumes half the chart. The domain must match and the first pane must
 be empty when React claims it. Removing the declaration clears its axes, series, and references but
@@ -72,7 +72,7 @@ keeps the preserved pane available for a later declaration. Omit `useInitialPane
 panes or for mixed financial/general charts.
 
 Set `autoSize: true` when the host can resize. Give the host a measurable height; a width-only
-percentage without a parent height cannot size a chart. While a host is hidden, Aeris retains the
+percentage without a parent height cannot size a chart. While a host is hidden, Tickparse Charts retains the
 last usable canvas size and resumes sizing when it becomes visible.
 
 Row `id` values make focus and selection survive replacement and reorder. A row's `label` is the
@@ -97,7 +97,7 @@ temporal, and category ranges keep their own value types; category endpoints are
 
 ```tsx
 import { useState } from "react";
-import type { general_brush_range } from "@aeristerminal/aeris-charts";
+import type { general_brush_range } from "@tickparse/charts";
 
 const [range, setRange] = useState<general_brush_range | null>(null);
 <GeneralBrushControls options={{ axis: "month" }} range={range}
@@ -142,16 +142,16 @@ are available through `create_general_legend`, `create_general_tooltip`, and
 [standalone.mjs](../examples/all_in_one/standalone.mjs) and
 [vanilla.mjs](../examples/all_in_one/vanilla.mjs).
 
-| Recharts authoring concept | Aeris equivalent |
+| Recharts authoring concept | Tickparse Charts equivalent |
 | --- | --- |
-| `ResponsiveContainer` with `ComposedChart` | `AerisChart` with `autoSize: true` and one or more `GeneralPane` declarations in a sized host |
+| `ResponsiveContainer` with `ComposedChart` | `Chart` with `autoSize: true` and one or more `GeneralPane` declarations in a sized host |
 | `XAxis` / `YAxis` | `GeneralAxis` with explicit dimension, scale, and axis ID |
-| `XAxis angle={-60} height="auto"` | Horizontal `GeneralAxis` with `tick_angle: -60`; Aeris measures the needed strip up to its pane limit |
-| Custom `XAxis` tick with two SVG `tspan` lines | Explicit `ticks[].label` with newline-separated text; Aeris measures and paints up to four lines in the shared frame |
+| `XAxis angle={-60} height="auto"` | Horizontal `GeneralAxis` with `tick_angle: -60`; Tickparse Charts measures the needed strip up to its pane limit |
+| Custom `XAxis` tick with two SVG `tspan` lines | Explicit `ticks[].label` with newline-separated text; Tickparse Charts measures and paints up to four lines in the shared frame |
 | `dataKey` on a series | `MappedGeneralSeries` with a typed `mapRow`, or canonical `GeneralSeries` data |
 | `LabelList` | `GeneralDataLabels` plus portable row `label` values |
 | `ReferenceLine` / `ReferenceDot` / `ReferenceArea` | `GeneralReference` line / dot / region |
-| `Cell fill` on each `Bar` and a rounded positive top | Row `color` on each `column` and `bar_corner_radius` on the series; Aeris rounds the exposed end of negative bars too |
+| `Cell fill` on each `Bar` and a rounded positive top | Row `color` on each `column` and `bar_corner_radius` on the series; Tickparse Charts rounds the exposed end of negative bars too |
 | `Legend` / `Tooltip` / range selection UI | `GeneralLegend` / `GeneralTooltip` / `GeneralBrushControls` |
 | `Bar` series sharing a `stackId` with `stackOffset="sign"` | `column` or `horizontal_bar` series sharing `stack_id`, with `stack_mode: "normal"` to separate positive and negative totals at zero |
 | `Bar` stacks with `stackOffset="expand"` | Shared `stack_id` and `stack_mode: "percent"`; each value is divided by its category's signed total over a fixed `0..1` axis |
@@ -168,33 +168,33 @@ are available through `create_general_legend`, `create_general_tooltip`, and
 | `CartesianGrid` | Chart `grid: { vertLines, horzLines }` with per-axis `grid_visible`; rules use the resolved ticks |
 | `syncId` across charts | `take_sync_events()` and `apply_external_sync_event()` through a host coordinator (see linked charts above) |
 
-Aeris `stack_mode: "percent"` reproduces Recharts `stackOffset="expand"` for mixed-sign data too.
+Tickparse Charts `stack_mode: "percent"` reproduces Recharts `stackOffset="expand"` for mixed-sign data too.
 A category whose values have opposite signs divides by a small signed total, so its segments can
 exceed the `0..1` axis and are clipped; in the pinned fixture two base bars fill the plot and their
 top segments disappear. Prefer `stack_mode: "normal"` when mixed-sign shares must stay readable.
 
 For an animated Recharts line, call `chart.set_general_transition_duration(400)` after creating
-the Aeris chart, then update the retained series handle. Aeris uses one fixed transition clock
+the Tickparse Charts chart, then update the retained series handle. Tickparse Charts uses one fixed transition clock
 for shared frames and hits. It applies the update immediately when the browser requests reduced
 motion; the pinned Recharts 3.10.1 line fixture continues animating under that media setting.
 The transition duration persists in chart state, while an in-progress transition does not.
 
 A Recharts `<ReferenceArea x1="Feb" x2="Mar" />` spans the plot height when Y bounds are
-omitted. An Aeris `region` binds explicit X and Y axes and accepts any nonempty set
+omitted. An Tickparse Charts `region` binds explicit X and Y axes and accepts any nonempty set
 of `x_from`, `x_to`, `y_from`, and `y_to`. Omitted endpoints use the corresponding
 plot edge, so an X-only band follows Y zoom and a Y-only band follows X zoom.
 Like Recharts, regions paint beneath series with fill `#ccc` by default and every fill at 0.5 opacity.
 `ReferenceLine y={16}` maps to a Y-axis `line` with `value: 16`.
-Both references enter Aeris frame exports; row `label` values or `data_labels: true` keep
+Both references enter Tickparse Charts frame exports; row `label` values or `data_labels: true` keep
 numeric labels portable across backends.
 
-For a Recharts `YAxis tickFormatter`, preformat bounded explicit Aeris ticks while keeping
+For a Recharts `YAxis tickFormatter`, preformat bounded explicit Tickparse Charts ticks while keeping
 their numeric values. For example, `ticks: [0, 600, 1200].map(value => ({ type: "numeric",
 value, label: new Intl.NumberFormat("fr-FR").format(value) }))` carries French grouping into
 the shared frame and state without changing coordinates or hits. Update the explicit ticks when
 the visible domain changes; a JavaScript formatter is not called during native rendering.
 
-Aeris uses an explicit pane domain and typed axis values. Financial timestamps are UTC seconds;
+Tickparse Charts uses an explicit pane domain and typed axis values. Financial timestamps are UTC seconds;
 general temporal axes use epoch milliseconds. Missing rows, duplicate values, and stable row IDs
 follow the engine's per-family rules. Translate source records once at the application boundary,
 then update the retained series handle; do not run data accessors inside chart rendering.
@@ -205,14 +205,14 @@ Recharts `Line`, `Area`, and `Scatter` map to `xy_line`, `xy_area`, and `scatter
 explicit compatible X/Y axes. Translate each source record once into `{ id, x, y }`;
 `bubble` adds a nonnegative `size`. Recharts `ZAxis dataKey="size"` maps to that row
 field; pre-scale Recharts `range` values in host data when exact bubble areas matter.
-Recharts `Area` with `[low, high]` data maps to Aeris `range_area` rows
+Recharts `Area` with `[low, high]` data maps to Tickparse Charts `range_area` rows
 `{ id, x, low, high }`, with `low <= high`. Recharts Y `ErrorBar`
-margins map to Aeris `error_bar` rows `{ id, x, y, y_low, y_high }` with
+margins map to Tickparse Charts `error_bar` rows `{ id, x, y, y_low, y_high }` with
 absolute bounds. Stable IDs preserve focus,
 selection, and update identity when rows reorder.
 
 The pinned Recharts reference has no first-class `BoxPlot` or `Heatmap` component;
-its custom Scatter shape and Treemap color example are visual analogues. Use Aeris
+its custom Scatter shape and Treemap color example are visual analogues. Use Tickparse Charts
 `box_plot` with category-band X, numeric Y, and ordered
 `{ id, x, min, q1, median, q3, max }` rows. Use `heatmap_grid` with
 `{ id, x, y, value, color? }` cells on compatible category or continuous axes.
@@ -223,12 +223,12 @@ before composing them in one pane.
 
 ### Migrating a pie or donut chart
 
-Recharts `<Pie dataKey="value" nameKey="name">` maps each source record to an Aeris polar
+Recharts `<Pie dataKey="value" nameKey="name">` maps each source record to an Tickparse Charts polar
 row with `x` as the category and `y` as the numeric value. Use a polar first pane for a
 standalone chart. A donut is a `pie` series with a nonzero normalized `inner_radius`:
 
 ```ts
-import { create_chart } from "@aeristerminal/aeris-charts";
+import { create_chart } from "@tickparse/charts";
 
 const container = document.querySelector("#chart");
 if (!(container instanceof HTMLElement)) throw new Error("missing #chart container");
@@ -248,7 +248,7 @@ share.set_data([
 // Call chart.remove() when the owning view is disposed.
 ```
 
-Recharts radii can be pixels or percentages; Aeris `inner_radius` and `outer_radius` are
+Recharts radii can be pixels or percentages; Tickparse Charts `inner_radius` and `outer_radius` are
 fractions of its measured polar plot radius. Angles use the Recharts convention in radians, so
 the default pie starts at three o'clock and sweeps counter-clockwise like `<Pie>`; convert
 `startAngle`/`endAngle` degrees with `degrees * Math.PI / 180`. Preserve a stable row `id` for
@@ -268,7 +268,7 @@ input object rather than `add_series` and X/Y rows. For a Recharts Sankey, repla
 numeric link indexes with stable node IDs:
 
 ```ts
-import { create_chart } from "@aeristerminal/aeris-charts";
+import { create_chart } from "@tickparse/charts";
 
 const container = document.querySelector("#chart");
 if (!(container instanceof HTMLElement)) throw new Error("missing #chart container");
@@ -298,7 +298,7 @@ use `{ type: "hierarchy", nodes }` with stable `id` and `parent` references. Bui
 labels, exact hits, keyboard focus, and frame exports use the same engine geometry.
 Treemap, Sankey and sunburst defaults match Recharts' default tiling, curved links, node and
 link colors, sunburst hole and value labels, so an unstyled Recharts chart needs no extra
-options. A Recharts `node={{ fill }}` override has no Aeris option yet: Sankey nodes keep
+options. A Recharts `node={{ fill }}` override has no Tickparse Charts option yet: Sankey nodes keep
 Recharts' default node fill while `color` sets the link color.
 Custom Recharts SVG node/link components remain host-only presentation and need a
 portable data/style mapping to appear in exported or native charts.
@@ -306,9 +306,9 @@ portable data/style mapping to appear in exported or native charts.
 ### Migrating ECharts Gantt, calendar and Marimekko charts
 
 ECharts has no Gantt or Marimekko series; applications build them from `custom` series.
-Aeris replaces that rendering code with typed layout inputs on an axis-free layout pane:
+Tickparse Charts replaces that rendering code with typed layout inputs on an axis-free layout pane:
 
-| ECharts authoring concept | Aeris equivalent |
+| ECharts authoring concept | Tickparse Charts equivalent |
 | --- | --- |
 | `custom` series `renderItem` task bars on a `time` X axis and `category` Y axis | `add_layout_series("gantt", options, { type: "gantt", tasks })` with `{ id, label, start, end }` tasks in UTC epoch milliseconds |
 | Progress overlay rectangle in `renderItem` | Task `progress` in `[0, 1]` |
@@ -340,17 +340,17 @@ const plan = chart.add_layout_series("gantt", { pane: 0, title: "Release plan" }
 });
 ```
 
-ECharts interprets calendar date strings in the browser's local time zone; Aeris always uses UTC
+ECharts interprets calendar date strings in the browser's local time zone; Tickparse Charts always uses UTC
 days, so convert local dates with `Date.UTC(year, monthIndex, day)` before passing them. Custom
-`renderItem` shapes beyond bars, progress, milestones and finish-to-start arrows have no Aeris
+`renderItem` shapes beyond bars, progress, milestones and finish-to-start arrows have no Tickparse Charts
 equivalent yet.
 
 ### Migrating ECharts gauge, chord, tree and graph charts (complete build)
 
-These families need `@aeristerminal/aeris-charts/complete`; the standard build throws
+These families need `@tickparse/charts/complete`; the standard build throws
 `complete_build_required`. Each takes a typed layout input on an axis-free layout pane:
 
-| ECharts authoring concept | Aeris equivalent |
+| ECharts authoring concept | Tickparse Charts equivalent |
 | --- | --- |
 | `gauge` series with `data: [{ value, name }]` | `add_layout_series("gauge", options, { type: "gauge", value, label })` |
 | `axisLine.lineStyle.color: [[fraction, color], ...]` | `bands: [{ to, color }]` in data units inside `min..max` |
@@ -365,7 +365,7 @@ These families need `@aeristerminal/aeris-charts/complete`; the standard build t
 | `graph` `roam: true`, `draggable: true` | Built-in pan, wheel and pinch zoom, and node drag with pin on release |
 | `graph` `categories` | Node `category`; nodes sharing one share a color |
 
-Aeris follows d3-force where ECharts runs its own force model, so force coordinates differ. To
+Tickparse Charts follows d3-force where ECharts runs its own force model, so force coordinates differ. To
 reopen a settled network without re-simulating, keep the exported state or pass its
 `options().positions` back at creation. Circle packing, icicle, Venn and word cloud have no
 ECharts series: use `"circle_packing"` and `"icicle"` with hierarchy data, `"venn"` with
@@ -373,7 +373,7 @@ ECharts series: use `"circle_packing"` and `"icicle"` with hierarchy data, `"ven
 `{ type: "words", words }`.
 
 ```ts
-import { create_chart } from "@aeristerminal/aeris-charts/complete";
+import { create_chart } from "@tickparse/charts/complete";
 
 const chart = await create_chart(container, {
   initialPane: { horizontal_domain: { type: "layout" } },
@@ -394,10 +394,10 @@ const network = chart.add_layout_series("network", { pane: 0, title: "Services" 
 
 ### Migrating ECharts map, geo scatter and geo lines charts (complete build)
 
-Map families also need `@aeristerminal/aeris-charts/complete`. Aeris bundles no map geometry, so
+Map families also need `@tickparse/charts/complete`. Tickparse Charts bundles no map geometry, so
 pass the same GeoJSON you would give `echarts.registerMap`, or a TopoJSON topology:
 
-| ECharts authoring concept | Aeris equivalent |
+| ECharts authoring concept | Tickparse Charts equivalent |
 | --- | --- |
 | `echarts.registerMap(name, geoJson)` plus a `map` series | `add_layout_series("choropleth", options, { type: "geo", geojson, values })` |
 | `data: [{ name, value }]` matched by feature name | `values: { id: value }` matched by feature id; set `id_property: "name"` to match by name |
@@ -409,13 +409,13 @@ pass the same GeoJSON you would give `echarts.registerMap`, or a TopoJSON topolo
 | `lines` on `coordinateSystem: "geo"` with `symbol: [, "arrow"]` | `add_layout_series("flow_map", options, { type: "geo_links", links: [{ source, target, value }], arrows: true })` |
 
 ECharts draws longitude and latitude linearly with a 0.75 aspect scale and bends lines by a
-planar `curveness`. Aeris projects with the named d3-geo projection fitted to the plot and draws
+planar `curveness`. Tickparse Charts projects with the named d3-geo projection fitted to the plot and draws
 flows as true great-circle arcs, so shapes and positions differ by design. A mark anchor may
 name a feature of the pane's first choropleth series, which places it at that feature's
 centroid and keeps it on the map as it pans and zooms.
 
 ```ts
-import { create_chart } from "@aeristerminal/aeris-charts/complete";
+import { create_chart } from "@tickparse/charts/complete";
 
 const chart = await create_chart(container, {
   initialPane: { horizontal_domain: { type: "layout" } },
@@ -438,10 +438,10 @@ chart.add_layout_series("flow_map", { pane: 0, title: "Order flow" }, {
 
 ### Migrating ECharts GL 3D charts (complete build)
 
-3D families also need `@aeristerminal/aeris-charts/complete`. They replace the ECharts GL
+3D families also need `@tickparse/charts/complete`. They replace the ECharts GL
 extension; the engine draws them on every backend without WebGL:
 
-| ECharts GL authoring concept | Aeris equivalent |
+| ECharts GL authoring concept | Tickparse Charts equivalent |
 | --- | --- |
 | `grid3D` with `xAxis3D`, `yAxis3D`, `zAxis3D` | One shared axis box per pane; `x_axis`, `y_axis`, `z_axis` on the pane's first 3D dataset |
 | `xAxis3D: { type: "category", data }` | `x_axis: { categories }`; point values are category indices |
@@ -454,12 +454,12 @@ extension; the engine draws them on every backend without WebGL:
 | `wireframe: { show }` | `wireframe` on the surface input (default `true`) |
 
 ECharts GL renders with a GPU depth buffer and optional realistic shading and post effects;
-Aeris shades each triangle with one light and sorts whole pieces by depth, so intersecting
+Tickparse Charts shades each triangle with one light and sorts whole pieces by depth, so intersecting
 geometry can order differently and lighting is simpler by design. Orbit drag, the wheel, a pinch
 and the orbit keys are built in.
 
 ```ts
-import { create_chart } from "@aeristerminal/aeris-charts/complete";
+import { create_chart } from "@tickparse/charts/complete";
 
 const chart = await create_chart(container, {
   initialPane: { horizontal_domain: { type: "layout" } },
@@ -476,9 +476,9 @@ chart.add_layout_series("surface_3d", { pane: 0, title: "Response", camera_3d: {
 ### Migrating ECharts waterfall, bullet, lollipop, dumbbell, slope and bump charts
 
 ECharts builds these from stacked bars, `custom` series, extra scatter series and host-computed
-values. Aeris takes the business data directly and computes the derived geometry in the engine:
+values. Tickparse Charts takes the business data directly and computes the derived geometry in the engine:
 
-| ECharts authoring concept | Aeris equivalent |
+| ECharts authoring concept | Tickparse Charts equivalent |
 | --- | --- |
 | Transparent placeholder `bar` stacked under the visible step `bar`, with host-computed running totals | `add_series("waterfall", options)` with `{ x, y }` signed steps; the engine keeps the running total |
 | Subtotal or total bar whose value the host sums | Row `step: "subtotal"` or `step: "total"` with `y: null` |
@@ -532,10 +532,10 @@ positions, side gutters, and `{ x, y }` custom coordinates are described in
 [General chart API](general_charts_api.md). A React or DOM formatter cannot become an arbitrary
 GPUI, WebGPU, or Canvas2D drawing callback.
 
-| Recharts customization | Portable Aeris mapping |
+| Recharts customization | Portable Tickparse Charts mapping |
 | --- | --- |
 | `stroke`, `strokeWidth`, `strokeDasharray` | Series `color`, `line_width`, and `line_style` (`solid`, `dotted`, `dashed`) |
-| `type="step"` on a line or area | Series `interpolation: "step_middle"`; Aeris `"step"` retains its legacy step-after shape |
+| `type="step"` on a line or area | Series `interpolation: "step_middle"`; Tickparse Charts `"step"` retains its legacy step-after shape |
 | `connectNulls` | Series `connect_missing: true`; missing rows remain in state and queries |
 | `dot` and scatter `shape` | `point_markers`, `point_radius`, and `point_symbol` (`circle`, `square`, `diamond`, `triangle`) |
 | `Cell` fill and symbol overrides | Row `color` and `symbol` data; the same values drive marks, hits, and snapshots |
@@ -549,7 +549,7 @@ the browser host and document that it will not appear in GPUI or frame-image exp
 
 ## Accessibility, state, and export migration
 
-Map Recharts SVG `title`/`desc` to Aeris `accessibility.chart_title` and
+Map Recharts SVG `title`/`desc` to Tickparse Charts `accessibility.chart_title` and
 a `messages.description: () => "..."` function under `accessibility`, then use the
 chart's semantic focus controller.
 Set `lang` for localized announcements and keep stable
@@ -557,7 +557,7 @@ row IDs so keyboard focus survives updates. Use a retained series handle's bound
 `accessibility_snapshot(offset, limit)` when the host needs a data summary;
 `chart.accessibility().focus()` moves focus to the chart controller.
 
-Recharts source rows normally live in React or other host state. Aeris
+Recharts source rows normally live in React or other host state. Tickparse Charts
 `chart.export_state()` captures portable chart state and general data in the
 revisioned schema; `chart.import_state(state)` restores it atomically into a
 compatible fresh chart. Financial OHLC rows and the current viewport are not

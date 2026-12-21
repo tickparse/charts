@@ -1,0 +1,77 @@
+[package]
+name = "charts_render_gpui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Optional GPUI executor for the Prim IR: lowers the engine's backend-neutral frame into GPUI scene primitives"
+
+# Normal library builds keep the executor GPUI-free. Native examples and tests
+# resolve platform support through development dependencies.
+[features]
+default = []
+gpui-backend = ["dep:gpui", "dep:image", "dep:smallvec"]
+
+[dependencies]
+charts_core = { path = "../charts_core" }
+charts_engine = { path = "../charts_engine" }
+charts_render = { path = "../charts_render" }
+
+# Match the external host and parity harness to one reviewed standalone revision.
+# `default-features = false` keeps unrelated platform feature paths out of the graph, so Windows
+# resolves cleanly to GPUI's native backend.
+#
+# `windows-manifest` is NOT optional on Windows: GPUI imports `comctl32!TaskDialogIndirect`, which
+# only resolves under a comctl32 v6 activation context. That context comes from the application
+# manifest this feature embeds. Without it the executable fails to load at all
+# (STATUS_ENTRYPOINT_NOT_FOUND, 0xC0000139) before `main` runs.
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "29358526635178823e10facbc4c0d1f713deeb0f", version = "=0.3.0", optional = true, default-features = false, features = [
+    "windows-manifest",
+] }
+image = { version = "0.25", optional = true, default-features = false }
+smallvec = { version = "1", optional = true }
+
+# The pixel-parity harness diffs GPUI's real output against the engine's existing native rasterizer.
+[dev-dependencies]
+gpui_platform = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "29358526635178823e10facbc4c0d1f713deeb0f", default-features = false, features = [
+    "wayland",
+    "x11",
+] }
+charts_native = { path = "../charts_native" }
+charts_render_wgpu = { path = "../charts_render_wgpu" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+tiny-skia = "0.12"
+
+[lints]
+workspace = true
+
+# The probe needs a real GPUI window, so it only builds with the backend feature. Without this,
+# `cargo build --workspace` would try to compile it (and GPUI) unconditionally.
+[[example]]
+name = "gpui_general_gallery"
+required-features = ["gpui-backend"]
+
+[[example]]
+name = "gpui_probe"
+required-features = ["gpui-backend"]
+
+[[example]]
+name = "pixel_parity"
+required-features = ["gpui-backend"]
+
+[[example]]
+name = "gpui_pane_capture"
+required-features = ["gpui-backend"]
+
+[[example]]
+name = "gpui_fixture_view"
+required-features = ["gpui-backend"]
+
+[[example]]
+name = "gpui_dense_hover"
+required-features = ["gpui-backend"]

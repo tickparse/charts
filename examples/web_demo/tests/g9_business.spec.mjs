@@ -5,7 +5,7 @@ import lollipop_row, { dumbbell, dumbbell_color, head_radius, lollipop, lollipop
 import slope_row, { bump, quarters, periods, ranks, slope } from "../echarts_reference/rows/slope_bump.js";
 
 // G9 business families against pinned Apache ECharts 6.1.0. ECharts geometry comes from
-// `convertToPixel` on the recipe each family uses there; Aeris geometry comes from exact-color
+// `convertToPixel` on the recipe each family uses there; subject geometry comes from exact-color
 // pixel scans of the public Canvas2D screenshot, because every mark here has an explicit color.
 // Both sides are normalized against the data extent, so axis nicing and gutters do not matter.
 
@@ -117,12 +117,12 @@ function pixel_library() {
   };
 }
 
-/** One Aeris general chart in a fixed host with one pane and axes `x`/`y`, kept on `window.__g9b`. */
-async function aeris_chart(page, config) {
+/** One subject general chart in a fixed host with one pane and axes `x`/`y`, kept on `window.__g9b`. */
+async function subject_chart(page, config) {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   await page.evaluate(pixel_library);
   return page.evaluate(async ({ width, height, domain, axes, series }) => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.id = "g9b-host";
     host.style.cssText = `position:fixed;left:0;top:0;width:${width}px;height:${height}px;z-index:10000;background:#fff`;
@@ -189,7 +189,7 @@ for (const horizontal of [false, true]) {
       increase_color: colors.increase, decrease_color: colors.decrease,
       subtotal_color: colors.subtotal, total_color: colors.total,
     };
-    await aeris_chart(page, {
+    await subject_chart(page, {
       width: panel.width, height: panel.height, domain: category_domain(horizontal), axes: category_axes(horizontal),
       series: [{ kind: "waterfall", options: { title: "Profit bridge", color: colors.total, data_labels: true, waterfall }, data: steps }],
     });
@@ -234,17 +234,17 @@ for (const horizontal of [false, true]) {
       palette: MARKS.map((mark) => colors[mark]), horizontal, waterfall,
       levels: bars.map((bar) => bar.end / peak), rows: steps.length,
     });
-    await save_png(info, `aeris-${id}.png`, measured.image);
+    await save_png(info, `subject-${id}.png`, measured.image);
 
     expect(measured.runs, JSON.stringify(measured.plot)).toHaveLength(bars.length);
     const span = (entries) => [entries[0].center, entries.at(-1).center];
-    const [aeris_first, aeris_last] = span(measured.runs);
+    const [subject_first, subject_last] = span(measured.runs);
     const [echarts_first, echarts_last] = span(reference);
     for (const [index, bar] of bars.entries()) {
       const actual = measured.runs[index];
       const expected = reference[index];
       expect(MARKS[actual.color], `${bar.x} color`).toBe(bar.mark);
-      expect(Math.abs((actual.center - aeris_first) / (aeris_last - aeris_first)
+      expect(Math.abs((actual.center - subject_first) / (subject_last - subject_first)
         - (expected.center - echarts_first) / (echarts_last - echarts_first)), `${bar.x} category`).toBeLessThan(0.01);
       expect(Math.abs(actual.low - expected.low), `${bar.x} low`).toBeLessThan(0.01);
       expect(Math.abs(actual.high - expected.high), `${bar.x} high`).toBeLessThan(0.01);
@@ -258,10 +258,10 @@ for (const horizontal of [false, true]) {
         const state = window.__g9b;
         state.accessibility = state.api.enable_accessibility(state.chart, { chart_title: "Profit bridge", data_scope: "all" });
       });
-      const layer = page.locator("#g9b-host .aeris_charts-a11y-layer").last();
+      const layer = page.locator("#g9b-host .charts-a11y-layer").last();
       await layer.focus();
       await page.keyboard.press("Home");
-      const live = layer.locator(".aeris_charts-a11y-live-region");
+      const live = layer.locator(".charts-a11y-live-region");
       await expect(live).toContainText("increase 420");
       await page.keyboard.press("End");
       await expect(live).toContainText("total 116");
@@ -283,7 +283,7 @@ test("bullet bands, measure, comparative and target match the ECharts custom bul
   });
 
   for (const horizontal of [true, false]) {
-    await aeris_chart(page, {
+    await subject_chart(page, {
       width: panel.width, height: panel.height, domain: category_domain(horizontal),
       axes: category_axes(horizontal, { domain: [0, 100] }),
       series: [{ kind: "bullet", options: { title: "Attainment %", color: measure_color }, data: bullets }],
@@ -333,7 +333,7 @@ test("bullet bands, measure, comparative and target match the ECharts custom bul
         }),
       };
     }, { measure_color, horizontal });
-    await save_png(info, `aeris-bullet-${horizontal ? "horizontal" : "vertical"}.png`, measured.image);
+    await save_png(info, `subject-bullet-${horizontal ? "horizontal" : "vertical"}.png`, measured.image);
     expect(measured.bullets, JSON.stringify(measured.plot)).toHaveLength(bullets.length);
     for (const [index, row] of bullets.entries()) {
       const actual = measured.bullets[index];
@@ -378,7 +378,7 @@ test("lollipop heads and dumbbell ends match the ECharts bar-plus-scatter recipe
 
   for (const horizontal of [false, true]) {
     const name = horizontal ? "horizontal lollipop" : "lollipop";
-    await aeris_chart(page, {
+    await subject_chart(page, {
       width: panel.width, height: panel.height, domain: category_domain(horizontal), axes: category_axes(horizontal),
       series: [{
         kind: horizontal ? "horizontal_bar" : "column",
@@ -387,7 +387,7 @@ test("lollipop heads and dumbbell ends match the ECharts bar-plus-scatter recipe
       }],
     });
     const measured = await scan(lollipop_color, horizontal);
-    await save_png(info, `aeris-${name.replace(" ", "-")}.png`, measured.image);
+    await save_png(info, `subject-${name.replace(" ", "-")}.png`, measured.image);
     expect(measured.options.bar_mark).toBe("lollipop");
     expect(measured.heads, `${name} ${JSON.stringify(measured.plot)}`).toHaveLength(lollipop.length);
     // `cross` runs across categories, `along` along the value axis.
@@ -401,18 +401,18 @@ test("lollipop heads and dumbbell ends match the ECharts bar-plus-scatter recipe
       return along(head) - run.min < run.max + 1 - along(head) ? run.max + 1 : run.min;
     });
     const sorted_zeros = [...zeros].sort((a, b) => a - b);
-    const aeris_zero = sorted_zeros[Math.floor(sorted_zeros.length / 2)];
+    const subject_zero = sorted_zeros[Math.floor(sorted_zeros.length / 2)];
     const peak_head = along(ordered[lollipop.findIndex((row) => row.y === largest)]);
     ordered.forEach((head, index) => {
-      const actual = (along(head) - aeris_zero) / (peak_head - aeris_zero);
+      const actual = (along(head) - subject_zero) / (peak_head - subject_zero);
       expect(Math.abs(actual - lollipop_reference[index]), `${name} ${lollipop[index].x}`).toBeLessThan(0.015);
-      expect(Math.abs(zeros[index] - aeris_zero), `${name} ${lollipop[index].x} baseline`).toBeLessThanOrEqual(1);
+      expect(Math.abs(zeros[index] - subject_zero), `${name} ${lollipop[index].x} baseline`).toBeLessThanOrEqual(1);
     });
     expect(measured.detail).toMatchObject({ value: lollipop[0].y, detail: null });
     await remove_chart(page);
   }
 
-  await aeris_chart(page, {
+  await subject_chart(page, {
     width: panel.width, height: panel.height, domain: category_domain(false),
     axes: category_axes(false, { domain: [40, 80] }),
     series: [{
@@ -422,17 +422,17 @@ test("lollipop heads and dumbbell ends match the ECharts bar-plus-scatter recipe
     }],
   });
   const measured = await scan(dumbbell_color, false);
-  await save_png(info, "aeris-dumbbell.png", measured.image);
+  await save_png(info, "subject-dumbbell.png", measured.image);
   expect(measured.heads, JSON.stringify(measured.plot)).toHaveLength(dumbbell.length * 2);
   const by_x = [...measured.heads].sort((a, b) => a.x - b.x);
   const pairs = dumbbell.map((_, index) => by_x.slice(index * 2, index * 2 + 2).sort((a, b) => a.y - b.y));
   pairs.forEach(([high, low]) => expect(Math.abs(high.x - low.x)).toBeLessThan(1.5));
   const ys = pairs.flat().map((head) => head.y);
-  const aeris_top = Math.min(...ys);
-  const aeris_bottom = Math.max(...ys);
+  const subject_top = Math.min(...ys);
+  const subject_bottom = Math.max(...ys);
   ys.forEach((y, index) => {
     const label = `${dumbbell[Math.floor(index / 2)].x} ${index % 2 === 0 ? "high" : "low"}`;
-    expect(Math.abs((y - aeris_top) / (aeris_bottom - aeris_top) - dumbbell_reference[index]), label).toBeLessThan(0.015);
+    expect(Math.abs((y - subject_top) / (subject_bottom - subject_top) - dumbbell_reference[index]), label).toBeLessThan(0.015);
   });
   // The connector joins both ends: one run per category spanning both heads.
   expect(measured.runs).toHaveLength(dumbbell.length);
@@ -480,7 +480,7 @@ test("slope end labels never overlap and bump ranks match the ECharts inverted r
     data: line.values.map((value, index) => ({ x: (lines === slope ? periods : quarters)[index], y: value })),
   }));
 
-  await aeris_chart(page, {
+  await subject_chart(page, {
     width: slope_panel.width, height: slope_panel.height, domain: { type: "category", scale: "point" },
     axes: [
       { id: "x", dimension: "x", scale: "point", band_padding_outer: 1 },
@@ -489,7 +489,7 @@ test("slope end labels never overlap and bump ranks match the ECharts inverted r
     series: line_series(slope, { end_labels: "both" }),
   });
   const slope_measured = await markers(slope);
-  await save_png(info, "aeris-slope.png", slope_measured.image);
+  await save_png(info, "subject-slope.png", slope_measured.image);
   const slope_heads = slope_measured.heads.flat();
   expect(slope_heads, JSON.stringify(slope_measured.plot)).toHaveLength(slope.length * 2);
   const heads_top = Math.min(...slope_heads.map((head) => head.y));
@@ -511,7 +511,7 @@ test("slope end labels never overlap and bump ranks match the ECharts inverted r
   }
   await remove_chart(page);
 
-  await aeris_chart(page, {
+  await subject_chart(page, {
     width: bump_panel.width, height: bump_panel.height, domain: { type: "category", scale: "point" },
     axes: [
       { id: "x", dimension: "x", scale: "point", band_padding_outer: 0.3 },
@@ -520,21 +520,21 @@ test("slope end labels never overlap and bump ranks match the ECharts inverted r
     series: line_series(bump, { rank: "dense" }),
   });
   const bump_measured = await markers(bump);
-  await save_png(info, "aeris-bump.png", bump_measured.image);
+  await save_png(info, "subject-bump.png", bump_measured.image);
   bump_measured.heads.forEach((heads, line) => expect(heads, `${bump[line].title} markers`).toHaveLength(quarters.length));
   const at_rank = (rank) => bump_measured.heads.flatMap((heads, line) => heads.filter((_, quarter) => ranks[line][quarter] === rank));
   const mean_y = (heads) => heads.reduce((sum, head) => sum + head.y, 0) / heads.length;
-  const aeris_rank_one = mean_y(at_rank(1));
-  const aeris_rank_last = mean_y(at_rank(bump.length));
+  const subject_rank_one = mean_y(at_rank(1));
+  const subject_rank_last = mean_y(at_rank(bump.length));
   // Rank 1 is at the top of the rank axis.
-  expect(aeris_rank_one).toBeLessThan(aeris_rank_last);
+  expect(subject_rank_one).toBeLessThan(subject_rank_last);
   const first_x = bump_measured.heads[0][0].x;
   const last_x = bump_measured.heads[0][quarters.length - 1].x;
   bump_measured.heads.forEach((heads, line) => heads.forEach((head, quarter) => {
     const expected = bump_reference[line * quarters.length + quarter];
     const label = `${bump[line].title} ${quarters[quarter]}`;
     expect(Math.abs((head.x - first_x) / (last_x - first_x) - expected.x), `${label} x`).toBeLessThan(0.015);
-    expect(Math.abs((head.y - aeris_rank_one) / (aeris_rank_last - aeris_rank_one) - expected.y), `${label} rank`).toBeLessThan(0.02);
+    expect(Math.abs((head.y - subject_rank_one) / (subject_rank_last - subject_rank_one) - expected.y), `${label} rank`).toBeLessThan(0.02);
   }));
   expect(bump_measured.details).toEqual(ranks.map((line) => line.map((rank) => ({ type: "rank", rank }))));
 
@@ -555,9 +555,9 @@ test("slope end labels never overlap and bump ranks match the ECharts inverted r
     const state = window.__g9b;
     state.accessibility = state.api.enable_accessibility(state.chart, { chart_title: "Bump", data_scope: "all" });
   });
-  const layer = page.locator("#g9b-host .aeris_charts-a11y-layer").last();
+  const layer = page.locator("#g9b-host .charts-a11y-layer").last();
   await layer.focus();
   await page.keyboard.press("Home");
-  await expect(layer.locator(".aeris_charts-a11y-live-region")).toContainText("rank 1");
+  await expect(layer.locator(".charts-a11y-live-region")).toContainText("rank 1");
   await remove_chart(page);
 });

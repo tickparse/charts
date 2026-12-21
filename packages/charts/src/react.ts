@@ -53,14 +53,14 @@ const initial_pane_context = createContext<{
   claimed: boolean;
 } | null>(null);
 
-/** Return the live Aeris chart owned by the nearest {@link AerisChart}. */
-export function useAerisChart(): chart_api {
+/** Return the live chart owned by the nearest {@link Chart}. */
+export function useChart(): chart_api {
   const chart = useContext(chart_context);
-  if (chart === null) throw new Error("useAerisChart must be used inside <AerisChart>");
+  if (chart === null) throw new Error("useChart must be used inside <Chart>");
   return chart;
 }
 
-export interface AerisChartProps {
+export interface ChartProps {
   options?: deep_partial<chart_options>;
   className?: string;
   style?: CSSProperties;
@@ -73,7 +73,7 @@ export interface AerisChartProps {
  * component, option changes are applied to the same handle, and cleanup calls the canonical
  * `chart.remove()` path. No DOM work runs during server rendering.
  */
-export function AerisChart({ options, className, style, children, onChartReady }: AerisChartProps) {
+export function Chart({ options, className, style, children, onChartReady }: ChartProps) {
   const host_ref = useRef<HTMLDivElement | null>(null);
   const on_ready_ref = useRef(onChartReady);
   const initial_options_ref = useRef(options);
@@ -144,7 +144,7 @@ export interface FinancialSeriesProps {
 
 /** A financial series whose engine identity is retained across ordinary React rerenders. */
 export function FinancialSeries({ kind, data, options, onSeriesReady }: FinancialSeriesProps) {
-  const chart = useAerisChart();
+  const chart = useChart();
   const options_ref = useRef(options);
   const data_ref = useRef(data);
   const installed_data_ref = useRef<readonly series_data[] | null>(null);
@@ -249,7 +249,7 @@ export function GeneralDataLabels(_props: { seriesKey: string; visible?: boolean
 
 /** Default accessible legend for the nearest GeneralPane. */
 export function GeneralLegend({ options = {} }: { options?: Omit<general_legend_options, "pane"> }) {
-  const chart = useAerisChart();
+  const chart = useChart();
   const pane = useContext(general_pane_context);
   const container = useRef<HTMLDivElement | null>(null);
   const options_ref = useRef(options);
@@ -282,7 +282,7 @@ export function GeneralLegend({ options = {} }: { options?: Omit<general_legend_
 
 /** Default engine-hit tooltip mounted on the chart host. */
 export function GeneralTooltip({ options = {} }: { options?: general_tooltip_options }) {
-  const chart = useAerisChart();
+  const chart = useChart();
   const host = useContext(chart_host_context);
   const pane = useContext(general_pane_context);
   const options_ref = useRef(options);
@@ -321,7 +321,7 @@ export interface GeneralBrushControlsProps {
 
 /** Native-button and touch controls over the engine's semantic brush. */
 export function GeneralBrushControls({ options, range, defaultRange, onChange }: GeneralBrushControlsProps) {
-  const chart = useAerisChart();
+  const chart = useChart();
   const container = useRef<HTMLDivElement | null>(null);
   const axis_id = typeof options.axis === "string" ? options.axis : options.axis.id;
   const signature = stable_signature({ ...options, axis: axis_id });
@@ -512,7 +512,7 @@ function dispose_pane_runtime(chart: chart_api, runtime: pane_runtime): void {
  * or kind changes replace only the affected general series, never the chart.
  */
 export function GeneralPane({ options, useInitialPane = false, axes: axis_specs = [], series: series_specs = [], references: reference_specs = [], children, onPaneReady, onSeriesReady, onReferenceReady, onValidationError }: GeneralPaneProps) {
-  const chart = useAerisChart();
+  const chart = useChart();
   const initial_owner = useContext(initial_pane_context);
   const runtime_ref = useRef<pane_runtime | null>(null);
   const mapped_cache_ref = useRef(new Map<string, {
@@ -586,7 +586,7 @@ export function GeneralPane({ options, useInitialPane = false, axes: axis_specs 
     let pane: pane_api;
     if (useInitialPane) {
       if (initial_owner === null || initial_owner.domain_signature !== domain_signature) {
-        throw new Error("useInitialPane requires a matching AerisChart initialPane domain");
+        throw new Error("useInitialPane requires a matching Chart initialPane domain");
       }
       if (initial_owner.claimed) throw new Error("the initial general pane already has an owner");
       pane = chart.panes()[0] as pane_api;

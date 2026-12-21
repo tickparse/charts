@@ -34,7 +34,7 @@ async function blank_page(page) {
 
 // Mounts one 420 by 320 chart and exposes scan helpers on `window.__g14`.
 const mount = async ({ backend, fixed }) => {
-  const api = await import("/dist/aeris_charts_financial.js");
+  const api = await import("/dist/charts_financial.js");
   const host = document.createElement("div");
   host.style.cssText = fixed
     ? "position:fixed;left:0px;top:0px;width:420px;height:320px;z-index:9999"
@@ -142,11 +142,11 @@ test("3D scatter projection matches the ECharts GL 2.1.0 grid3D camera", async (
   const cameras = {
     scatter_3d: {},
     scatter_3d_orthographic: {
-      projection: "orthographic", orthographic_size: orthographic.aeris_size,
+      projection: "orthographic", orthographic_size: orthographic.engine_size,
       alpha: orthographic.alpha, beta: orthographic.beta,
     },
   };
-  const aeris = await page.evaluate(({ cameras, scatter_data }) => {
+  const subject = await page.evaluate(({ cameras, scatter_data }) => {
     const { chart, scan } = window.__g14;
     const result = {};
     for (const [id, camera] of Object.entries(cameras)) {
@@ -161,11 +161,11 @@ test("3D scatter projection matches the ECharts GL 2.1.0 grid3D camera", async (
   for (const id of Object.keys(cameras)) {
     const projected = reference[id];
     // Only whole symbols give unbiased centroids; a symbol partly behind another is skipped.
-    const largest = Math.max(...Object.values(aeris[id]).map((region) => region.count));
-    const pairs = scatter.map((_, row) => [projected[row], aeris[id][`point:${row}`]])
+    const largest = Math.max(...Object.values(subject[id]).map((region) => region.count));
+    const pairs = scatter.map((_, row) => [projected[row], subject[id][`point:${row}`]])
       .filter(([, region]) => region !== undefined && region.count >= largest * 0.9);
     expect(pairs.length, `${id} has enough unoccluded symbols`).toBeGreaterThanOrEqual(5);
-    // Fit Aeris pixels = center + height * ECharts offset; the plot rectangles differ in size
+    // Fit subject pixels = center + height * ECharts offset; the plot rectangles differ in size
     // and position, but one camera maps the same points to the same normalized offsets.
     const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
     const [mu, mv] = [mean(pairs.map(([p]) => p.x)), mean(pairs.map(([p]) => p.y))];
@@ -247,9 +247,9 @@ for (const backend of ["canvas2d", "webgpu"]) test(`3D orbit drag, wheel, keys, 
     window.__g14.chart.render();
   });
   await page.keyboard.press("ArrowRight");
-  await expect(page.locator(".aeris_charts-a11y-live-region")).toContainText("Q1 North");
+  await expect(page.locator(".charts-a11y-live-region")).toContainText("Q1 North");
   await page.keyboard.press("ArrowRight");
-  await expect(page.locator(".aeris_charts-a11y-live-region")).toContainText("Q1 South");
+  await expect(page.locator(".charts-a11y-live-region")).toContainText("Q1 South");
   await page.keyboard.press("Enter");
   expect(await page.evaluate(() => window.__g14.chart.layout_selected_hit()?.label)).toBe("Q1 South");
   await page.keyboard.press("Escape");

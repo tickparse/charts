@@ -1,6 +1,6 @@
 // Choropleth: six regions filled by value through a continuous two-color ramp, using the pinned
 // ECharts 6.1.0 `map` series over a map registered with `echarts.registerMap` and a continuous
-// `visualMap`. Aeris projects the same GeoJSON with d3-geo 3 `geoEqualEarth` fitted to the plot;
+// `visualMap`. subject projects the same GeoJSON with d3-geo 3 `geoEqualEarth` fitted to the plot;
 // ECharts draws longitude/latitude linearly with its default 0.75 aspect scale, so shapes match
 // by topology and color order, not by pixel position. The "Isles" feature has no value and takes
 // the missing-value color in both libraries.

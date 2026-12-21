@@ -47,13 +47,13 @@ export function create_general_brush_controls(
   const axis_id = typeof options.axis === "string" ? options.axis : options.axis.id;
   chart.set_general_brush_input_axis(axis_id);
   const root = document.createElement("div");
-  root.className = "aeris_charts-general-component";
+  root.className = "charts-general-component";
   root.setAttribute("role", "group");
   root.setAttribute("aria-label", options.label ?? "Chart range brush");
   if (options.locale !== undefined) root.lang = options.locale;
   root.style.cssText = "display:flex;flex-wrap:wrap;align-items:center;gap:4px";
   const status = document.createElement("output");
-  status.id = `aeris_charts-brush-status-${++brush_status_id}`;
+  status.id = `charts-brush-status-${++brush_status_id}`;
   status.setAttribute("aria-live", "polite");
   status.style.cssText = "min-width:8ch;max-width:100%;padding:0 4px;overflow-wrap:anywhere";
   const button = (label: string, action: () => void): HTMLButtonElement => {
@@ -148,7 +148,7 @@ export function create_general_legend(
   options: general_legend_options = {},
 ): general_component_handle {
   const root = document.createElement("div");
-  root.className = "aeris_charts-general-component";
+  root.className = "charts-general-component";
   root.setAttribute("role", "group");
   root.setAttribute("aria-label", options.label ?? "Chart legend");
   if (options.lang !== undefined) root.lang = options.lang;
@@ -296,14 +296,14 @@ export function create_general_tooltip(
   options: general_tooltip_options = {},
 ): general_component_handle {
   if (!(chart instanceof chart_impl)) {
-    throw new Error("engine-owned general tooltips require a Aeris chart instance");
+    throw new Error("engine-owned general tooltips require a chart instance");
   }
   const element = document.createElement("div");
-  element.className = "aeris_charts-tooltip";
+  element.className = "charts-tooltip";
   element.setAttribute("role", "tooltip");
   if (options.lang !== undefined) element.lang = options.lang;
   // The financial tooltip's layout inline, so the look holds without the optional stylesheet.
-  element.style.cssText = "position:absolute;z-index:5;display:none;pointer-events:none;box-sizing:border-box;min-width:min(156px,100%);max-width:min(280px,100%);max-height:100%;overflow:hidden;overflow-wrap:anywhere;border:var(--border-width,1px) solid var(--aeris-tooltip-border);border-radius:var(--radius-df,4px);box-shadow:0 0 0 var(--border-width,1px) var(--aeris-tooltip-highlight,transparent);background:var(--aeris-tooltip-background,var(--aeris-tooltip-surface));color:var(--aeris-tooltip-color,var(--aeris-tooltip-foreground));font-size:12px;line-height:16px;font-variant-numeric:tabular-nums";
+  element.style.cssText = "position:absolute;z-index:5;display:none;pointer-events:none;box-sizing:border-box;min-width:min(156px,100%);max-width:min(280px,100%);max-height:100%;overflow:hidden;overflow-wrap:anywhere;border:var(--border-width,1px) solid var(--charts-tooltip-border);border-radius:var(--radius-df,4px);box-shadow:0 0 0 var(--border-width,1px) var(--charts-tooltip-highlight,transparent);background:var(--charts-tooltip-background,var(--charts-tooltip-surface));color:var(--charts-tooltip-color,var(--charts-tooltip-foreground));font-size:12px;line-height:16px;font-variant-numeric:tabular-nums";
   // The engine's own tooltip would duplicate this one until the last DOM tooltip detaches.
   chart.retain_dom_general_tooltip(true);
   // Resolved on every show so any theme change, including `reset_style_to_defaults`, is followed.
@@ -313,11 +313,11 @@ export function create_general_tooltip(
     const next = chart.popover_palette();
     if (next === popover) return;
     popover = next;
-    element.style.setProperty("--aeris-tooltip-surface", next.surface_secondary);
-    element.style.setProperty("--aeris-tooltip-border", next.border_secondary);
-    element.style.setProperty("--aeris-tooltip-highlight", next.highlight_border ?? "transparent");
-    element.style.setProperty("--aeris-tooltip-foreground", next.text_primary);
-    element.style.setProperty("--aeris-tooltip-muted", next.text_secondary);
+    element.style.setProperty("--charts-tooltip-surface", next.surface_secondary);
+    element.style.setProperty("--charts-tooltip-border", next.border_secondary);
+    element.style.setProperty("--charts-tooltip-highlight", next.highlight_border ?? "transparent");
+    element.style.setProperty("--charts-tooltip-foreground", next.text_primary);
+    element.style.setProperty("--charts-tooltip-muted", next.text_secondary);
   };
   const original_position = chart_container.style.position;
   if (getComputedStyle(chart_container).position === "static") chart_container.style.position = "relative";
@@ -338,22 +338,22 @@ export function create_general_tooltip(
       return;
     }
     const header = document.createElement("div");
-    header.className = "aeris_charts-tooltip__header";
+    header.className = "charts-tooltip__header";
     header.style.cssText = "padding:7px 10px 0;background:none;border-bottom:0";
     const heading = document.createElement("div");
-    heading.className = "aeris_charts-tooltip__timestamp";
+    heading.className = "charts-tooltip__timestamp";
     heading.style.cssText = "font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis";
     header.appendChild(heading);
     const body = document.createElement("div");
-    body.className = "aeris_charts-tooltip__body";
+    body.className = "charts-tooltip__body";
     body.style.cssText = "display:grid;gap:2px;padding:4px 10px 7px;background:none";
     const add_row = (color: string | null, title: string, detail: string): void => {
       const row = document.createElement("div");
-      row.className = "aeris_charts-tooltip__row";
+      row.className = "charts-tooltip__row";
       row.style.cssText = "display:flex;gap:12px;align-items:baseline;justify-content:space-between";
       const label = document.createElement("span");
-      label.className = "aeris_charts-tooltip__label";
-      label.style.cssText = "display:flex;align-items:center;gap:6px;min-width:0;color:var(--aeris-tooltip-muted)";
+      label.className = "charts-tooltip__label";
+      label.style.cssText = "display:flex;align-items:center;gap:6px;min-width:0;color:var(--charts-tooltip-muted)";
       if (color !== null) {
         const dot = document.createElement("span");
         dot.style.cssText = `flex:none;align-self:center;width:4px;height:10px;border-radius:2px;background:${color}`;
@@ -366,7 +366,7 @@ export function create_general_tooltip(
       separator.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap";
       label.appendChild(separator);
       const value = document.createElement("span");
-      value.className = "aeris_charts-tooltip__value";
+      value.className = "charts-tooltip__value";
       value.style.cssText = "text-align:right;white-space:nowrap";
       value.textContent = detail;
       row.append(label, value);

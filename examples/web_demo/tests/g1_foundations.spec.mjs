@@ -20,8 +20,8 @@ test("versioned Recharts matrix has 17 scoped executable rows", async ({ page })
   for (const row of matrix.rows) {
     expect(["Open", "Partial", "Verified"]).toContain(row.status);
     for (const field of [
-      "owner", "dependency", "referenceFixture", "referenceApi", "referenceEvidence", "aerisFixture",
-      "aerisApi", "supportedCombinations", "differences",
+      "owner", "dependency", "referenceFixture", "referenceApi", "referenceEvidence", "chartsFixture",
+      "chartsApi", "supportedCombinations", "differences",
     ]) expect(row[field], `${row.id}.${field}`).toBeTruthy();
     await page.goto(row.referenceFixture);
     await expect(page.locator("body")).toHaveAttribute("data-ready", "true");

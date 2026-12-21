@@ -1,53 +1,53 @@
-Aeris Charts
-Copyright (C) 2026 Devraj Mahar (Aeris Terminal). All rights not granted below are reserved.
+Tickparse Charts
+Copyright (C) 2026 Devraj Mahar (Tickparse). All rights not granted below are reserved.
 
-Aeris Charts is dual-licensed. You may use it under either:
+Tickparse Charts is dual-licensed. You may use it under either:
 
 1. The GNU Affero General Public License, version 3 only (AGPL-3.0-only), in the LICENSE file,
    together with the additional terms in this NOTICE; or
-2. A separate Aeris Charts Commercial License agreed in writing with Aeris Terminal.
-   Contact integrations@aeristerminal.com.
+2. A separate Tickparse Charts Commercial License agreed in writing with Tickparse.
+   Contact integrations@tickparse.com.
 
 
 When you need a commercial license
 ----------------------------------
 
-Shipping Aeris Charts in a website, web app, desktop app, mobile app, SDK, or device conveys it
+Shipping Tickparse Charts in a website, web app, desktop app, mobile app, SDK, or device conveys it
 to your users. Under the AGPL you must then release the complete Corresponding Source of the
-combined work, including your own application code built on Aeris Charts, under the AGPL. A
+combined work, including your own application code built on Tickparse Charts, under the AGPL. A
 modified version that users interact with over a network must also offer them its source
 (AGPL section 13).
 
-Open-source projects that publish their complete source under the AGPL-3.0 may use Aeris Charts
+Open-source projects that publish their complete source under the AGPL-3.0 may use Tickparse Charts
 free of charge. Closed-source, proprietary, white-label, OEM, or embedded products that cannot
-meet those obligations need an Aeris Charts Commercial License before deployment.
+meet those obligations need a Tickparse Charts Commercial License before deployment.
 
 
 Additional terms under AGPL-3.0 section 7
 -----------------------------------------
 
-These terms apply to all material in this repository and in the @aeristerminal/aeris-charts
-package that is copyrighted by Aeris Terminal.
+These terms apply to all material in this repository and in the @tickparse/charts
+package that is copyrighted by Tickparse.
 
 a. Legal notices (section 7(b)). Every copy and every modified version must keep intact:
    - this NOTICE file and the copyright and license headers in the source files;
-   - the license notice that Aeris Charts prints to the browser console at runtime
-     ("Powered by Aeris Charts ..."), which is part of the Appropriate Legal Notices of any
-     work that contains Aeris Charts;
-   - the Aeris Terminal attribution logo that Aeris Charts displays in the bottom-left corner
-     of each chart that has a financial pane, with its link to https://aeristerminal.com/
+   - the license notice that Tickparse Charts prints to the browser console at runtime
+     ("Powered by Tickparse Charts ..."), which is part of the Appropriate Legal Notices of any
+     work that contains Tickparse Charts;
+   - the Tickparse attribution logo that Tickparse Charts displays in the bottom-left corner
+     of each chart that has a financial pane, with its link to https://tickparse.com/
      (charts made only of general panes display no logo); and
    - the provenance notice embedded in the shader sources and the compiled WebAssembly module.
-   Only holders of a valid Aeris Charts Commercial License may hide the runtime notice and the
+   Only holders of a valid Tickparse Charts Commercial License may hide the runtime notice and the
    attribution logo, through the `licenseKey` chart option.
 
 b. Attribution (section 7(c)). You must not misrepresent where this material came from or claim
    it as your own work. Modified versions must be marked as modified, with the date of the
-   change, and must not be presented as the original Aeris Charts.
+   change, and must not be presented as the original Tickparse Charts.
 
-c. Names and trademarks (sections 7(d) and 7(e)). No right is granted to use the names "Aeris",
-   "Aeris Charts", or "Aeris Terminal", or related logos, except to state truthfully that your
-   work is based on Aeris Charts. You may not use these names to endorse or promote your product
+c. Names and trademarks (sections 7(d) and 7(e)). No right is granted to use the names "Tickparse"
+   or "Tickparse Charts", or related logos, except to state truthfully that your
+   work is based on Tickparse Charts. You may not use these names to endorse or promote your product
    without written permission.
 
 Removing or altering these notices or markers violates these terms and terminates your rights
@@ -66,18 +66,18 @@ Third-party material
 --------------------
 
 Third-party components keep their own licenses, stated in the corresponding source files (for
-example, the MIT-licensed Phosphor Icons subset in crates/aeris_charts_engine/src/drawings/icons.rs).
+example, the MIT-licensed Phosphor Icons subset in crates/charts_engine/src/drawings/icons.rs).
 
-The bar replay scissors icon (crates/aeris_charts_engine/src/drawings/icons.rs) is the
+The bar replay scissors icon (crates/charts_engine/src/drawings/icons.rs) is the
 `scissors-fill` icon of Remix Icon 4.9.1, Copyright (c) 2017-2026 Remix Design, used as a
 functional interface element under the Remix Icon License v1.0 (https://remixicon.com).
 
 The compiled WebAssembly modules include code ported from the following ISC-licensed projects.
 Their notices are retained in the named source files and reproduced here for binary copies:
 
-- d3-geo 3.1.1 (crates/aeris_charts_engine/src/general_layout/geo/projection.rs),
+- d3-geo 3.1.1 (crates/charts_engine/src/general_layout/geo/projection.rs),
   Copyright 2010-2024 Mike Bostock.
-- earcut 3.2.4 (crates/aeris_charts_engine/src/general_layout/geo/earcut.rs),
+- earcut 3.2.4 (crates/charts_engine/src/general_layout/geo/earcut.rs),
   Copyright (c) 2026, Mapbox.
 
   Permission to use, copy, modify, and/or distribute this software for any purpose

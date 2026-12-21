@@ -5,7 +5,7 @@ import { PNG } from "pngjs";
 // browser composites the canvases. Playwright's deviceScaleFactor emulation resamples even a plain
 // canvas, so these checks launch Chromium at a real device scale, clear the emulation, and read the
 // composited output.
-const test_port = Number.parseInt(process.env.AERIS_CHARTS_TEST_PORT ?? "4174", 10);
+const test_port = Number.parseInt(process.env.CHARTS_TEST_PORT ?? "4174", 10);
 const base_url = `http://127.0.0.1:${test_port}`;
 const SCALES = [1, 0.9, 1.1, 1.25, 1.333, 1.5, 1.75];
 const WEBGPU_ARGS = [
@@ -106,7 +106,7 @@ test("candles stay one device pixel per bitmap pixel at real fractional device s
       await page.goto(`${base_url}/?theme=light&backend=canvas2d`);
       await page.waitForFunction(() => window.__chart?.backend?.() !== undefined);
       const box = await page.evaluate(async () => {
-        const { create_chart } = await import("/dist/aeris_charts_financial.js");
+        const { create_chart } = await import("/dist/charts_financial.js");
         const scroller = document.createElement("div");
         scroller.style.cssText = "position:fixed;left:10.37px;top:20.61px;width:700px;height:330px;overflow:auto;background:#fff;z-index:100000";
         const spacer = document.createElement("div");

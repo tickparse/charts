@@ -3,7 +3,7 @@
   "evidenceDate": "2026-10-10",
   "baseRevision": "fde2088e20713fe2f3eb04b4fb75f8194da3a8be",
   "classification": "local release diagnostic, not a controlled-runner public performance claim",
-  "command": "AERIS_CHARTS_PERF_STRICT=1 cargo run -p aeris_charts_native --example perf_gate --release",
+  "command": "CHARTS_PERF_STRICT=1 cargo run -p charts_native --example perf_gate --release",
   "conditions": {
     "platform": "Windows 10.0.26300",
     "toolchain": "repository-pinned Rust 1.99 MSVC",

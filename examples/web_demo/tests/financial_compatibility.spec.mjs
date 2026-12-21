@@ -175,7 +175,7 @@ test("financial product composes through one public chart and ordered frame", as
 test("first candle frame keeps spacing and fits bold hours at the fixed right edge", async ({ page }) => {
   await open_chart(page);
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "width:800px;height:400px";
     document.body.append(host);
@@ -220,7 +220,7 @@ test("first candle frame keeps spacing and fits bold hours at the fixed right ed
 test("daily grid pixels meet time ticks after zoom and font changes", async ({ page }) => {
   await open_chart(page);
   const samples = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "width:801px;height:400px";
     document.body.append(host);

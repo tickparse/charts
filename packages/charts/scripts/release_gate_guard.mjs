@@ -9,38 +9,38 @@ const publish = readFileSync(`${root}/.github/workflows/publish.yml`, "utf8");
 const packageJson = JSON.parse(readFileSync(`${root}/packages/charts/package.json`, "utf8"));
 
 function verify(ciSource, publishSource) {
-  assert.match(ciSource, /Run required portable browser suite[\s\S]*npx playwright test/,
+  assert.match(ciSource, /Run required portable browser suite[\s\S]*bunx playwright test/,
     "portable Playwright must remain a required browser step");
   assert.doesNotMatch(ciSource, /Run required portable browser suite[\s\S]{0,180}continue-on-error: true/,
     "portable Playwright cannot continue on error");
-  assert.match(ciSource, /AERIS_CHARTS_PERF_STRICT: "1"/,
+  assert.match(ciSource, /CHARTS_PERF_STRICT: "1"/,
     "the configured release perf budget must block CI");
-  assert.match(ciSource, /Enforce production artifact size budgets[\s\S]{0,180}node benchmarks\/benchmark\.mjs size/,
+  assert.match(ciSource, /Enforce production artifact size budgets[\s\S]{0,180}bun benchmarks\/benchmark\.mjs size/,
     "deterministic package and WASM size budgets must block CI");
   assert.doesNotMatch(ciSource, /Enforce production artifact size budgets[\s\S]{0,180}continue-on-error: true/,
     "artifact size budgets cannot continue on error");
   assert.match(ciSource, /machine-sensitive[\s\S]{0,220}continue-on-error: true/,
     "machine-calibrated evidence must remain non-authoritative");
-  assert.match(ciSource, /cargo clippy --workspace --all-targets --locked --features aeris_charts_engine\/complete -- -D warnings/,
+  assert.match(ciSource, /cargo clippy --workspace --all-targets --locked --features charts_engine\/complete -- -D warnings/,
     "native clippy must also cover the complete build");
-  assert.match(ciSource, /cargo clippy -p aeris_charts_wasm --target wasm32-unknown-unknown --locked --features complete -- -D warnings/,
+  assert.match(ciSource, /cargo clippy -p charts_wasm --target wasm32-unknown-unknown --locked --features complete -- -D warnings/,
     "wasm32 clippy must also cover the complete build");
-  assert.match(ciSource, /cargo test --workspace --locked --features aeris_charts_engine\/complete/,
+  assert.match(ciSource, /cargo test --workspace --locked --features charts_engine\/complete/,
     "workspace tests must also run on the complete build");
-  assert.match(ciSource, /npm run test:build-variant/,
+  assert.match(ciSource, /bun run test:build-variant/,
     "the standard/complete build contract must block CI");
-  assert.match(ciSource, /npm run test:react-ssr/,
+  assert.match(ciSource, /bun run test:react-ssr/,
     "SSR imports of both React entries must block CI");
   assert.match(publishSource, /tags: \["v\*"\]/,
     "version tags must trigger publication");
-  assert.match(publishSource, /workflow_run:[\s\S]*workflows: \["CI"\][\s\S]*branches: \[main\]/,
-    "successful CI runs on main must trigger automatic publication");
+  assert.match(publishSource, /workflow_dispatch:/,
+    "manual dispatch must be available for controlled publication");
   assert.match(publishSource, /actions: read[\s\S]*contents: write[\s\S]*id-token: write/,
     "publication must be able to verify CI, push release tags, and mint an npm OIDC token");
   assert.match(publishSource, /registry-url: https:\/\/registry\.npmjs\.org/,
     "the browser package must publish to the public npm registry so installs need no configuration");
-  assert.match(publishSource, /scope: "@aeristerminal"/,
-    "npm publication must use the Aeris Terminal scope");
+  assert.match(publishSource, /scope: "@tickparse"/,
+    "npm publication must use the Tickparse scope");
   assert.match(publishSource, /Verify source passed CI[\s\S]*actions\/workflows\/ci\.yml\/runs/,
     "publication must require successful CI for the release source");
   assert.match(publishSource, /npm publish --provenance --access public --tag latest/,
@@ -48,7 +48,7 @@ function verify(ciSource, publishSource) {
 }
 
 verify(ci, publish);
-assert.equal(packageJson.scripts["build:wasm"], "node scripts/build_wasm.mjs",
+assert.equal(packageJson.scripts["build:wasm"], "bun scripts/build_wasm.mjs",
   "production package builds must use the checked-in WASM build profile");
 assert.equal(WASM_RUST_OPT_LEVEL, "z",
   "published WASM must retain the measured size-oriented Rust optimization level");
@@ -70,13 +70,13 @@ for (const entry of [".", "./react", "./complete", "./complete/react"]) {
     `package export ${entry} must ship types and an ES module`);
 }
 for (const [brokenCi, brokenPublish] of [
-  [ci.replace("--features aeris_charts_engine/complete -- -D warnings", "-- -D warnings"), publish],
-  [ci.replace("cargo test --workspace --locked --features aeris_charts_engine/complete", "cargo test --workspace --locked"), publish],
-  [ci.replaceAll("npm run test:build-variant", "npm run lint"), publish],
-  [ci.replace("AERIS_CHARTS_PERF_STRICT: \"1\"", "AERIS_CHARTS_PERF_STRICT: \"0\""), publish],
-  [ci.replace("node benchmarks/benchmark.mjs size", "node benchmarks/benchmark.mjs test"), publish],
+  [ci.replace("--features charts_engine/complete -- -D warnings", "-- -D warnings"), publish],
+  [ci.replace("cargo test --workspace --locked --features charts_engine/complete", "cargo test --workspace --locked"), publish],
+  [ci.replaceAll("bun run test:build-variant", "bun run lint"), publish],
+  [ci.replace("CHARTS_PERF_STRICT: \"1\"", "CHARTS_PERF_STRICT: \"0\""), publish],
+  [ci.replace("bun benchmarks/benchmark.mjs size", "bun benchmarks/benchmark.mjs test"), publish],
   [ci.replace("id: portable-browser-suite", "id: portable-browser-suite\n        continue-on-error: true"), publish],
-  [ci, publish.replace('workflows: ["CI"]', 'workflows: ["Other"]')],
+  [ci, publish.replace("workflow_dispatch:", "workflow_disabled:")],
   [ci, publish.replace("actions/workflows/ci.yml/runs", "actions/workflows/missing.yml/runs")],
   [ci, publish.replaceAll("https://registry.npmjs.org", "https://npm.pkg.github.com")],
   [ci, publish.replace("id-token: write", "id-token: none")],

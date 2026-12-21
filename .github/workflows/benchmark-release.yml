@@ -7,8 +7,8 @@ on:
 
 env:
   RUSTUP_TOOLCHAIN: 1.100.1-x86_64-pc-windows-msvc
-  AERIS_CHARTS_BENCH_ENV_CLASS: official-benchmark-runner
-  AERIS_CHARTS_BENCH_ENV_ID: official-win-gpu-01
+  CHARTS_BENCH_ENV_CLASS: official-benchmark-runner
+  CHARTS_BENCH_ENV_ID: official-win-gpu-01
 
 jobs:
   release:
@@ -21,27 +21,27 @@ jobs:
           toolchain: 1.100.1-x86_64-pc-windows-msvc
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v7
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: 24
+          bun-version: "1.5.0"
       - name: Install wasm-pack
         run: cargo install wasm-pack --locked --version 0.15.0
-      - run: npm ci
+      - run: bun install --frozen-lockfile
         working-directory: packages/charts
-      - run: npm ci
+      - run: bun install --frozen-lockfile
         working-directory: examples/web_demo
-      - run: npx playwright install chromium
+      - run: bunx playwright install chromium
         working-directory: examples/web_demo
       - name: Full clean release benchmark
-        run: node benchmarks/benchmark.mjs release
+        run: bun benchmarks/benchmark.mjs release
       - name: Separate native diagnostics
-        run: node benchmarks/benchmark.mjs native
+        run: bun benchmarks/benchmark.mjs native
       - name: Generate evidence artifacts
         shell: pwsh
         run: |
           $result = Get-ChildItem benchmarks/results/v*/*/*-release.json | Sort-Object LastWriteTime | Select-Object -Last 1
-          node benchmarks/benchmark.mjs report $result.FullName
-          node benchmarks/benchmark.mjs public $result.FullName
+          bun benchmarks/benchmark.mjs report $result.FullName
+          bun benchmarks/benchmark.mjs public $result.FullName
       - uses: actions/upload-artifact@v7
         with:
           name: benchmark-release-${{ github.ref_name }}

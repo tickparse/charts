@@ -1,6 +1,6 @@
 // Tree: a three-level market hierarchy with the pinned ECharts 6.1.0 `tree` series defaults
 // (orthogonal left-to-right layout, 12% margins, 7px hollow symbols, #ccc 1.5px curved links,
-// parents labeled before their node and leaves after it). Aeris lays the same nodes out with the
+// parents labeled before their node and leaves after it). subject lays the same nodes out with the
 // d3-hierarchy 3.1.2 `tree()` algorithm; the radial chart is ECharts' `layout: "radial"`.
 export const nodes = [
   { id: "markets", parent: null, label: "Markets", value: null },

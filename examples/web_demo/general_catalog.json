@@ -230,7 +230,7 @@
         ], "zero_line": false }
       ],
       "series": [
-        { "kind": "xy_line", "title": "Aeris", "color": "#4c8bf5", "point_markers": true, "point_radius": 5, "rank": "dense", "data": [
+        { "kind": "xy_line", "title": "Tickparse Charts", "color": "#4c8bf5", "point_markers": true, "point_radius": 5, "rank": "dense", "data": [
           { "x": "Q1", "y": 18 }, { "x": "Q2", "y": 24 }, { "x": "Q3", "y": 31 }, { "x": "Q4", "y": 36 }, { "x": "Q5", "y": 41 }
         ] },
         { "kind": "xy_line", "title": "Nimbus", "color": "#28b7a4", "point_markers": true, "point_radius": 5, "rank": "dense", "data": [
@@ -733,7 +733,7 @@
         { "id": "y", "dimension": "y", "scale": "linear", "reverse": true, "domain": [1, 10], "zero_line": false }
       ],
       "series": [
-        { "kind": "xy_line", "title": "Rank: Aeris", "color": "#4c8bf5", "point_markers": true, "data": [
+        { "kind": "xy_line", "title": "Rank: Tickparse Charts", "color": "#4c8bf5", "point_markers": true, "data": [
           { "x": "W1", "y": 9 }, { "x": "W2", "y": 7 }, { "x": "W3", "y": 6 }, { "x": "W4", "y": 4 }, { "x": "W5", "y": 3 }, { "x": "W6", "y": 1 }
         ] },
         { "kind": "xy_line", "title": "Rank: Rival", "color": "#9aa4b2", "point_markers": true, "data": [
@@ -822,7 +822,7 @@
         { "id": "y", "dimension": "radius", "scale": "radial_linear" }
       ],
       "series": [
-        { "kind": "radar", "title": "Aeris", "color": "#4c8bf5", "point_markers": true, "data": [
+        { "kind": "radar", "title": "Tickparse Charts", "color": "#4c8bf5", "point_markers": true, "data": [
           { "x": "Speed", "y": 92 }, { "x": "Accuracy", "y": 81 }, { "x": "Coverage", "y": 74 }, { "x": "Cost", "y": 66 }, { "x": "Support", "y": 88 }, { "x": "Ease", "y": 79 }
         ] },
         { "kind": "radar", "title": "Baseline", "color": "#e4a11b", "point_markers": true, "data": [

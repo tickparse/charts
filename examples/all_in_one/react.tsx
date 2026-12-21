@@ -1,5 +1,5 @@
 import {
-  AerisChart,
+  Chart,
   FinancialSeries,
   GeneralAxis,
   GeneralBrushControls,
@@ -9,8 +9,8 @@ import {
   GeneralReference,
   GeneralTooltip,
   MappedGeneralSeries,
-} from "@aeristerminal/aeris-charts/react";
-import type { series_data } from "@aeristerminal/aeris-charts";
+} from "@tickparse/charts/react";
+import type { series_data } from "@tickparse/charts";
 
 export interface RevenueRow {
   id: string;
@@ -33,7 +33,7 @@ export interface MarketDashboardProps {
 /** A financial pane and composable general pane share one chart and ordered frame. */
 export function MarketDashboard({ candles, revenue }: MarketDashboardProps) {
   return (
-    <AerisChart options={{ autoSize: true }} style={{ width: "100%", height: 560 }}>
+    <Chart options={{ autoSize: true }} style={{ width: "100%", height: 560 }}>
       <FinancialSeries kind="candlestick" data={candles} />
       <GeneralPane options={{ horizontal_domain: { type: "category", scale: "band" } }}>
         <GeneralAxis id="month" dimension="x" scale="band" position="bottom" />
@@ -48,6 +48,6 @@ export function MarketDashboard({ candles, revenue }: MarketDashboardProps) {
         <GeneralTooltip />
         <GeneralBrushControls options={{ axis: "month" }} />
       </GeneralPane>
-    </AerisChart>
+    </Chart>
   );
 }

@@ -25,29 +25,27 @@ import { build } from "esbuild";
 
 const pkg_dir = fileURLToPath(new URL("..", import.meta.url));
 const examples_dir = fileURLToPath(new URL("../../../examples/all_in_one/", import.meta.url));
-const scratch = mkdtempSync(join(tmpdir(), "aeris_charts-pack-smoke-"));
+const scratch = mkdtempSync(join(tmpdir(), "charts-pack-smoke-"));
 
 // When invoked from `npm publish --dry-run` (prepublishOnly), the parent leaks its dry-run
 // config into our nested npm calls — strip it so the inner `npm pack` really writes a tarball.
 const env = { ...process.env };
 delete env.npm_config_dry_run;
 
-const run = (cmd, args, cwd) => {
-  if (cmd === "npm" && process.env.npm_execpath) {
-    return execFileSync(process.execPath, [process.env.npm_execpath, ...args], { cwd, env, encoding: "utf8" }).trim();
-  }
-  return execFileSync(cmd, args, { cwd, env, encoding: "utf8" }).trim();
-};
+const bun = process.platform === "win32" ? "bun.exe" : "bun";
+const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, env, encoding: "utf8" }).trim();
 
 const builds = [
-  { variant: "standard", entry: "index.js", react: "react.js", wasm: "aeris_charts_wasm_bg.wasm", subpath: "" },
-  { variant: "complete", entry: "complete.js", react: "complete_react.js", wasm: "aeris_charts_wasm_complete_bg.wasm", subpath: "/complete" },
+  { variant: "standard", entry: "index.js", react: "react.js", wasm: "charts_wasm_bg.wasm", subpath: "" },
+  { variant: "complete", entry: "complete.js", react: "complete_react.js", wasm: "charts_wasm_complete_bg.wasm", subpath: "/complete" },
 ];
 
 try {
   // 1. Pack and inspect the tarball file list.
-  const tgz = run("npm", ["pack", "--silent"], pkg_dir);
-  const files = run("tar", ["-tf", join(pkg_dir, tgz)], pkg_dir).split(/\r?\n/);
+  const tgz_path = join(scratch, "tickparse-charts-pack.tgz");
+  run(bun, ["pm", "pack", "--quiet", "--filename", tgz_path], pkg_dir);
+  const tgz = "tickparse-charts-pack.tgz";
+  const files = run("tar", ["-tf", tgz_path], pkg_dir).split(/\r?\n/);
   for (const required of [
     ...builds.flatMap(({ entry, react, wasm }) => [
       `package/dist/${entry}`,
@@ -57,7 +55,7 @@ try {
       `package/dist/${wasm}`,
     ]),
     "package/dist/build_variant.d.ts",
-    "package/dist/aeris_charts.css",
+    "package/dist/charts.css",
     "package/LICENSE",
     "package/NOTICE",
   ]) {
@@ -73,8 +71,8 @@ try {
 
   // 2. Install the tarball into a scratch consumer.
   writeFileSync(join(scratch, "package.json"), JSON.stringify({ name: "pack-smoke", type: "module" }));
-  run("npm", ["install", "--silent", "--no-audit", "--no-fund", join(pkg_dir, tgz)], scratch);
-  const installed_package = join(scratch, "node_modules", "@aeristerminal", "aeris-charts");
+  run(bun, ["add", "--silent", tgz_path], scratch);
+  const installed_package = join(scratch, "node_modules", "@tickparse", "charts");
 
   // Each entry's generated glue resolves its sibling `.wasm` by `import.meta.url`; serve those file
   // URLs so initialization runs the published default resolution path.
@@ -88,8 +86,8 @@ try {
 
   const pkg = JSON.parse(readFileSync(join(installed_package, "package.json"), "utf8"));
   assert.equal(pkg.license, "AGPL-3.0-only");
-  assert.equal(pkg.exports["./wasm"], "./dist/aeris_charts_wasm_bg.wasm");
-  assert.equal(pkg.exports["./complete/wasm"], "./dist/aeris_charts_wasm_complete_bg.wasm");
+  assert.equal(pkg.exports["./wasm"], "./dist/charts_wasm_bg.wasm");
+  assert.equal(pkg.exports["./complete/wasm"], "./dist/charts_wasm_complete_bg.wasm");
 
   for (const { variant, entry, react, wasm, subpath } of builds) {
     assert.equal(pkg.exports[subpath === "" ? "." : `.${subpath}`].import, `./dist/${entry}`);
@@ -127,7 +125,7 @@ try {
     const wasm_path = join(installed_package, "dist", wasm);
     assert.ok(statSync(wasm_path).size > 100_000, `${variant}: wasm binary suspiciously small`);
     const wasm_bytes = readFileSync(wasm_path);
-    for (const marker of ["Powered by Aeris Charts (AGPL-3.0-only)", "// aeris_charts provenance:"]) {
+    for (const marker of ["Powered by Tickparse Charts (AGPL-3.0-only)", "// charts provenance:"]) {
       assert.ok(wasm_bytes.includes(marker), `${variant}: release wasm is missing license marker: ${marker}`);
     }
   }
@@ -146,7 +144,7 @@ try {
   for (const { variant, wasm, subpath } of builds) {
     for (const name of examples) {
       const source = readFileSync(join(examples_dir, name), "utf8")
-        .replace(/"@aeristerminal\/aeris-charts(\/react)?"/g, `"@aeristerminal/aeris-charts${subpath}$1"`);
+        .replace(/"@tickparse\/charts(\/react)?"/g, `"@tickparse/charts${subpath}$1"`);
       const copy = join(scratch, `${variant}_${name}`);
       writeFileSync(copy, source);
       bundles.push({ variant, wasm, name, copy });
@@ -174,7 +172,6 @@ try {
   const sizes = builds.map(({ variant, wasm }) =>
     `${variant} wasm ${(statSync(join(installed_package, "dist", wasm)).size / 1024).toFixed(0)} kB`).join(", ");
   console.log(`pack smoke OK: ${tgz} (${files.length} files; ${sizes}; ${bundles.length} consumer bundles)`);
-  rmSync(join(pkg_dir, tgz), { force: true });
 } finally {
   rmSync(scratch, { recursive: true, force: true });
 }

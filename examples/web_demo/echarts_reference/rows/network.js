@@ -1,6 +1,6 @@
 // Network: an undirected-looking counterparty graph with the pinned ECharts 6.1.0 `graph`
 // series in its `force` and `circular` layouts. ECharts runs its own force model (repulsion,
-// gravity, edgeLength); Aeris follows d3-force 3.0, so force positions are compared for overall
+// gravity, edgeLength); subject follows d3-force 3.0, so force positions are compared for overall
 // structure, not coordinates.
 export const nodes = [
   { id: "jpm", label: "JPM", category: "bank", value: 40 },

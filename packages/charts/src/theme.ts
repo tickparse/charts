@@ -1,14 +1,14 @@
 /**
- * Aeris's public theme mapping.
+ * Public theme mapping.
  *
  * The core crate's `style_tokens.json` is the backend-consumed projection of the complete design
- * system in `CSS.md` and `aeris_charts.css`. The Rust engine compiles its opaque colors and shared
+ * system in `CSS.md` and `charts.css`. The Rust engine compiles its opaque colors and shared
  * radii into defaults, so WebGPU, Canvas2D, GPUI, and the TypeScript package cannot drift while
  * host-only CSS stays out of Rust.
  */
 
 import type { chart_options, deep_partial } from "./types.js";
-import style_tokens from "../../../crates/aeris_charts_core/style_tokens.json";
+import style_tokens from "../../../crates/charts_core/style_tokens.json";
 
 /**
  * One theme's chart palette, named after the `CSS.md` design-system tokens.

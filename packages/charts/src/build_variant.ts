@@ -1,12 +1,12 @@
 // @ts-ignore -- pkg is a build artifact, present after build:wasm
-import { build_includes_complete_families } from "../pkg/aeris_charts_wasm.js";
-import { AerisChartsError } from "./errors.js";
+import { build_includes_complete_families } from "../pkg/charts_wasm.js";
+import { ChartError } from "./errors.js";
 
 /** Which published build the loaded WebAssembly module is. */
 export type chart_build_variant = "standard" | "complete";
 
 /** Package entry that contains every complete-only chart family. */
-export const COMPLETE_BUILD_ENTRY = "@aeristerminal/aeris-charts/complete";
+export const COMPLETE_BUILD_ENTRY = "@tickparse/charts/complete";
 
 /**
  * Chart-family kinds whose engine modules exist only behind the `complete` Cargo feature. A family
@@ -53,13 +53,13 @@ export function record_loaded_build(): void {
 
 /**
  * The build of the initialized WebAssembly engine: `"standard"` for
- * `@aeristerminal/aeris-charts`, `"complete"` for `@aeristerminal/aeris-charts/complete`. The
+ * `@tickparse/charts`, `"complete"` for `@tickparse/charts/complete`. The
  * answer comes from the engine itself. Throws `unsupported_operation` before the engine has been
  * initialized by `init_wasm`, `create_chart`, or another chart constructor.
  */
 export function build_variant(): chart_build_variant {
   if (loaded_variant === null) {
-    throw new AerisChartsError(
+    throw new ChartError(
       "unsupported_operation",
       "build_variant() requires an initialized engine; await init_wasm() or create a chart first",
     );
@@ -73,9 +73,9 @@ export const buildVariant = build_variant;
 /** Throw `complete_build_required` when `kind` is a complete-only family and the standard build is loaded. */
 export function require_family_in_build(kind: string): void {
   if (!complete_only_families.has(kind) || build_variant() === "complete") return;
-  throw new AerisChartsError(
+  throw new ChartError(
     "complete_build_required",
     `${kind} charts are only in the complete build; import from "${COMPLETE_BUILD_ENTRY}" `
-      + `(React: "${COMPLETE_BUILD_ENTRY}/react") instead of "@aeristerminal/aeris-charts"`,
+      + `(React: "${COMPLETE_BUILD_ENTRY}/react") instead of "@tickparse/charts"`,
   );
 }

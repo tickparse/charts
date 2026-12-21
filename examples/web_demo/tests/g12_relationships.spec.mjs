@@ -21,7 +21,7 @@ async function blank_page(page) {
 for (const backend of ["canvas2d", "webgpu"]) test(`gauge and chord layouts render and answer hit tests through ${backend}`, async ({ page }) => {
   await blank_page(page);
   const report = await page.evaluate(async ({ backend, gauge, series_color, nodes, edges }) => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const scenario = async (kind, data, update) => {
       const host = document.createElement("div");
       host.style.cssText = "position:relative;width:420px;height:320px";
@@ -97,7 +97,7 @@ for (const backend of ["canvas2d", "webgpu"]) test(`gauge and chord layouts rend
 test("gauge and graph data validate atomically and survive persistence", async ({ page }) => {
   await blank_page(page);
   const result = await page.evaluate(async ({ gauge, nodes, edges }) => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:relative;width:420px;height:320px";
     document.body.append(host);
@@ -155,7 +155,7 @@ test("gauge and graph data validate atomically and survive persistence", async (
 for (const backend of ["canvas2d", "webgpu"]) test(`hierarchy layouts render, answer hit tests and collapse through ${backend}`, async ({ page }) => {
   await blank_page(page);
   const report = await page.evaluate(async ({ backend, nodes, series_color }) => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const mount = async (kind, options) => {
       const host = document.createElement("div");
       host.style.cssText = "position:relative;width:420px;height:320px";
@@ -277,7 +277,7 @@ for (const backend of ["canvas2d", "webgpu"]) test(`hierarchy layouts render, an
 test("hierarchy layout options validate atomically and survive persistence", async ({ page }) => {
   await blank_page(page);
   const result = await page.evaluate(async ({ nodes }) => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:relative;width:420px;height:320px";
     document.body.append(host);
@@ -340,7 +340,7 @@ test("hierarchy layout options validate atomically and survive persistence", asy
 for (const backend of ["canvas2d", "webgpu"]) test(`network layout simulates, drags, zooms and settles through ${backend}`, async ({ page }) => {
   await blank_page(page);
   const first = await page.evaluate(async ({ backend, nodes, edges }) => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:420px;height:320px";
     document.body.append(host);
@@ -431,7 +431,7 @@ for (const backend of ["canvas2d", "webgpu"]) test(`network layout simulates, dr
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:420px;height:320px";
     document.body.append(host);
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const target = await api.create_chart(host, {
       backend: "canvas2d",
       autoSize: false,
@@ -509,7 +509,7 @@ const cloud_words = {
 for (const backend of ["canvas2d", "webgpu"]) test(`venn and word cloud layouts render and answer hit tests through ${backend}`, async ({ page }) => {
   await blank_page(page);
   const report = await page.evaluate(async ({ backend, venn_sets, cloud_words, series_color }) => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const scenario = async (kind, data, options) => {
       const host = document.createElement("div");
       host.style.cssText = "position:relative;width:420px;height:320px";
@@ -585,7 +585,7 @@ for (const backend of ["canvas2d", "webgpu"]) test(`venn and word cloud layouts 
 test("venn and word cloud data validate atomically and survive persistence", async ({ page }) => {
   await blank_page(page);
   const result = await page.evaluate(async ({ venn_sets, cloud_words }) => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:relative;width:420px;height:320px";
     document.body.append(host);

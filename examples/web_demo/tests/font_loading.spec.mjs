@@ -9,8 +9,8 @@ for (const backend of ["webgpu", "canvas2d"]) {
     await page.goto("/?backend=canvas2d");
     await wait_for_chart(page);
     const result = await page.evaluate(async (backend) => {
-      const { create_chart } = await import("/dist/aeris_charts_financial.js");
-      const family = "AerisLateFont";
+      const { create_chart } = await import("/dist/charts_financial.js");
+      const family = "ChartsLateFont";
       const options = {
         backend: backend === "webgpu" ? "auto" : "canvas2d",
         autoSize: false,

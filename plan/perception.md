@@ -1,6 +1,6 @@
-# Aeris Charts Agent Perception Plan
+# Tickparse Charts Agent Perception Plan
 
-Aeris Charts will give AI agents the same reading of a chart that a skilled discretionary trader
+Tickparse Charts will give AI agents the same reading of a chart that a skilled discretionary trader
 has: swings, structure, levels, lines, patterns, order-flow behavior and context. Each item will be
 expressed as exact, point-in-time, auditable facts rather than pixels or raw numbers. On top of that
 perception, an agent can turn a plain-language strategy into a typed rule. The engine then evaluates
@@ -53,10 +53,10 @@ Created 2026-10-02. **Status: proposed. No batch may start until D1–D4 are dec
 - **D3 — Where evidence lives.** Recommendation: single-chart evidence (every occurrence of a setup
   on the retained history of one chart, with outcomes and summary statistics) is engine work,
   because only the engine can guarantee point-in-time correctness. Cross-symbol scans, portfolio
-  statistics and trial ledgers spanning many charts belong to Aeris Terminal.
+  statistics and trial ledgers spanning many charts belong to Tickparse.
 - **D4 — Agent connectivity.** Recommendation: the engine exposes typed Rust, WASM and TypeScript
   APIs plus canonical JSON. The agent-facing tool server (for example an MCP server), model choice,
-  prompts and broker execution belong to Aeris Terminal. The engine never calls a model.
+  prompts and broker execution belong to Tickparse. The engine never calls a model.
 
 When D1–D4 are accepted: set this file's status to active, add the P batches to **Work cadence**
 in [AGENTS.md](../AGENTS.md), and record the D2 amendment in
@@ -124,7 +124,7 @@ gap is a **perception contract** with these properties:
    it, emits signals, and measures historical outcomes with every trial counted. The agent's
    confidence is grounded in measured base rates, never in its own feeling.
 6. **Order-flow perception.** Absorption, delta divergence, stacked imbalance at a level, and
-   liquidity walls being pulled are things traders only see visually today. Aeris already
+   liquidity walls being pulled are things traders only see visually today. Tickparse Charts already
    owns the tape, footprint and depth stores (B3, B6), so it can perceive them; few competitors can.
 
 ### What this does and does not solve
@@ -134,7 +134,7 @@ solves *seeing*. The setup contract solves *following the rule* (no skipped stop
 trades, no hesitation). Evidence solves *knowing whether the rule deserves trust*. None of these
 creates an edge where the rule has none. Many discretionary setups owe part of their results to
 judgment that does not survive formalization, and the program must report that honestly rather
-than hide it. Aeris Charts provides perception and evidence; trade decisions and execution remain
+than hide it. Tickparse Charts provides perception and evidence; trade decisions and execution remain
 with the host and its user.
 
 ## The perception contract
@@ -241,7 +241,7 @@ building, run the complete gate once, then commit and push once per batch, with
       rebuild from the nearest checkpoint and report the work done.
 - [ ] **PF1 Bar vocabulary.** Per-bar normalized descriptors: body and wick ratios, range
       percentile, gap, close location, volume percentile, inside, outside and engulfing
-      relations. Pure functions in `aeris_charts_indicators`.
+      relations. Pure functions in `charts_indicators`.
 - [ ] **PF2 Multi-scale swings.** Volatility-scaled pivots at three scales (micro, minor, major)
       with explicit confirmation lag and provisional endpoints, plus Perceptually Important
       Points for shape compression. This builds on the existing ZigZag rather than duplicating
@@ -401,10 +401,10 @@ enough.
 
 ## Scope, ownership and architecture rules
 
-| Aeris Charts owns | Hosts own (Aeris Terminal for the platform) |
+| Tickparse Charts owns | Hosts own (Tickparse for the platform) |
 | --- | --- |
-| Pure detection math (`aeris_charts_indicators`) | Agent tool server (for example MCP), model selection and prompts |
-| Fact stores, as-of queries, brief, relations, triggers (`aeris_charts_engine`) | Which agent sees which chart, anonymization policy, rate limits |
+| Pure detection math (`charts_indicators`) | Agent tool server (for example MCP), model selection and prompts |
+| Fact stores, as-of queries, brief, relations, triggers (`charts_engine`) | Which agent sees which chart, anonymization policy, rate limits |
 | Setup specification, validation, live evaluation, events, single-chart evidence | Executing or rejecting trading intents, risk limits, broker connectivity |
 | Perception layer projection on every executor | Journals, storage of decision snapshots, cross-symbol scans and portfolio statistics |
 | Typed schemas, persistence of settings and specifications | User consent, account policy, and how agent output is presented |
@@ -427,7 +427,7 @@ Architecture rules for every batch:
 - **Hosts receive behavior.** "Describe this chart", "evaluate this setup" and "show the evidence"
   are single engine operations, not sequences each host must repeat.
 - **No new crates** unless a real dependency boundary requires one. Detection math belongs in
-  `aeris_charts_indicators`, and perception, setups and evidence in `aeris_charts_engine` modules.
+  `charts_indicators`, and perception, setups and evidence in `charts_engine` modules.
 
 ## Risks and non-goals
 

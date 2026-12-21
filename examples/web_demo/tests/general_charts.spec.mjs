@@ -7,7 +7,7 @@ const general_catalog = JSON.parse(readFileSync(new URL("../general_catalog.json
 test("layout families render and return typed exact hits through the public chart API", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const results = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const samples = [
       ["funnel", { type: "funnel", stages: [{ id: "a", label: "A", value: 3 }, { id: "b", label: "B", value: 2 }], }, "stage"],
       ["treemap", { type: "hierarchy", nodes: [{ id: "root", parent: null, label: "Root", value: null }, { id: "leaf", parent: "root", label: "Leaf", value: 3 }] }, "node"],
@@ -51,7 +51,7 @@ test("layout families render and return typed exact hits through the public char
 test("layout families survive public V2 export and restore", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const makeHost = () => {
       const host = document.createElement("div");
       Object.assign(host.style, { width: "400px", height: "300px" });
@@ -131,7 +131,7 @@ test("layout families survive public V2 export and restore", async ({ page }) =>
 test("restored layout series sharing a dataset remove independently", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     Object.assign(host.style, { width: "400px", height: "300px" });
     document.body.appendChild(host);
@@ -181,7 +181,7 @@ test("restored layout series sharing a dataset remove independently", async ({ p
 test("layout series participate in keyboard accessibility and refresh after restore", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const initial = await page.evaluate(async () => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     Object.assign(host.style, { width: "400px", height: "300px" });
     document.body.appendChild(host);
@@ -196,7 +196,7 @@ test("layout series participate in keyboard accessibility and refresh after rest
     await Promise.resolve();
     window.__layout_a11y = { chart, host, series, accessibility };
     accessibility.focus(0);
-    return { label: host.querySelector(".aeris_charts-a11y-layer")?.getAttribute("aria-label"),
+    return { label: host.querySelector(".charts-a11y-layer")?.getAttribute("aria-label"),
       stableHandle: chart.layout_series()[0] === series };
   });
   expect(initial.stableHandle).toBe(true);
@@ -204,7 +204,7 @@ test("layout series participate in keyboard accessibility and refresh after rest
   const beforeFocus = await page.evaluate(() => window.__layout_a11y.chart.take_screenshot().toDataURL());
   await page.keyboard.press("ArrowRight");
   await expect.poll(() => page.evaluate(() =>
-    window.__layout_a11y.host.querySelector(".aeris_charts-a11y-live-region")?.textContent)).toContain("Alpha");
+    window.__layout_a11y.host.querySelector(".charts-a11y-live-region")?.textContent)).toContain("Alpha");
   const afterFocus = await page.evaluate(() => window.__layout_a11y.chart.take_screenshot().toDataURL());
   const beforePixels = PNG.sync.read(Buffer.from(beforeFocus.split(",")[1], "base64"));
   const afterPixels = PNG.sync.read(Buffer.from(afterFocus.split(",")[1], "base64"));
@@ -222,7 +222,7 @@ test("layout series participate in keyboard accessibility and refresh after rest
   const updatedLabel = await page.evaluate(() => {
     const { host, series } = window.__layout_a11y;
     series.apply_options({ title: "Updated stages" });
-    return host.querySelector(".aeris_charts-a11y-layer")?.getAttribute("aria-label");
+    return host.querySelector(".charts-a11y-layer")?.getAttribute("aria-label");
   });
   expect(updatedLabel).toContain("Updated stages");
   const restored = await page.evaluate(async () => {
@@ -231,7 +231,7 @@ test("layout series participate in keyboard accessibility and refresh after rest
     accessibility.detach(); chart.remove(); host.remove();
     let stale = false;
     try { series.options(); } catch (error) { stale = error.code === "invalid_handle"; }
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const nextHost = document.createElement("div");
     Object.assign(nextHost.style, { width: "400px", height: "300px" });
     document.body.appendChild(nextHost);
@@ -239,7 +239,7 @@ test("layout series participate in keyboard accessibility and refresh after rest
       initialPane: { horizontal_domain: { type: "layout" } } });
     const nextAccessibility = api.enable_accessibility(nextChart);
     nextChart.import_state(state);
-    const label = nextHost.querySelector(".aeris_charts-a11y-layer")?.getAttribute("aria-label");
+    const label = nextHost.querySelector(".charts-a11y-layer")?.getAttribute("aria-label");
     const stableRestoredHandle = nextChart.layout_series()[0] === nextChart.layout_series()[0];
     nextAccessibility.detach(); nextChart.remove(); nextHost.remove();
     delete window.__layout_a11y;
@@ -250,7 +250,7 @@ test("layout series participate in keyboard accessibility and refresh after rest
 test("Sankey exposes a focusable chart and bounded node/link descriptions", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const initial = await page.evaluate(async () => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     Object.assign(host.style, { width: "400px", height: "300px" });
     host.id = "sankey-a11y-host";
@@ -267,7 +267,7 @@ test("Sankey exposes a focusable chart and bounded node/link descriptions", asyn
     const accessibility = api.enable_accessibility(chart, { chart_title: "Flow comparison" });
     accessibility.focus(0);
     window.__sankey_a11y = { chart, host, series, accessibility };
-    const layer = host.querySelector(".aeris_charts-a11y-layer");
+    const layer = host.querySelector(".charts-a11y-layer");
     return {
       role: layer?.getAttribute("role"),
       tab_index: layer?.getAttribute("tabindex"),
@@ -285,11 +285,11 @@ test("Sankey exposes a focusable chart and bounded node/link descriptions", asyn
     { element: "link", id: "a→b", label: "a to b", value: 3 },
   ]);
   await page.keyboard.press("ArrowRight");
-  await expect(page.locator("#sankey-a11y-host .aeris_charts-a11y-live-region")).toContainText("Source");
+  await expect(page.locator("#sankey-a11y-host .charts-a11y-live-region")).toContainText("Source");
   await page.keyboard.press("ArrowRight");
-  await expect(page.locator("#sankey-a11y-host .aeris_charts-a11y-live-region")).toContainText("Destination");
+  await expect(page.locator("#sankey-a11y-host .charts-a11y-live-region")).toContainText("Destination");
   await page.keyboard.press("ArrowRight");
-  await expect(page.locator("#sankey-a11y-host .aeris_charts-a11y-live-region")).toContainText("a to b");
+  await expect(page.locator("#sankey-a11y-host .charts-a11y-live-region")).toContainText("a to b");
   await page.evaluate(() => {
     const { chart, host, accessibility } = window.__sankey_a11y;
     accessibility.detach(); chart.remove(); host.remove(); delete window.__sankey_a11y;
@@ -298,7 +298,7 @@ test("Sankey exposes a focusable chart and bounded node/link descriptions", asyn
 test("layout legend toggles visibility and persists it through V2 restore", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const id = await page.evaluate(async () => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     Object.assign(host.style, { width: "400px", height: "300px" });
     document.body.appendChild(host);
@@ -351,7 +351,7 @@ test("layout legend toggles visibility and persists it through V2 restore", asyn
 test("layout funnel routes pointer hover, click selection, Escape and replacement through the public host", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const point = await page.evaluate(async () => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     Object.assign(host.style, { width: "400px", height: "300px", position: "fixed", left: "0px", top: "0px", zIndex: "9999" });
     document.body.appendChild(host);
@@ -401,7 +401,7 @@ test("layout funnel routes pointer hover, click selection, Escape and replacemen
 test("opt-in layout labels reach Canvas2D pixels", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const captures = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const frames = [];
     for (const data_labels of [false, true]) {
       const host = document.createElement("div");
@@ -437,7 +437,7 @@ test("opt-in layout labels reach Canvas2D pixels", async ({ page }) => {
 test("layout value updates use the shared browser animation clock and settle", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const started = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     Object.assign(host.style, { width: "400px", height: "300px" });
     document.body.appendChild(host);
@@ -480,7 +480,7 @@ test("layout family fill interiors agree between Canvas2D and WebGPU", async ({ 
   test.skip(browserName !== "chromium", "This backend comparison requires WebGPU");
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const samples = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const cases = [
       ["funnel", { type: "funnel", stages: [{ id: "a", label: "A", value: 3 }, { id: "b", label: "B", value: 2 }] }, "stage"],
       ["treemap", { type: "hierarchy", nodes: [{ id: "root", parent: null, label: "Root", value: null }, { id: "leaf", parent: "root", label: "Leaf", value: 3 }] }, "node"],
@@ -532,7 +532,7 @@ test("translucent polar fill has matching interior pixels on Canvas2D and WebGPU
   test.skip(browserName !== "chromium", "This backend comparison requires WebGPU");
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const captures = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const frames = [];
     for (const backend of ["canvas2d", "webgpu"]) {
       const host = document.createElement("div");
@@ -576,7 +576,7 @@ test("translucent polar fill has matching interior pixels on Canvas2D and WebGPU
 test("general charts can own the first pane and failed creation leaves no host resources", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.width = "640px";
     host.style.height = "320px";
@@ -754,7 +754,7 @@ test("general charts can own the first pane and failed creation leaves no host r
       rejected: true,
       child_count: 0,
       inline_position: "",
-      error_name: "AerisChartsError",
+      error_name: "ChartError",
       error_code: "invalid_options",
       role: null,
       aria_label: null,
@@ -792,7 +792,7 @@ test("general charts can own the first pane and failed creation leaves no host r
 test("pie and donut use the public category path with nested option updates and exact hits", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     Object.assign(host.style, { width: "400px", height: "400px" });
     document.body.appendChild(host);
@@ -837,7 +837,7 @@ test("pie and donut use the public category path with nested option updates and 
 test("polar slices expose category values and keyboard selection through the accessibility layer", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   await page.evaluate(async () => {
-    const { create_chart, enable_accessibility } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart, enable_accessibility } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.id = "polar-keyboard-host";
     Object.assign(host.style, { position: "fixed", width: "420px", height: "420px", left: "0", top: "0" });
@@ -860,11 +860,11 @@ test("polar slices expose category values and keyboard selection through the acc
     window.__polar_keyboard = { chart, host, pie, accessibility };
   });
 
-  const layer = page.locator("#polar-keyboard-host .aeris_charts-a11y-layer").last();
+  const layer = page.locator("#polar-keyboard-host .charts-a11y-layer").last();
   await layer.focus();
   await page.keyboard.press("Home");
   await page.keyboard.press("ArrowRight");
-  const region = layer.locator(".aeris_charts-a11y-live-region");
+  const region = layer.locator(".charts-a11y-live-region");
   await expect(region).toContainText("South");
   await expect(region).toContainText("Point 2 of 3");
   await page.keyboard.press("Enter");
@@ -885,7 +885,7 @@ test("polar slices expose category values and keyboard selection through the acc
 test("radar resolves automatic polar domains and renders from public category rows", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     Object.assign(host.style, { width: "400px", height: "400px" });
     document.body.appendChild(host);
@@ -930,7 +930,7 @@ test("radar resolves automatic polar domains and renders from public category ro
 test("polar area uses value-scaled sectors through the public chart API", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     Object.assign(host.style, { width: "400px", height: "400px" });
     document.body.appendChild(host);
@@ -977,7 +977,7 @@ test("polar area uses value-scaled sectors through the public chart API", async 
 test("radial bars use the public polar category path and exact hits", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     Object.assign(host.style, { width: "400px", height: "400px" });
     document.body.appendChild(host);
@@ -1017,7 +1017,7 @@ test("radial bars use the public polar category path and exact hits", async ({ p
 test("general row styles survive object updates, typed replacement, and V2 restore", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     Object.assign(host.style, { width: "640px", height: "360px" });
     document.body.appendChild(host);
@@ -1095,7 +1095,7 @@ test("general row styles survive object updates, typed replacement, and V2 resto
 test("general keyboard focus keeps series and explicit row identity across reorder and relayout", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "width: 720px; height: 420px";
     document.body.appendChild(host);
@@ -1136,7 +1136,7 @@ test("general keyboard focus keeps series and explicit row identity across reord
       let frames = 0;
       const wait_for_focus = () => {
         const hit = chart.general_accessibility_focused_hit();
-        const live = host.querySelector(".aeris_charts-a11y-live-region")?.textContent ?? "";
+        const live = host.querySelector(".charts-a11y-live-region")?.textContent ?? "";
         if (hit?.series === c.id && hit?.row_id === "c1" && live.includes("C")) {
           resolve();
         } else if (++frames >= 120) {
@@ -1149,12 +1149,12 @@ test("general keyboard focus keeps series and explicit row identity across reord
     });
     const focused = () => chart.general_accessibility_focused_hit();
     const before = focused();
-    const before_live = host.querySelector(".aeris_charts-a11y-live-region")?.textContent ?? "";
+    const before_live = host.querySelector(".charts-a11y-live-region")?.textContent ?? "";
     const reordered = chart.set_general_series_order([c, b, a], 0);
     chart.resize(760, 440, 1);
     chart.addAxis({ id: "y2", pane: 0, dimension: "y", scale: "linear" });
     const after = focused();
-    const after_live = host.querySelector(".aeris_charts-a11y-live-region")?.textContent ?? "";
+    const after_live = host.querySelector(".charts-a11y-live-region")?.textContent ?? "";
     document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {
       key: "ArrowLeft", bubbles: true, cancelable: true,
     }));
@@ -1259,13 +1259,13 @@ test("general dashboard showcases every catalog example", async ({ page, browser
   // Cards carry only the chart and its legend: no header, description, or status footer.
   expect(await page.locator("#general_workspace .general-chart-card h2, #general_workspace .general-chart-card p").count()).toBe(0);
 
-  // The Aeris Terminal logo belongs to financial charts only; no general card carries it.
-  expect(await page.locator("#general_workspace .aeris_charts-attribution-logo").count()).toBe(0);
-  expect(await page.locator('#general_workspace a[href^="https://aeristerminal.com"]').count()).toBe(0);
+  // The Tickparse logo belongs to financial charts only; no general card carries it.
+  expect(await page.locator("#general_workspace .charts-attribution-logo").count()).toBe(0);
+  expect(await page.locator('#general_workspace a[href^="https://tickparse.com"]').count()).toBe(0);
   expect(await page.locator("#general_workspace .general-chart-host img").count()).toBe(0);
   expect(await page.locator("#general_workspace .general-chart-host svg").count()).toBe(0);
   expect(await page.locator("#general_workspace .general-chart-host").evaluateAll((hosts) =>
-    hosts.every((host) => !/Aeris Terminal|powered by/i.test(host.textContent ?? "")))).toBe(true);
+    hosts.every((host) => !/Tickparse|powered by/i.test(host.textContent ?? "")))).toBe(true);
 
   await page.getByRole("button", { name: "Financial" }).click();
   await expect(page.locator("#chart_wrap")).toBeVisible();
@@ -1275,7 +1275,7 @@ test("general dashboard showcases every catalog example", async ({ page, browser
 async function mount_revenue_line(page, chart_options) {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   await page.evaluate(async (chart_options) => {
-    const { create_chart, create_general_legend } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart, create_general_legend } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     Object.assign(host.style, { width: "400px", height: "300px" });
     const legend_host = document.createElement("div");
@@ -1452,7 +1452,7 @@ test("default general legend toggles visibility with keyboard focus intact", asy
 test("polar legend shows bounded slice labels and paint colors after data changes", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart, create_general_legend } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart, create_general_legend } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     Object.assign(host.style, { width: "400px", height: "400px" });
     document.body.appendChild(host);
@@ -1505,7 +1505,7 @@ test("polar callout labels paint through Canvas2D and WebGPU", async ({ page, br
   test.skip(browserName !== "chromium", "This backend comparison requires WebGPU");
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const captures = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const frames = [];
     for (const backend of ["canvas2d", "webgpu"]) {
       const host = document.createElement("div");
@@ -1553,7 +1553,7 @@ test("polar callout labels paint through Canvas2D and WebGPU", async ({ page, br
 test("opt-in general transitions repaint to rest and honor reduced motion", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     Object.assign(host.style, { width: "400px", height: "400px" });
     document.body.appendChild(host);
@@ -1633,7 +1633,7 @@ test("opt-in general transitions repaint to rest and honor reduced motion", asyn
 test("pie row reorder moves slice hits and Canvas2D pixels", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:400px;height:400px";
     document.body.appendChild(host);
@@ -1685,7 +1685,7 @@ test("pie row reorder moves slice hits and Canvas2D pixels", async ({ page }) =>
 test("polar category row motion moves radial-bar hits and Canvas2D pixels", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:400px;height:400px";
     document.body.appendChild(host);
@@ -1756,7 +1756,7 @@ test("polar category row motion moves radial-bar hits and Canvas2D pixels", asyn
 test("radar category reorder keeps a filled hit region while values morph", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:400px;height:400px";
     document.body.appendChild(host);
@@ -1802,7 +1802,7 @@ test("radar category reorder keeps a filled hit region while values morph", asyn
 test("radar category entry keeps its first Canvas2D frame and center hit", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:400px;height:400px";
     document.body.appendChild(host);
@@ -1863,7 +1863,7 @@ test("radar category entry keeps its first Canvas2D frame and center hit", async
 test("missing scatter Y enters and exits on the public browser clock", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:400px;height:300px";
     document.body.appendChild(host);
@@ -1919,7 +1919,7 @@ test("missing scatter Y enters and exits on the public browser clock", async ({ 
 test("missing error bounds expand from their center in Canvas2D", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:400px;height:300px";
     document.body.appendChild(host);
@@ -1958,7 +1958,7 @@ test("missing error bounds expand from their center in Canvas2D", async ({ page 
 test("temporal X transition moves the public hit target through the browser clock", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:400px;height:300px";
     document.body.appendChild(host);
@@ -2016,7 +2016,7 @@ test("temporal X transition moves the public hit target through the browser cloc
 test("category reorder moves column hits and Canvas2D pixels with the axis clock", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:400px;height:300px";
     document.body.appendChild(host);
@@ -2083,7 +2083,7 @@ test("category reorder moves column hits and Canvas2D pixels with the axis clock
 test("matched category row moves across fixed slots in hits and Canvas2D pixels", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:400px;height:300px";
     document.body.appendChild(host);
@@ -2149,7 +2149,7 @@ test("matched category row moves across fixed slots in hits and Canvas2D pixels"
 test("default legend follows programmatic series changes and localized action labels", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   await page.evaluate(async () => {
-    const { create_chart, create_general_legend } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart, create_general_legend } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:480px;height:300px;z-index:10000";
     document.body.appendChild(host);
@@ -2184,7 +2184,7 @@ test("default legend follows programmatic series changes and localized action la
 test("default general tooltip follows public engine hits and detaches cleanly", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const point = await page.evaluate(async () => {
-    const { create_chart, create_general_tooltip } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart, create_general_tooltip } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:720px;height:480px;z-index:10000";
     document.body.appendChild(host);
@@ -2218,7 +2218,7 @@ test("default general tooltip follows public engine hits and detaches cleanly", 
   await expect(tooltip).toContainText("Revenue: 42");
   await expect(tooltip).toContainText("Margin: 21");
   await page.evaluate(async () => {
-    const { create_general_tooltip } = await import("/dist/aeris_charts_financial.js");
+    const { create_general_tooltip } = await import("/dist/charts_financial.js");
     const fixture = window.__generalTooltipFixture;
     fixture.tooltip.detach();
     fixture.tooltip = create_general_tooltip(fixture.chart, fixture.host, {
@@ -2246,7 +2246,7 @@ test("general dashboard keeps rendering when WebGPU has no adapter and does not 
   const fallback_warnings = [];
   const page_errors = [];
   page.on("console", (message) => {
-    if (message.type() === "warning" && message.text().startsWith("aeris_charts: WebGPU fallback")) {
+    if (message.type() === "warning" && message.text().startsWith("charts: WebGPU fallback")) {
       fallback_warnings.push(message.text());
     }
   });
@@ -2339,7 +2339,7 @@ test("React general declarations map records once per changed input and retain e
 test("public pane composition is atomic, retains compatible identities, and replaces only a renamed key", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "width:640px;height:320px";
     document.body.appendChild(host);
@@ -3134,7 +3134,7 @@ test("React MarketDashboard declarations match the equivalent raw public composi
 test("public pane composition rejects every invalid proposal atomically and applies none of its valid edits", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "width:640px;height:320px";
     document.body.appendChild(host);
@@ -3336,7 +3336,7 @@ test("public pane composition rejects every invalid proposal atomically and appl
 test("public pane composition removes an axis with all its bindings and rejects removing a bound axis", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "width:640px;height:480px";
     document.body.appendChild(host);
@@ -3476,7 +3476,7 @@ test("public pane composition removes an axis with all its bindings and rejects 
 test("camel-case aliases share the original chart and series handles", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { createChart, create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { createChart, create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     Object.assign(host.style, { width: "480px", height: "320px" });
     document.body.appendChild(host);
@@ -3520,7 +3520,7 @@ test("public category-column and XY-scatter slices share the chart lifecycle", a
   await page.waitForFunction(() => window.__chart?.backend?.() === "canvas2d");
 
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     Object.assign(host.style, {
       position: "fixed",
@@ -3815,7 +3815,7 @@ test("public category-column and XY-scatter slices share the chart lifecycle", a
 test("general path styles, interpolation, missing connections, and point markers round-trip", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     Object.assign(host.style, { width: "640px", height: "360px" });
     document.body.appendChild(host);
@@ -3861,7 +3861,7 @@ test("general path styles, interpolation, missing connections, and point markers
 test("public path marker toggle keeps chosen radius, rows, series, and view", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     Object.assign(host.style, { width: "640px", height: "360px" });
     document.body.appendChild(host);
@@ -3915,7 +3915,7 @@ test("public path marker toggle keeps chosen radius, rows, series, and view", as
 test("public V2 restore accepts older dormant radius, width, and style combinations", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const hosts = [];
     const charts = [];
     const create = async () => {
@@ -3974,7 +3974,7 @@ test("public V2 restore accepts older dormant radius, width, and style combinati
 test("public area stack patches retain dormant baselines and restore them on unstack", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     Object.assign(host.style, { width: "640px", height: "360px" });
     document.body.appendChild(host);
@@ -4028,7 +4028,7 @@ test("public area stack patches retain dormant baselines and restore them on uns
 test("public V2 import retains pre-G3 stacked baseline and zero-radius states", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const hosts = [];
     const charts = [];
     const create = async () => {
@@ -4097,7 +4097,7 @@ test("public V2 import retains pre-G3 stacked baseline and zero-radius states", 
 test("general area baselines and fill opacity round-trip through the public browser API", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     Object.assign(host.style, { width: "640px", height: "360px" });
     document.body.appendChild(host);
@@ -4166,7 +4166,7 @@ test("public linear axes render and navigate the complete finite numeric domain"
   page.on("pageerror", (error) => page_errors.push(error.message));
 
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     Object.assign(host.style, { width: "640px", height: "400px" });
     document.body.appendChild(host);
@@ -4243,7 +4243,7 @@ test("public general axes retain typed explicit ticks and formatted labels", asy
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
 
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     Object.assign(host.style, { width: "640px", height: "420px" });
     document.body.appendChild(host);
@@ -4361,7 +4361,7 @@ test("public category axes zoom by identity, pan by visible window, and reset", 
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
 
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     Object.assign(host.style, { width: "640px", height: "420px" });
     document.body.appendChild(host);
@@ -4457,7 +4457,7 @@ test("public category axes zoom by identity, pan by visible window, and reset", 
 test("general axis view sync crosses the public browser boundary without echoes", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const make = async (categories) => {
       const host = document.createElement("div");
       host.style.cssText = "width:480px;height:300px";
@@ -4498,7 +4498,7 @@ test("general axis view sync crosses the public browser boundary without echoes"
 test("general point crosshair sync uses semantic values across unequal categories and clears the target cursor", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const point = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const make = async (categories, top) => {
       const host = document.createElement("div");
       host.style.cssText = `position:fixed;left:0;top:${top}px;width:640px;height:300px;z-index:10000`;
@@ -4570,7 +4570,7 @@ test("multiple reversed axes stay aligned through aspect resize, DPR, and font c
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
 
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:480px;aspect-ratio:2/1;z-index:10000";
     document.body.appendChild(host);
@@ -4691,7 +4691,7 @@ test("general auto sizing disables cleanly and survives hidden-container reveal"
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
 
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     Object.assign(host.style, { width: "320px", height: "180px" });
     document.body.appendChild(host);
@@ -4769,7 +4769,7 @@ test("general series rebind and reorder atomically while preserving legend, data
   await page.waitForFunction(() => window.__chart?.backend?.() === "canvas2d");
 
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:720px;height:520px;z-index:10000";
     document.body.appendChild(host);
@@ -4948,7 +4948,7 @@ test("general shared tooltips group visible series by the exact horizontal datum
   await page.waitForFunction(() => window.__chart?.backend?.() === "canvas2d");
 
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:720px;height:520px;z-index:10000";
     document.body.appendChild(host);
@@ -5010,7 +5010,7 @@ test("general brushes retain semantic ranges, select visible rows, reproject, an
   await page.waitForFunction(() => window.__chart?.backend?.() === "canvas2d");
 
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:720px;height:520px;z-index:10000";
     document.body.appendChild(host);
@@ -5071,7 +5071,7 @@ test("general brushes retain semantic ranges, select visible rows, reproject, an
 test("general brush pointer drag is routed by the engine and survives resize", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const drag = await page.evaluate(async () => {
-    const { create_chart, create_general_brush_controls } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart, create_general_brush_controls } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:720px;height:480px;z-index:10000";
     document.body.appendChild(host);
@@ -5111,7 +5111,7 @@ test("general brush pointer drag is routed by the engine and survives resize", a
   await page.mouse.up();
   await expect(controls.locator("output")).toContainText("A – D");
   await page.evaluate(async () => {
-    const { create_general_brush_controls } = await import("/dist/aeris_charts_financial.js");
+    const { create_general_brush_controls } = await import("/dist/charts_financial.js");
     const fixture = window.__brushInputFixture;
     fixture.controls.detach();
     fixture.controls = create_general_brush_controls(fixture.chart, fixture.controls_host, {
@@ -5148,7 +5148,7 @@ test("general brush single-touch drag stays with the chart", async ({ browser, b
   try {
     await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
     const drag = await page.evaluate(async () => {
-      const { create_chart } = await import("/dist/aeris_charts_financial.js");
+      const { create_chart } = await import("/dist/charts_financial.js");
       const host = document.createElement("div");
       host.style.cssText = "position:fixed;left:0;top:0;width:720px;height:480px;z-index:10000";
       document.body.appendChild(host);
@@ -5191,7 +5191,7 @@ test("general reference lines, dots, and regions survive lifecycle and V2 restor
   await page.waitForFunction(() => window.__chart?.backend?.() === "canvas2d");
 
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:760px;height:640px;z-index:10000";
     document.body.appendChild(host);
@@ -5333,7 +5333,7 @@ test("category area, line, and columns compose on shared axes", async ({ page })
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   await page.waitForFunction(() => window.__chart?.backend?.() === "canvas2d");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:640px;height:400px;z-index:10000";
     document.body.appendChild(host);
@@ -5389,7 +5389,7 @@ test("continuous line, scatter, bubble, error, and heatmap share numeric axes", 
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   await page.waitForFunction(() => window.__chart?.backend?.() === "canvas2d");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:640px;height:400px;z-index:10000";
     document.body.appendChild(host);
@@ -5430,7 +5430,7 @@ test("general columns group and stack through the browser API and V2 persistence
   await page.waitForFunction(() => window.__chart?.backend?.() === "canvas2d");
 
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:720px;height:640px;z-index:10000";
     document.body.appendChild(host);
@@ -5577,7 +5577,7 @@ test("cumulative signed stacks round-trip through browser options and V2 state",
   await page.waitForFunction(() => window.__chart?.backend?.() === "canvas2d");
 
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:720px;height:640px;z-index:10000";
     document.body.appendChild(host);
@@ -5632,7 +5632,7 @@ test("silhouette stacks center signed area totals and survive V2 restore", async
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   await page.waitForFunction(() => window.__chart?.backend?.() === "canvas2d");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:640px;height:400px";
     document.body.appendChild(host);
@@ -5676,7 +5676,7 @@ test("wiggle stacks change area geometry and survive V2 restore", async ({ page 
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   await page.waitForFunction(() => window.__chart?.backend?.() === "canvas2d");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:640px;height:400px";
     document.body.appendChild(host);
@@ -5720,7 +5720,7 @@ test("custom area gradient validates and round-trips through browser options", a
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   await page.waitForFunction(() => window.__chart?.backend?.() === "canvas2d");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:640px;height:400px";
     document.body.appendChild(host);
@@ -5783,7 +5783,7 @@ test("custom area gradient validates and round-trips through browser options", a
 test("bar gradients render and persist across both orientations and range bars", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const results = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const output = [];
     for (const kind of ["column", "horizontal_bar", "range_bar"]) {
       const horizontal = kind === "horizontal_bar";
@@ -5835,7 +5835,7 @@ test("positive stack mode omits negative bars and survives V2 restore", async ({
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   await page.waitForFunction(() => window.__chart?.backend?.() === "canvas2d");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:640px;height:400px";
     document.body.appendChild(host);
@@ -5896,7 +5896,7 @@ test("horizontal bars use category Y axes with stacking, hits, typed updates, an
   await page.waitForFunction(() => window.__chart?.backend?.() === "canvas2d");
 
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:720px;height:520px;z-index:10000";
     document.body.appendChild(host);
@@ -6004,7 +6004,7 @@ test("xy_area percent stacks through browser hits and V2 persistence", async ({ 
   await page.waitForFunction(() => window.__chart?.backend?.() === "canvas2d");
 
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:720px;height:560px;z-index:10000";
     document.body.appendChild(host);
@@ -6116,7 +6116,7 @@ test("xy_area percent stacks through browser hits and V2 persistence", async ({ 
 test("horizontal bars resolve the same plot, ink and exact hits regardless of resize order or autoSize", async ({ page }, testInfo) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const results = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const cases = [];
     window.__hbar_cleanup = [];
     const raf = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -6188,7 +6188,7 @@ test("bubble size data drives marks, hits, updates, accessibility, and V2 restor
   await page.waitForFunction(() => window.__chart?.backend?.() === "canvas2d");
 
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:720px;height:520px;z-index:10000";
     document.body.appendChild(host);
@@ -6296,7 +6296,7 @@ test("error bars preserve independent XY bounds through browser updates and rest
   await page.waitForFunction(() => window.__chart?.backend?.() === "canvas2d");
 
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:720px;height:520px;z-index:10000";
     document.body.appendChild(host);
@@ -6384,7 +6384,7 @@ test("category error bars use band and point centers with Y-only bounds", async 
   await page.waitForFunction(() => window.__chart?.backend?.() === "canvas2d");
 
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:720px;height:760px;z-index:10000";
     document.body.appendChild(host);
@@ -6475,7 +6475,7 @@ test("box plots preserve five-number summaries through updates, hits, accessibil
   await page.waitForFunction(() => window.__chart?.backend?.() === "canvas2d");
 
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:720px;height:520px;z-index:10000";
     document.body.appendChild(host);
@@ -6611,7 +6611,7 @@ test("heatmap grids preserve X/Y categories through typed updates, hits, accessi
   await page.waitForFunction(() => window.__chart?.backend?.() === "canvas2d");
 
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:720px;height:520px;z-index:10000";
     document.body.appendChild(host);
@@ -6750,7 +6750,7 @@ test("numeric and temporal heatmap grids preserve coordinates through typed upda
   await page.waitForFunction(() => window.__chart?.backend?.() === "canvas2d");
 
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:760px;height:720px;z-index:10000";
     document.body.appendChild(host);
@@ -6887,7 +6887,7 @@ test("temporal error bars preserve Date and epoch-millisecond XY bounds", async 
   await page.waitForFunction(() => window.__chart?.backend?.() === "canvas2d");
 
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:720px;height:520px;z-index:10000";
     document.body.appendChild(host);
@@ -7027,7 +7027,7 @@ test("range_area spans numeric, temporal, and category domains through the brows
   await page.waitForFunction(() => window.__chart?.backend?.() === "canvas2d");
 
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:720px;height:760px;z-index:10000";
     document.body.appendChild(host);
@@ -7167,7 +7167,7 @@ for (const backend of ["canvas2d", "webgpu"]) {
     test.skip(backend === "webgpu" && browserName !== "chromium", "SwiftShader WebGPU uses the Chromium project flags");
     await page.goto(`/?backend=${backend}${backend === "canvas2d" ? "&forceFallbackAdapter=1" : ""}`);
     const result = await page.evaluate(async (backend) => {
-      const { create_chart } = await import("/dist/aeris_charts_financial.js");
+      const { create_chart } = await import("/dist/charts_financial.js");
       const create = async (left, width, height) => {
         const host = document.createElement("div");
         host.style.cssText = `position:fixed;left:${left}px;top:0;width:${width}px;height:${height}px;z-index:10000`;
@@ -7295,7 +7295,7 @@ test(`XY lines and areas clip the explicit Y view in pixels and exact hits (${ba
   test.skip(backend === "webgpu" && browserName !== "chromium", "SwiftShader WebGPU uses the Chromium project flags");
   await page.goto(`/?backend=${backend}${backend === "canvas2d" ? "&forceFallbackAdapter=1" : ""}`);
   const result = await page.evaluate(async (backend) => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const cases = [];
     window.__clip_regression = [];
     for (const [index, kind] of ["xy_line", "xy_area"].entries()) {
@@ -7399,7 +7399,7 @@ test(`XY lines and areas clip the explicit Y view in pixels and exact hits (${ba
 test("range_bar renders category low/high rectangles with exact browser hits", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;top:0;width:640px;height:420px;z-index:10000";
     document.body.appendChild(host);
@@ -7455,7 +7455,7 @@ test("xy_line and xy_area span general domains and restore through V2", async ({
   await page.waitForFunction(() => window.__chart?.backend?.() === "canvas2d");
 
   const result = await page.evaluate(async () => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     Object.assign(host.style, {
       position: "fixed",
@@ -7632,7 +7632,7 @@ test("general columns, points, lines, and ranges participate in the shared keybo
   await page.waitForFunction(() => window.__chart?.backend?.() === "canvas2d");
 
   await page.evaluate(async () => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     Object.assign(host.style, {
       position: "fixed",
@@ -7795,12 +7795,12 @@ test("general columns, points, lines, and ranges participate in the shared keybo
     window.__general_keyboard = { chart, host, columns, scatter, line, range, horizontal, boxes, heatmap, accessibility };
   });
 
-  const layers = page.locator("#general-keyboard-host .aeris_charts-a11y-layer");
+  const layers = page.locator("#general-keyboard-host .charts-a11y-layer");
   await expect(layers).toHaveCount(8);
 
   await layers.nth(1).focus();
   await page.keyboard.press("Home");
-  const category_region = layers.nth(1).locator(".aeris_charts-a11y-live-region");
+  const category_region = layers.nth(1).locator(".charts-a11y-live-region");
   await expect(category_region).toContainText("Jan");
 
   await page.evaluate(() => {
@@ -7818,7 +7818,7 @@ test("general columns, points, lines, and ranges participate in the shared keybo
 
   await layers.nth(2).focus();
   await page.keyboard.press("End");
-  const scatter_region = layers.nth(2).locator(".aeris_charts-a11y-live-region");
+  const scatter_region = layers.nth(2).locator(".charts-a11y-live-region");
   await expect(scatter_region).toContainText("Keyboard samples");
   const scatter_text = await scatter_region.textContent();
   expect(scatter_text).toContain("Keyboard samples");
@@ -7844,7 +7844,7 @@ test("general columns, points, lines, and ranges participate in the shared keybo
   await layers.nth(3).focus();
   await page.keyboard.press("Home");
   await page.keyboard.press("ArrowRight");
-  const line_region = layers.nth(3).locator(".aeris_charts-a11y-live-region");
+  const line_region = layers.nth(3).locator(".charts-a11y-live-region");
   await expect(line_region).toContainText("Keyboard trend");
   const line_text = await line_region.textContent();
   expect(line_text).toContain("Keyboard trend");
@@ -7858,7 +7858,7 @@ test("general columns, points, lines, and ranges participate in the shared keybo
   await layers.nth(4).focus();
   await page.keyboard.press("Home");
   await page.keyboard.press("ArrowRight");
-  const range_region = layers.nth(4).locator(".aeris_charts-a11y-live-region");
+  const range_region = layers.nth(4).locator(".charts-a11y-live-region");
   await expect(range_region).toContainText("Keyboard forecast");
   const range_text = await range_region.textContent();
   expect(range_text).toContain("Expected");
@@ -7873,7 +7873,7 @@ test("general columns, points, lines, and ranges participate in the shared keybo
   await layers.nth(5).focus();
   await page.keyboard.press("Home");
   await page.keyboard.press("ArrowRight");
-  const horizontal_region = layers.nth(5).locator(".aeris_charts-a11y-live-region");
+  const horizontal_region = layers.nth(5).locator(".charts-a11y-live-region");
   await expect(horizontal_region).toContainText("Keyboard horizontal bars");
   const horizontal_text = await horizontal_region.textContent();
   expect(horizontal_text).toContain("South delta");
@@ -7882,7 +7882,7 @@ test("general columns, points, lines, and ranges participate in the shared keybo
   await layers.nth(6).focus();
   await page.keyboard.press("Home");
   await page.keyboard.press("ArrowRight");
-  const box_region = layers.nth(6).locator(".aeris_charts-a11y-live-region");
+  const box_region = layers.nth(6).locator(".charts-a11y-live-region");
   await expect(box_region).toContainText("Keyboard distributions");
   const box_text = await box_region.textContent();
   expect(box_text).toContain("South spread");
@@ -7894,7 +7894,7 @@ test("general columns, points, lines, and ranges participate in the shared keybo
   await layers.nth(7).focus();
   await page.keyboard.press("Home");
   await page.keyboard.press("ArrowRight");
-  const heat_region = layers.nth(7).locator(".aeris_charts-a11y-live-region");
+  const heat_region = layers.nth(7).locator(".charts-a11y-live-region");
   await expect(heat_region).toContainText("Keyboard heatmap");
   const heat_text = await heat_region.textContent();
   expect(heat_text).toContain("South January");

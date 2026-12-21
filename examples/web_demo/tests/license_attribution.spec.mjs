@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 test("attribution pill uses full-radius secondary button styling, reveals branding text on hover, and hides for license keys", async ({ page }) => {
   await page.goto("/");
   const result = await page.evaluate(async () => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const make_host = () => {
       const host = document.createElement("div");
       host.style.cssText = "position:fixed;left:16px;top:16px;width:320px;height:200px;z-index:10000";
@@ -12,26 +12,26 @@ test("attribution pill uses full-radius secondary button styling, reveals brandi
     };
     const host = make_host();
     const chart = await api.create_chart(host, { theme: "light" });
-    const link = host.querySelector("a.aeris_charts-attribution");
+    const link = host.querySelector("a.charts-attribution");
     const light_style = getComputedStyle(link);
     const light_src = link?.querySelector("img")?.src ?? "";
     const light_bg = light_style.backgroundColor;
     const light_border = light_style.borderTopColor;
     const light_radius = light_style.borderTopLeftRadius;
-    const label_text = link?.querySelector(".aeris_charts-attribution__label")?.textContent ?? "";
+    const label_text = link?.querySelector(".charts-attribution__label")?.textContent ?? "";
     const time_axis = chart.time_scale().height();
     const link_rect = link.getBoundingClientRect();
     const host_rect = host.getBoundingClientRect();
 
     chart.apply_options({ theme: "dark" });
     const dark_src = link?.querySelector("img")?.src ?? "";
-    const dark_bg_var = link.style.getPropertyValue("--aeris-attr-bg");
-    const dark_border_var = link.style.getPropertyValue("--aeris-attr-border");
+    const dark_bg_var = link.style.getPropertyValue("--charts-attr-bg");
+    const dark_border_var = link.style.getPropertyValue("--charts-attr-border");
     window.__attr_test = { host, chart };
 
     const licensed_host = make_host();
     const licensed = await api.create_chart(licensed_host, { licenseKey: "commercial-test-key" });
-    const licensed_link = licensed_host.querySelector(".aeris_charts-attribution");
+    const licensed_link = licensed_host.querySelector(".charts-attribution");
     licensed.remove();
     licensed_host.remove();
     return {
@@ -55,11 +55,11 @@ test("attribution pill uses full-radius secondary button styling, reveals brandi
       licensed_link: licensed_link === null,
     };
   });
-  expect(result.href).toBe("https://aeristerminal.com/");
+  expect(result.href).toBe("https://tickparse.com/");
   expect(result.target).toBe("_blank");
   expect(result.rel).toBe("noopener noreferrer");
-  expect(result.label).toBe("Charts by Aeris Terminal");
-  expect(result.label_text).toBe("Charts by Aeris Terminal");
+  expect(result.label).toBe("Charts by Tickparse");
+  expect(result.label_text).toBe("Charts by Tickparse");
   expect(result.light_src.startsWith("data:image/png;base64,")).toBe(true);
   expect(result.dark_src.startsWith("data:image/png;base64,")).toBe(true);
   expect(result.dark_src).not.toBe(result.light_src);
@@ -74,7 +74,7 @@ test("attribution pill uses full-radius secondary button styling, reveals brandi
   expect(result.left_gap).toBeCloseTo(8, 0);
   expect(result.licensed_link).toBe(true);
 
-  const pill = page.locator("a.aeris_charts-attribution").last();
+  const pill = page.locator("a.charts-attribution").last();
   await expect(pill).toHaveCSS("background-color", "rgb(46, 46, 46)");
   await expect(pill).toHaveCSS("border-top-color", "rgb(85, 85, 85)");
 
@@ -86,7 +86,7 @@ test("attribution pill uses full-radius secondary button styling, reveals brandi
 
   const removed = await page.evaluate(() => {
     window.__attr_test.chart.remove();
-    const gone = window.__attr_test.host.querySelector(".aeris_charts-attribution") === null;
+    const gone = window.__attr_test.host.querySelector(".charts-attribution") === null;
     window.__attr_test.host.remove();
     delete window.__attr_test;
     return gone;
@@ -99,7 +99,7 @@ test("custom branding API is strictly gated on a commercial license and lets lic
   const svg_light = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%231da46e'/></svg>";
   const svg_dark = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%232563eb'/></svg>";
   const result = await page.evaluate(async ({ svg_light, svg_dark }) => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const make_host = () => {
       const host = document.createElement("div");
       host.style.cssText = "position:fixed;left:16px;top:16px;width:320px;height:200px;z-index:10000";
@@ -120,7 +120,7 @@ test("custom branding API is strictly gated on a commercial license and lets lic
     const blocked_canvases = blocked_host.querySelectorAll("canvas").length;
     blocked_host.remove();
 
-    // Unlicensed live chart refuses `set_branding` and `apply_options({ branding })`, keeping Aeris attribution intact.
+    // Unlicensed live chart refuses `set_branding` and `apply_options({ branding })`, keeping subject attribution intact.
     const free_host = make_host();
     const free_chart = await api.create_chart(free_host, { theme: "dark" });
     let set_error = null;
@@ -135,7 +135,7 @@ test("custom branding API is strictly gated on a commercial license and lets lic
     } catch (error) {
       apply_error = error?.code ?? null;
     }
-    const free_kept_aeris = free_host.querySelector("a.aeris_charts-attribution")?.href === "https://aeristerminal.com/";
+    const free_kept_attribution = free_host.querySelector("a.charts-attribution")?.href === "https://tickparse.com/";
     free_chart.remove();
     free_host.remove();
 
@@ -150,13 +150,13 @@ test("custom branding API is strictly gated on a commercial license and lets lic
         href: "https://acme.example/charts",
       },
     });
-    const pill_light = pro_host.querySelector("a.aeris_charts-attribution");
+    const pill_light = pro_host.querySelector("a.charts-attribution");
     const initial_href = pill_light?.href;
-    const initial_text = pill_light?.querySelector(".aeris_charts-attribution__label")?.textContent;
+    const initial_text = pill_light?.querySelector(".charts-attribution__label")?.textContent;
     const initial_src = pill_light?.querySelector("img")?.src;
 
     pro_chart.apply_options({ theme: "dark" });
-    const dark_src = pro_host.querySelector("a.aeris_charts-attribution img")?.src;
+    const dark_src = pro_host.querySelector("a.charts-attribution img")?.src;
 
     let bad_href_error = null;
     try {
@@ -167,8 +167,8 @@ test("custom branding API is strictly gated on a commercial license and lets lic
 
     // Live update to a non-link custom pill works and stays visible on hover test.
     pro_chart.setBranding({ text: "Acme Internal", icon: svg_dark });
-    const updated_tag = pro_host.querySelector(".aeris_charts-attribution")?.tagName;
-    const updated_text = pro_host.querySelector(".aeris_charts-attribution__label")?.textContent;
+    const updated_tag = pro_host.querySelector(".charts-attribution")?.tagName;
+    const updated_text = pro_host.querySelector(".charts-attribution__label")?.textContent;
     window.__brand_test = { host: pro_host, chart: pro_chart };
 
     return {
@@ -176,7 +176,7 @@ test("custom branding API is strictly gated on a commercial license and lets lic
       blocked_canvases,
       set_error,
       apply_error,
-      free_kept_aeris,
+      free_kept_attribution,
       initial_href,
       initial_text,
       initial_src_matches: initial_src === svg_light,
@@ -192,7 +192,7 @@ test("custom branding API is strictly gated on a commercial license and lets lic
     blocked_canvases: 0,
     set_error: "license_required",
     apply_error: "license_required",
-    free_kept_aeris: true,
+    free_kept_attribution: true,
     initial_href: "https://acme.example/charts",
     initial_text: "Powered by Acme Desk",
     initial_src_matches: true,
@@ -203,7 +203,7 @@ test("custom branding API is strictly gated on a commercial license and lets lic
   });
 
   // Custom branding pill animates open on hover and collapses on leave, then hides when cleared.
-  const custom_pill = page.locator("div.aeris_charts-attribution").last();
+  const custom_pill = page.locator("div.charts-attribution").last();
   await custom_pill.hover();
   await expect.poll(async () => (await custom_pill.boundingBox())?.width ?? 0).toBeGreaterThan(90);
   await page.mouse.move(4, 4);
@@ -211,7 +211,7 @@ test("custom branding API is strictly gated on a commercial license and lets lic
 
   const hidden = await page.evaluate(() => {
     window.__brand_test.chart.set_branding(false);
-    const none = window.__brand_test.host.querySelector(".aeris_charts-attribution") === null;
+    const none = window.__brand_test.host.querySelector(".charts-attribution") === null;
     window.__brand_test.chart.remove();
     window.__brand_test.host.remove();
     delete window.__brand_test;
@@ -223,7 +223,7 @@ test("custom branding API is strictly gated on a commercial license and lets lic
 test("general-only charts carry no attribution logo; a financial pane brings it back", async ({ page }) => {
   await page.goto("/");
   const result = await page.evaluate(async () => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:relative;width:350px;height:260px";
     document.body.append(host);
@@ -261,14 +261,14 @@ test("general-only charts carry no attribution logo; a financial pane brings it 
   expect(result.general_only).toBe(0);
   expect(result.mixed_is_financial).toBe(true);
   expect(result.mixed).toBe(1);
-  expect(result.href).toBe("https://aeristerminal.com/");
+  expect(result.href).toBe("https://tickparse.com/");
   expect(result.after_removal).toBe(0);
 });
 
 test("attribution logo sits inside a general bottom pane's plot corner, clear of axis labels", async ({ page }) => {
   await page.goto("/");
   const result = await page.evaluate(async () => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:relative;width:350px;height:370px";
     document.body.append(host);
@@ -309,7 +309,7 @@ test("attribution logo sits inside a general bottom pane's plot corner, clear of
 test("attribution and custom branding pills automatically clear built-in, named, and stacked left price scales", async ({ page }) => {
   await page.goto("/");
   const result = await page.evaluate(async () => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const make_host = () => {
       const host = document.createElement("div");
       host.style.cssText = "position:fixed;left:16px;top:16px;width:480px;height:280px;z-index:10000";
@@ -322,7 +322,7 @@ test("attribution and custom branding pills automatically clear built-in, named,
       { time: 1_700_000_120, value: 210 + offset },
     ];
     const measure_pill = (host, chart) => {
-      const pill = host.querySelector(".aeris_charts-attribution").getBoundingClientRect();
+      const pill = host.querySelector(".charts-attribution").getBoundingClientRect();
       const box = host.getBoundingClientRect();
       return {
         left_gap: pill.left - box.left,

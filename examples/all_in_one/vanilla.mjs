@@ -3,7 +3,7 @@ import {
   create_general_brush_controls,
   create_general_legend,
   create_general_tooltip,
-} from "@aeristerminal/aeris-charts";
+} from "@tickparse/charts";
 
 const container = document.querySelector("#chart");
 if (!(container instanceof HTMLElement)) throw new Error("missing #chart container");

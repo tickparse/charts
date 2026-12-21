@@ -1,4 +1,4 @@
-import { createChart } from "@aeristerminal/aeris-charts";
+import { createChart } from "@tickparse/charts";
 
 const container = document.querySelector("#chart");
 if (!(container instanceof HTMLElement)) throw new Error("missing #chart container");

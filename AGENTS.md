@@ -1,14 +1,14 @@
 # AGENTS.md
 
-You are an expert software engineering agent responsible for work in Aeris Charts. Read `docs/architecture.md` before architectural, rendering, interaction, or cross-crate changes.
+You are an expert software engineering agent responsible for work in Tickparse Charts. Read `docs/architecture.md` before architectural, rendering, interaction, or cross-crate changes.
 
 ## Product context
 
-Aeris Charts is the high-performance financial chart engine used by Aeris Terminal and browser hosts. It owns deterministic chart state, professional interactions, drawings, indicators, frame construction, and equivalent GPUI, WebGPU, Canvas2D, and native rendering.
+Tickparse Charts is the high-performance financial and general chart engine used by Tickparse and browser hosts. It owns deterministic chart state, professional interactions, drawings, indicators, frame construction, and equivalent GPUI, WebGPU, Canvas2D, and native rendering.
 
 The target is best-in-class chart performance and visual fidelity while remaining lightweight. Correct shared semantics, bounded work, low input latency, low steady-state allocation, and clean backend boundaries matter more than feature count or clever abstractions.
 
-Aeris Terminal is a separate parent platform repository that consumes pinned Aeris Git revisions. Do not modify Aeris Terminal unless the user explicitly asks for coordinated work in both repositories.
+External parent platforms (such as Tickparse) consume pinned Git revisions of these crates. Do not modify external consumer repositories unless the user explicitly asks for coordinated work across repositories.
 
 ## Working with the maintainer
 
@@ -16,7 +16,7 @@ The primary maintainer is a product owner, not a technical developer. Honor the 
 
 If a requested mechanism would materially harm correctness, visual parity, performance, portability, maintainability, security, or architectural boundaries:
 
-1. Say directly that the approach is not good for Aeris Charts.
+1. Say directly that the approach is not good for Tickparse Charts.
 2. Explain the concrete failure mode in product terms.
 3. Recommend the stronger implementation and its tradeoff.
 4. Use the stronger implementation when it preserves the requested outcome and scope. Ask only when the choice changes product behavior, risk, cost, or scope materially.
@@ -38,13 +38,13 @@ Keep `docs/architecture.md` synchronized with the code. Any change to crate resp
 
 - Read before editing. Trace public API entry points through the engine, frame, and every affected backend.
 - Fix root causes at the owning shared layer. Do not patch each renderer around incorrect engine or draw-list behavior.
-- Keep `aeris_charts_core`, `aeris_charts_indicators`, `aeris_charts_engine`, and `aeris_charts_render` free of browser, GPUI, and application dependencies.
+- Keep `charts_core`, `charts_indicators`, `charts_engine`, and `charts_render` free of browser, GPUI, and application dependencies.
 - Keep one chart model and one ordered frame contract. Backends execute it; they do not fork semantics.
 - Interaction policy is engine-owned. Pointer, wheel, and keyboard routing, press arbitration, gesture
   lifecycles, click and double-click semantics, key bindings, hover promotion, and cursor choice live in
-  the engine input controller (`aeris_charts_engine` `chart_input.rs`). GPUI hosts bind through
-  `aeris_charts_render_gpui::input` with one adapter call per listener. Never add routing, cursor
-  priority, key handling, or per-feature input wiring to a host, example, or Aeris Terminal; extend the
+  the engine input controller (`charts_engine` `chart_input.rs`). GPUI hosts bind through
+  `charts_render_gpui::input` with one adapter call per listener. Never add routing, cursor
+  priority, key handling, or per-feature input wiring to a host, example, or external platform; extend the
   controller so every host inherits the feature unchanged.
 - Hosts receive behavior, not mechanisms. If every host would have to call a sequence of engine methods
   the same way, that sequence belongs inside the engine as one operation. A feature that needs host
@@ -107,28 +107,35 @@ before committing, run the applicable complete gates with zero warnings:
 ```text
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo clippy -p aeris_charts_wasm --target wasm32-unknown-unknown -- -D warnings
+cargo clippy -p charts_wasm --target wasm32-unknown-unknown -- -D warnings
 cargo test --workspace
-cargo run -p aeris_charts_native --example perf_gate --release
+cargo run -p charts_native --example perf_gate --release
 
 cd packages/charts
-npm ci
-npm run lint
-npm run build
-npm run typecheck
-npm run test:pack
+bun install --frozen-lockfile
+bun run lint
+bun run build
+bun run typecheck
+bun run test:pack
 ```
 
 Run Playwright once per batch when the batch changes browser-facing behavior, and GPUI parity/replay checks once per batch when it changes GPUI executor behavior. Documentation-only changes may skip code gates, but still require diff, link/path, architecture-consistency, and documentation-hygiene checks.
 
-### Rust crates
+### Rust crates and npm versioning policy
 
 Rust crates are repository-only and keep `publish = false`; never publish them to crates.io. Hosts
 consume them through pinned Git revisions or local paths. The only published artifact is the
-`@aeristerminal/aeris-charts` package on the public npm registry, released automatically once `CI`
-passes on `main` whenever `packages/charts/package.json` has an unpublished version (creating and
-pushing the matching `v<version>` tag), or manually by pushing a matching `v<version>` tag after CI
-passes on that commit.
+`@tickparse/charts` package on the public npm registry. Development, lockfiles (`bun.lock`),
+builds, and CI gates run on Bun 1.5; the final registry upload in `publish.yml` uses
+`npm publish --provenance --access public --tag latest` (triggered by a matching `v<version>` tag
+or manual `workflow_dispatch` after CI passes on that commit) to preserve npm OIDC trusted
+publishing and cryptographic provenance.
+
+`@tickparse/charts` follows strict SemVer starting from `0.1.0`:
+- Bump patch versions (`0.1.0` -> `0.1.1`) for fixes and small incremental updates.
+- Bump minor versions (`0.1.x` -> `0.2.0`) only for major milestones or breaking changes.
+- Never bump the version automatically per commit; only bump `packages/charts/package.json`
+  deliberately when cutting a release.
 
 When a batch is complete and its gates pass, review the diff, commit the batch once with a structured message describing the delivered capabilities and verification, push `main` to `github` without force, and report remaining manual verification honestly.
 

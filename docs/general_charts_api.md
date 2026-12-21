@@ -128,7 +128,7 @@ differences for every G12 kind.
 
 Three map kinds ship only in the complete build. The standard build rejects the kinds, their
 `geo`, `geo_points` and `geo_links` inputs and the `map_view` option with
-`complete_build_required` before any engine state changes. Aeris bundles no world geometry:
+`complete_build_required` before any engine state changes. Tickparse Charts bundles no world geometry:
 hosts supply GeoJSON or TopoJSON. Each kind uses an axis-free layout pane and
 `add_layout_series(kind, options, data)`:
 
@@ -216,7 +216,7 @@ Every 3D series of a pane shares one 100-unit axis box (data `x` across, `y` fro
 `beta` above -180 through 180, `distance` 40 to 400 and `orthographic_size` 20 to 400; out-of-range
 values reject the series with `invalid_options`. A later 3D series in the pane joins that camera
 and ignores its own `camera_3d`. ECharts GL adds one unit to `orthographicSize`,
-so its 149 is Aeris's 150.
+so its 149 is the engine's 150.
 
 Dragging inside the plot orbits the camera (a drag across the plot height turns the box two
 radians, as ECharts GL does), the wheel or a pinch moves it closer, and with the pointer over the
@@ -280,7 +280,7 @@ overlapping targets choose the nearest entry, and `+N more` is descriptive only.
 `"insideBottomRight"`, `"insideLeft"`, `"insideRight"` and `"center"` overlay the plot.
 `"left"` and `"right"` reserve a side gutter beyond the axes and paint in the shared
 unscissored axis layer. Side entries stack vertically and fold excess entries into `+N more`.
-`generalLegend.position: { x, y }` anchors the legend's lower-right corner at custom coordinates. `x` is relative to the full chart width and `y` to the general pane's height from its top; each value is a CSS-pixel number or a percentage string such as `"75%"`. This placement reserves no plot space, paints in the unscissored axis layer and ignores `offset`. Recharts measures custom coordinates from its margin-inset chart area (5 CSS px by default); add that margin to an Aeris coordinate when migrating the same visual placement. `generalLegend.offset` adds a bounded CSS-pixel inset at the selected edge for named positions. The default position is `"bottom"`.
+`generalLegend.position: { x, y }` anchors the legend's lower-right corner at custom coordinates. `x` is relative to the full chart width and `y` to the general pane's height from its top; each value is a CSS-pixel number or a percentage string such as `"75%"`. This placement reserves no plot space, paints in the unscissored axis layer and ignores `offset`. Recharts measures custom coordinates from its margin-inset chart area (5 CSS px by default); add that margin to an Tickparse Charts coordinate when migrating the same visual placement. `generalLegend.offset` adds a bounded CSS-pixel inset at the selected edge for named positions. The default position is `"bottom"`.
 It is off by default so hosts that render `create_general_legend` do not show two legends.
 
 General range selection uses `chart.set_general_brush(axis, from_coordinate, to_coordinate)`. The browser sends
@@ -304,7 +304,7 @@ participate in pane/axis lifecycle protection, and round-trip in V2 persistence.
 The general API is additive. Existing financial series, data shapes, pane methods, price-scale
 handles, snake-case methods, and persistence V1 keep their current meaning. In particular,
 `"line"`, `"area"`, `"bar"`, `"histogram"`, `"baseline"`, `"candlestick"`, and `"footprint"`
-remain financial-time series. Aeris must never guess whether a row belongs to the financial or
+remain financial-time series. Tickparse Charts must never guess whether a row belongs to the financial or
 general data domain.
 
 The imperative API remains canonical. Camel-case aliases and the React adapter call
@@ -795,7 +795,7 @@ is the intended value.
 
 ### Statistics families (complete build)
 
-Twelve statistics kinds ship only in the complete build (`@aeristerminal/aeris-charts/complete`);
+Twelve statistics kinds ship only in the complete build (`@tickparse/charts/complete`);
 the standard build rejects them with `complete_build_required` before any engine state changes.
 The standard build rejects the `stats` options object and matrix data (`matrix_row` records and
 `general_matrix_columns`) the same way, its `options()` snapshots omit `stats`, and restoring V2
@@ -1149,7 +1149,7 @@ Additional rules:
 - Stacked series require the same stack ID, axis IDs, category keys, orientation, and baseline.
   Grouped series require the same category registry but may use separate compatible Y axes.
 - Polar series share only when their angular category order and radial-domain semantics agree.
-- Incompatible additions fail with `invalid_options`; Aeris never moves the series implicitly or
+- Incompatible additions fail with `invalid_options`; Tickparse Charts never moves the series implicitly or
   creates a hidden chart engine.
 
 ## Shared behavior required of every general series

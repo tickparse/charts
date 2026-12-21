@@ -4,10 +4,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PNG } from "pngjs";
 
-// Maintainer-run phase-closure evidence: saves side-by-side Aeris and pinned Recharts 3.10.1 PNGs
+// Maintainer-run phase-closure evidence: saves side-by-side subject and pinned Recharts 3.10.1 PNGs
 // for every matrix row. It writes into the ignored target/ directory and is opt-in so the normal
 // suite never produces review artifacts.
-test.skip(!process.env.AERIS_G8_SCREENSHOTS, "set AERIS_G8_SCREENSHOTS=1 to capture review screenshots");
+test.skip(!process.env.CHARTS_G8_SCREENSHOTS, "set CHARTS_G8_SCREENSHOTS=1 to capture review screenshots");
 test.use({ deviceScaleFactor: 1, viewport: { width: 1600, height: 1200 } });
 test.setTimeout(240_000);
 
@@ -20,13 +20,13 @@ const variants = [
   { id: "small", w: 220, h: 130, theme: "light" },
   { id: "large", w: 700, h: 370, theme: "light" },
   { id: "long-labels", w: 350, h: 185, theme: "light", labels: "long" },
-  { id: "dark", w: 350, h: 185, theme: "dark", aeris_only: true },
-  { id: "dark-small", w: 220, h: 130, theme: "dark", aeris_only: true },
+  { id: "dark", w: 350, h: 185, theme: "dark", engine_only: true },
+  { id: "dark-small", w: 220, h: 130, theme: "dark", engine_only: true },
   { id: "hover", w: 350, h: 185, theme: "light", active: "hover" },
   { id: "focus", w: 350, h: 185, theme: "light", active: "focus" },
 ];
 
-// Aeris scenes mirror each Recharts Evidence block in fixture order.
+// subject scenes mirror each Recharts Evidence block in fixture order.
 const row_scenes = {
   "standalone-composed": ["standard", "composed"],
   "paths-points": ["standard", "area", "error_bar", "range_area", "step_gaps", "scatter", "bubble",
@@ -86,8 +86,8 @@ function stack_pair(top, bottom) {
   return PNG.sync.write(out);
 }
 
-async function build_aeris({ scenes, w, h, theme, labels }) {
-  const api = await import("/dist/aeris_charts_financial.js");
+async function build_subject({ scenes, w, h, theme, labels }) {
+  const api = await import("/dist/charts_financial.js");
   window.__g8_shots?.cleanup();
   await document.fonts.ready;
   const dark = theme === "dark";
@@ -400,7 +400,7 @@ for (const row of matrix.rows) {
       const per_variant = path.join(directory, variant.id);
       fs.mkdirSync(per_variant, { recursive: true });
       let recharts_png = null;
-      if (!variant.aeris_only) {
+      if (!variant.engine_only) {
         const query = new URLSearchParams({ case: row.id, w: String(variant.w), h: String(variant.h) });
         if (variant.labels) query.set("labels", variant.labels);
         await page.goto(`/g1_recharts_reference.html?${query}`);
@@ -435,13 +435,13 @@ for (const row of matrix.rows) {
       }
       await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
       await page.waitForFunction(() => window.__chart?.backend?.() !== undefined);
-      const built = await page.evaluate(build_aeris,
+      const built = await page.evaluate(build_subject,
         { scenes, w: variant.w, h: variant.h, theme: variant.theme, labels: variant.labels ?? null });
       report.push({ variant: variant.id, ...built });
       const background = variant.theme === "dark" ? [11, 15, 23, 255] : [255, 255, 255, 255];
-      let aeris_png;
+      let subject_png;
       if (!variant.active) {
-        aeris_png = await page.locator(".g8-shot-chart").screenshot();
+        subject_png = await page.locator(".g8-shot-chart").screenshot();
       } else {
         const hosts = page.locator(".g8-shot-host");
         const shots = [];
@@ -458,15 +458,15 @@ for (const row of matrix.rows) {
           await settle(page);
           await page.waitForTimeout(120);
           shots.push(await host.screenshot());
-          fs.writeFileSync(path.join(per_variant, `${i}-aeris.png`), shots.at(-1));
+          fs.writeFileSync(path.join(per_variant, `${i}-subject.png`), shots.at(-1));
           await page.mouse.move(0, 0);
           await page.evaluate(() => document.activeElement?.blur?.());
         }
-        aeris_png = tile(shots, 760, 8, background);
+        subject_png = tile(shots, 760, 8, background);
       }
-      fs.writeFileSync(path.join(directory, `${variant.id}-aeris.png`), aeris_png);
+      fs.writeFileSync(path.join(directory, `${variant.id}-subject.png`), subject_png);
       if (recharts_png) {
-        fs.writeFileSync(path.join(directory, `${variant.id}-pair.png`), stack_pair(aeris_png, recharts_png));
+        fs.writeFileSync(path.join(directory, `${variant.id}-pair.png`), stack_pair(subject_png, recharts_png));
       }
       await page.evaluate(() => window.__g8_shots?.cleanup());
     }

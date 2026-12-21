@@ -793,9 +793,9 @@ test("hovering a rectangle offers inline text at the right middle without select
   expect(pixel_diff(idle, await label())).toBe(0);
   await page.mouse.move(x, y);
   await page.mouse.click(x, y);
-  const editor = page.locator("#aeris_charts-text-input");
+  const editor = page.locator("#charts-text-input");
   await expect(editor).toHaveCount(1);
-  await expect(page.locator("#aeris_charts-text-caret")).toHaveCSS("background-color", "rgb(37, 99, 235)");
+  await expect(page.locator("#charts-text-caret")).toHaveCSS("background-color", "rgb(37, 99, 235)");
   await page.keyboard.type("Zone");
   await page.keyboard.press("Enter");
   await expect(editor).toHaveCount(0);
@@ -827,7 +827,7 @@ test("an empty trend line offers direct inline text entry at its configured slot
   const gap_free = await capture(page);
   // Hover alone never opens the prompt; the first click selects the line and shows it.
   await page.mouse.click(slot.x, slot.y);
-  await expect(page.locator("#aeris_charts-text-input")).toHaveCount(0);
+  await expect(page.locator("#charts-text-input")).toHaveCount(0);
   await page.mouse.move(slot.x + 1, slot.y);
   await settle_frames(page);
   const hovered = await capture(page);
@@ -854,7 +854,7 @@ test("an empty trend line offers direct inline text entry at its configured slot
   expect(gap_width(gap_free), "a hovered, unselected line stays unbroken").toBeLessThan(3);
 
   await page.mouse.click(slot.x, slot.y);
-  const editor = page.locator("#aeris_charts-text-input");
+  const editor = page.locator("#charts-text-input");
   await expect(editor).toBeVisible();
   await settle_frames(page);
   const caret_gap = gap_width(await capture(page));
@@ -1767,14 +1767,14 @@ test("changing style mid-edit never wipes the typed text; font size control appl
   await page.click('#tool_rail [data-panel-target="drawings"]');
   await page.click("#drawings_group [data-tool='text']");
   await page.mouse.click(p.x + offset.left, p.y + offset.top);
-  const editor = page.locator("#chart_container #aeris_charts-text-input");
+  const editor = page.locator("#chart_container #charts-text-input");
   await expect(editor).toBeVisible();
   await editor.fill("keep me");
   // Change the weight like a real user (focusing the toolbar input blurs the editor, which
   // commits the text first; the change then applies the style) — the text must survive.
   await page.evaluate(() => document.getElementById("drawing_weight").focus());
   await page.selectOption("#drawing_weight", "700");
-  await expect(page.locator("#chart_container #aeris_charts-text-editor")).toHaveCount(0);
+  await expect(page.locator("#chart_container #charts-text-editor")).toHaveCount(0);
   const options = await page.evaluate(() => window.__chart.drawings()[0].options());
   expect(options.text).toBe("keep me");
   expect(options.text_weight).toBe(700);
@@ -1795,7 +1795,7 @@ test("changing style mid-edit never wipes the typed text; font size control appl
   await page.mouse.click(p.x + offset.left, p.y + offset.top); // first click: select only
   await settle_frames(page);
   expect(await page.evaluate(() => window.__chart.selected_drawing())).not.toBeNull();
-  await expect(page.locator("#chart_container #aeris_charts-text-editor")).toHaveCount(0);
+  await expect(page.locator("#chart_container #charts-text-editor")).toHaveCount(0);
   const synced = await page.evaluate(() => ({
     weight: document.getElementById("drawing_weight").value,
     size: document.getElementById("drawing_text_size").value,
@@ -1888,10 +1888,10 @@ test("tool customization templates new drawings and applies live to the selected
   ));
   await page.mouse.move(label_x + offset.left, label_y + offset.top);
   await page.mouse.click(label_x + offset.left, label_y + offset.top);
-  const editor = page.locator("#aeris_charts-text-input");
+  const editor = page.locator("#charts-text-input");
   await expect(editor).toBeFocused();
   expect(await editor.evaluate((el) => getComputedStyle(el).opacity)).toBe("0");
-  expect(await page.locator("#aeris_charts-text-caret").evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(255, 0, 255)");
+  expect(await page.locator("#charts-text-caret").evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(255, 0, 255)");
   await page.keyboard.press("Escape");
 
   // Live-apply: with the drawing selected, changing the settings updates it in place.
@@ -1955,12 +1955,12 @@ test("trend labels rotate, reverse, template alignment, and never inherit text-t
   }
   expect(configured_red_pixels, "the real WebGPU prompt uses configured text RGB, not gray").toBeGreaterThan(5);
   await page.mouse.click(slot.x + offset.left, slot.y + offset.top);
-  const editor = page.locator("#chart_container #aeris_charts-text-input");
+  const editor = page.locator("#chart_container #charts-text-input");
   await expect(editor).toBeFocused();
-  const wrap = page.locator("#chart_container #aeris_charts-text-editor");
+  const wrap = page.locator("#chart_container #charts-text-editor");
   expect(await editor.evaluate((el) => getComputedStyle(el).fontSize)).toBe("14px");
   expect(await editor.evaluate((el) => getComputedStyle(el).opacity)).toBe("0");
-  expect(await page.locator("#aeris_charts-text-caret")).toBeVisible();
+  expect(await page.locator("#charts-text-caret")).toBeVisible();
   const editor_angle = () => wrap.evaluate((el) => Number(el.style.transform.match(/rotate\(([-\d.e]+)rad\)/)?.[1]));
   expect(await editor_angle()).toBeCloseTo(slot.angle, 6);
   await editor.fill("owned trend label");
@@ -2040,11 +2040,11 @@ test("text tool: press places and opens typing mode; typing commits; leaving emp
   await page.evaluate(() => window.__chart.set_drawing_tool("text"));
   await page.mouse.click(p.x, p.y);
   // Typing mode: borderless caret overlay; the engine's focus border is the only outline.
-  const wrap = page.locator("#chart_container #aeris_charts-text-editor");
+  const wrap = page.locator("#chart_container #charts-text-editor");
   await expect(wrap).toBeVisible();
-  const editor = wrap.locator("#aeris_charts-text-input");
+  const editor = wrap.locator("#charts-text-input");
   await expect(editor).toBeFocused();
-  await expect(page.locator("#aeris_charts-text-preview")).toHaveCount(0);
+  await expect(page.locator("#charts-text-preview")).toHaveCount(0);
   expect(await wrap.evaluate((el) => getComputedStyle(el).borderStyle)).toBe("none");
   // Focus border stays on the canvas (primary blue ring) — not a DOM handoff.
   const blue_ring = (png) => count_color(crop_around(png, p.x * PR, p.y * PR, 130, 40), BLUE, 40);
@@ -2057,7 +2057,7 @@ test("text tool: press places and opens typing mode; typing commits; leaving emp
   await editor.fill("engine label");
   await page.keyboard.press("Enter");
   await settle_frames(page);
-  await expect(page.locator("#chart_container #aeris_charts-text-editor")).toHaveCount(0);
+  await expect(page.locator("#chart_container #charts-text-editor")).toHaveCount(0);
   const list = await drawings(page);
   expect(list).toHaveLength(1);
   expect((await page.evaluate(() => window.__chart.drawings()[0].options())).text).toBe("engine label");
@@ -2065,7 +2065,7 @@ test("text tool: press places and opens typing mode; typing commits; leaving emp
   // Leaving empty (Escape on a fresh placement) removes the drawing — no "Add text" left behind.
   await page.evaluate(() => window.__chart.set_drawing_tool("text"));
   await page.mouse.click(p.x + 80, p.y);
-  await expect(page.locator("#chart_container #aeris_charts-text-input")).toBeVisible();
+  await expect(page.locator("#chart_container #charts-text-input")).toBeVisible();
   await page.keyboard.press("Escape");
   await settle_frames(page);
   expect(await drawings(page)).toHaveLength(1);
@@ -2089,7 +2089,7 @@ test("inline editor caret follows engine geometry for aligned and rotated labels
         text: "Caret parity", text_h_align: align, text_size: 19, text_weight: 700, text_italic: true,
       });
       window.__chart.open_text_editor(drawing);
-      const editor = document.querySelector("#aeris_charts-text-input");
+      const editor = document.querySelector("#charts-text-input");
       const selection = window.getSelection();
       const range = document.createRange();
       range.setStart(editor.firstChild, 3);
@@ -2098,8 +2098,8 @@ test("inline editor caret follows engine geometry for aligned and rotated labels
       selection.addRange(range);
       editor.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "ArrowLeft" }));
       const expected = JSON.parse(window.__chart.wasm.drawing_text_edit_layout_json());
-      const wrap = document.querySelector("#aeris_charts-text-editor");
-      const caret = document.querySelector("#aeris_charts-text-caret");
+      const wrap = document.querySelector("#charts-text-editor");
+      const caret = document.querySelector("#charts-text-caret");
       return {
         expected,
         left: parseFloat(wrap.style.left), top: parseFloat(wrap.style.top),
@@ -2129,12 +2129,12 @@ test("Shift+Enter breaks drawing text into lines, Enter commits them, and paste 
     const drawing = window.__chart.add_drawing("text", [{ logical: l0, price: p_mid }], { text: "" });
     window.__chart.open_text_editor(drawing);
   }, s);
-  const editor = page.locator("#chart_container #aeris_charts-text-input");
+  const editor = page.locator("#chart_container #charts-text-input");
   await expect(editor).toBeFocused();
   const layout = () => page.evaluate(() => JSON.parse(window.__chart.wasm.drawing_text_edit_layout_json()));
   await page.keyboard.type("Entry");
   await page.keyboard.press("Shift+Enter");
-  await expect(page.locator("#chart_container #aeris_charts-text-editor"), "Shift+Enter keeps editing").toHaveCount(1);
+  await expect(page.locator("#chart_container #charts-text-editor"), "Shift+Enter keeps editing").toHaveCount(1);
   let current = await layout();
   expect([current.line_count, current.caret_line], "a trailing break opens an empty second line").toEqual([2, 1]);
   await page.keyboard.type("Stop");
@@ -2143,8 +2143,8 @@ test("Shift+Enter breaks drawing text into lines, Enter commits them, and paste 
   expect(current.height).toBeCloseTo(2 * current.line_height, 6);
   // The DOM caret sits on the engine's caret line, inside a wrap at the block's top edge.
   const dom = await page.evaluate(() => ({
-    wrap_top: parseFloat(document.querySelector("#aeris_charts-text-editor").style.top),
-    caret_top: parseFloat(document.querySelector("#aeris_charts-text-caret").style.top),
+    wrap_top: parseFloat(document.querySelector("#charts-text-editor").style.top),
+    caret_top: parseFloat(document.querySelector("#charts-text-caret").style.top),
     dpr: window.devicePixelRatio,
   }));
   const snap_tolerance = 1 / dom.dpr + 1e-6;
@@ -2154,7 +2154,7 @@ test("Shift+Enter breaks drawing text into lines, Enter commits them, and paste 
 
   await page.keyboard.press("Enter");
   await settle_frames(page);
-  await expect(page.locator("#chart_container #aeris_charts-text-editor")).toHaveCount(0);
+  await expect(page.locator("#chart_container #charts-text-editor")).toHaveCount(0);
   expect((await page.evaluate(() => window.__chart.drawings()[0].options())).text).toBe("Entry\nStop");
 
   // Reopening keeps both lines; a pasted Windows line break lands as one newline, never markup.
@@ -2184,7 +2184,7 @@ test("text tool: first click selects (focus border), a second click opens typing
   }, s);
   await settle_frames(page);
   const p = await spot(page, s.l0, s.p_mid);
-  const editor = page.locator("#chart_container #aeris_charts-text-input");
+  const editor = page.locator("#chart_container #charts-text-input");
 
   // the public reference's two-step model: the first click only SELECTS — no editor, the drawing
   // becomes selected, and the engine's focus border (primary blue ring) paints around the
@@ -2211,12 +2211,12 @@ test("text tool: first click selects (focus border), a second click opens typing
   expect(ink.fill).toBe("rgba(0, 0, 0, 0)");
   expect(ink.caret).toBe("rgba(0, 0, 0, 0)");
   expect(ink.opacity).toBe("0");
-  await expect(page.locator("#aeris_charts-text-caret")).toBeVisible();
+  await expect(page.locator("#charts-text-caret")).toBeVisible();
   // Escape discards the edit.
   await editor.fill("discarded");
   await page.keyboard.press("Escape");
   await settle_frames(page);
-  await expect(page.locator("#chart_container #aeris_charts-text-editor")).toHaveCount(0);
+  await expect(page.locator("#chart_container #charts-text-editor")).toHaveCount(0);
   expect((await page.evaluate(() => window.__chart.drawings()[0].options())).text).toBe("source");
   // Still selected after the cancelled edit: ONE click re-enters typing mode.
   await page.mouse.click(p.x, p.y);
@@ -2271,10 +2271,10 @@ test("empty text paints nothing on the chart; leaving edit without typing remove
   ).toBe(0);
   // Empty text: first click opens typing mode (no ink to focus). Leaving without typing removes it.
   await page.mouse.click(p.x, p.y);
-  const editor = page.locator("#chart_container #aeris_charts-text-input");
+  const editor = page.locator("#chart_container #charts-text-input");
   await expect(editor).toBeVisible();
   await expect(editor).toHaveText("");
-  await expect(page.locator("#aeris_charts-text-preview")).toHaveCount(0);
+  await expect(page.locator("#charts-text-preview")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await settle_frames(page);
   expect(await drawings(page)).toHaveLength(0);
@@ -2301,7 +2301,7 @@ test("text drawing moves freely in both directions with a body drag", async ({ p
   // Clicking the label afterwards still opens typing mode (movement does not eat the click).
   const moved_p = { x: p.x + 45, y: p.y - 25 };
   await page.mouse.click(moved_p.x, moved_p.y);
-  await expect(page.locator("#chart_container #aeris_charts-text-input")).toBeVisible();
+  await expect(page.locator("#chart_container #charts-text-input")).toBeVisible();
   await page.keyboard.press("Escape");
 });
 
@@ -2316,10 +2316,10 @@ test("the editor tracks its anchor through wheel zoom and scroll (no displacemen
   // Two-step: first click selects, second opens typing mode.
   await page.mouse.click(p.x, p.y);
   await page.mouse.click(p.x, p.y);
-  const editor = page.locator("#chart_container #aeris_charts-text-input");
+  const editor = page.locator("#chart_container #charts-text-input");
   await expect(editor).toBeVisible();
   const text_center = () => page.evaluate(() => {
-    const editor = document.querySelector("#aeris_charts-text-input");
+    const editor = document.querySelector("#charts-text-input");
     const range = document.createRange();
     range.selectNodeContents(editor);
     const r = range.getBoundingClientRect();
@@ -2363,11 +2363,11 @@ test("typing mode keeps the text pixel-anchored (no shift, same size) as it grow
   // Two-step: first click selects, second opens typing mode.
   await page.mouse.click(p.x, p.y);
   await page.mouse.click(p.x, p.y);
-  const editor = page.locator("#chart_container #aeris_charts-text-input");
+  const editor = page.locator("#chart_container #charts-text-input");
   await expect(editor).toBeVisible();
   // The editable's REAL text rect (Range) vs the engine anchor — the calibration's contract.
   const metrics = () => page.evaluate(() => {
-    const editor = document.querySelector("#aeris_charts-text-input");
+    const editor = document.querySelector("#charts-text-input");
     const range = document.createRange();
     range.selectNodeContents(editor);
     const r = range.getBoundingClientRect();
@@ -2431,10 +2431,10 @@ test("typing mode matches the committed render: exact size and baseline (no jump
   // Two-step: first click selects, second opens typing mode.
   await page.mouse.click(p.x, p.y);
   await page.mouse.click(p.x, p.y);
-  const editor = page.locator("#chart_container #aeris_charts-text-input");
+  const editor = page.locator("#chart_container #charts-text-input");
   await expect(editor).toBeVisible();
   const probe = await page.evaluate(() => {
-    const editor = document.querySelector("#aeris_charts-text-input");
+    const editor = document.querySelector("#charts-text-input");
     // The editor's own baseline, via the same zero-size inline-probe the package uses.
     const span = document.createElement("span");
     span.style.display = "inline-block";
@@ -2463,10 +2463,10 @@ test("empty typing mode is a blank caret box (no Add text ghost)", async ({ page
   await settle_frames(page);
   const p = await spot(page, s.l0, s.p_mid);
   await page.mouse.click(p.x, p.y);
-  const editor = page.locator("#chart_container #aeris_charts-text-input");
+  const editor = page.locator("#chart_container #charts-text-input");
   await expect(editor).toBeVisible();
   await expect(editor).toHaveText("");
-  await expect(page.locator("#aeris_charts-text-preview")).toHaveCount(0);
+  await expect(page.locator("#charts-text-preview")).toHaveCount(0);
   const font_size = await editor.evaluate((el) => getComputedStyle(el).fontSize);
   expect(font_size).toBe("14px");
   await page.keyboard.press("Escape");

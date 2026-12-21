@@ -1,6 +1,6 @@
 // Bubble and flow maps over the choropleth row's regions, using the pinned ECharts 6.1.0 `geo`
 // component with a `scatter` series (value-sized symbols) and a `lines` series (curved flows
-// with arrowheads). Aeris anchors marks to feature centroids or longitude/latitude positions,
+// with arrowheads). subject anchors marks to feature centroids or longitude/latitude positions,
 // projects them through the base map's d3-geo projection and draws flows as great-circle arcs;
 // ECharts draws longitude/latitude linearly with its 0.75 aspect scale and bends lines by
 // `curveness`, so marks match by anchor order, size order and arrow direction, not by pixel
@@ -22,7 +22,7 @@ export const links = [
 export const mark_color = "#ee6666";
 
 // ECharts takes coordinates, so each feature anchor resolves to the vertex mean of its first
-// outer ring, close to the spherical centroid Aeris uses for these small regions.
+// outer ring, close to the spherical centroid subject uses for these small regions.
 const anchor = (at) => {
   if (Array.isArray(at)) return at;
   const geometry = geojson.features.find((feature) => feature.id === at).geometry;

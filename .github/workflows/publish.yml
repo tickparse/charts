@@ -3,10 +3,7 @@ name: Publish
 on:
   push:
     tags: ["v*"]
-  workflow_run:
-    workflows: ["CI"]
-    branches: [main]
-    types: [completed]
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
@@ -24,25 +21,21 @@ concurrency:
 jobs:
   package:
     name: npm publish
-    if: >-
-      github.event_name == 'push' ||
-      (github.event_name == 'workflow_run' &&
-       github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.event == 'push' &&
-       github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.ref }}
           fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
       - name: Check release status
         id: release
         shell: bash
         env:
-          RELEASE_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          RELEASE_SHA: ${{ github.sha }}
         run: |
-          version=$(node -e "process.stdout.write(require('./packages/charts/package.json').version)")
+          version=$(bun -e "process.stdout.write(require('./packages/charts/package.json').version)")
           tag="v${version}"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
@@ -53,23 +46,8 @@ jobs:
               echo "tag ${GITHUB_REF_NAME} does not match package ${tag}" >&2
               exit 1
             fi
-            echo "should_publish=true" >> "$GITHUB_OUTPUT"
-            exit 0
           fi
 
-          if git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
-            echo "Tag ${tag} already exists; skipping auto-publish."
-            echo "should_publish=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          if npm view "@aeristerminal/aeris-charts@${version}" version --registry=https://registry.npmjs.org >/dev/null 2>&1; then
-            echo "@aeristerminal/aeris-charts@${version} is already published on npm; skipping auto-publish."
-            echo "should_publish=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          echo "New unpublished version ${version} detected on main after CI success; proceeding to publish."
           echo "should_publish=true" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@master
         if: steps.release.outputs.should_publish == 'true'
@@ -83,14 +61,14 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-          scope: "@aeristerminal"
+          scope: "@tickparse"
       - name: Install wasm-pack
         if: steps.release.outputs.should_publish == 'true'
         run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
       - name: Install package deps
         if: steps.release.outputs.should_publish == 'true'
         working-directory: packages/charts
-        run: npm ci
+        run: bun install --frozen-lockfile
       - name: Verify source passed CI
         if: steps.release.outputs.should_publish == 'true'
         shell: bash
@@ -116,7 +94,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_SHA: ${{ steps.release.outputs.sha }}
-      - name: Publish latest (prepublishOnly rebuilds + pack-smokes first)
+      - name: Publish latest (prepublishOnly rebuilds + pack-smokes with Bun first; npm publishes with OIDC provenance)
         if: steps.release.outputs.should_publish == 'true'
         working-directory: packages/charts
         # Trusted publishing authenticates through the id-token permission. NPM_TOKEN is only needed
@@ -125,7 +103,7 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - name: Create and push release tag
-        if: steps.release.outputs.should_publish == 'true' && github.event_name == 'workflow_run'
+        if: steps.release.outputs.should_publish == 'true' && github.event_name == 'workflow_dispatch'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

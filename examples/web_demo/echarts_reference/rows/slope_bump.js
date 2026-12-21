@@ -11,7 +11,7 @@ export const slope = [
 export const periods = ["2024", "2025"];
 export const quarters = ["Q1", "Q2", "Q3", "Q4", "Q5"];
 export const bump = [
-  { title: "Aeris", color: "#4c8bf5", values: [18, 24, 31, 36, 41] },
+  { title: "subject", color: "#4c8bf5", values: [18, 24, 31, 36, 41] },
   { title: "Nimbus", color: "#28b7a4", values: [26, 27, 25, 29, 33] },
   { title: "Vector", color: "#e4a11b", values: [31, 22, 28, 24, 21] },
   { title: "Orbit", color: "#e46f61", values: [12, 15, 19, 17, 26] },

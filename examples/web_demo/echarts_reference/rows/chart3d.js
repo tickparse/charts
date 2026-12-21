@@ -1,10 +1,10 @@
 // 3D bar, scatter, line and surface charts through the pinned ECharts GL 2.1.0 extension on
 // ECharts 6.1.0 (`grid3D` with its default `viewControl`: alpha 20, beta 40, distance 200,
-// perspective). Aeris ports the grid3D box (100 units per side, data `y` from near to far) and
+// perspective). subject ports the grid3D box (100 units per side, data `y` from near to far) and
 // the OrbitControl camera, so a data point projects to the same normalized screen offset in
-// both: `g14_3d.spec.mjs` fits the Aeris scatter symbol centers to the ECharts GL camera
+// both: `g14_3d.spec.mjs` fits the subject scatter symbol centers to the ECharts GL camera
 // projection of the same points. ECharts GL renders through WebGL with lambert shading and a
-// depth buffer; Aeris shades and depth-sorts triangles in the engine, so the colors and edges
+// depth buffer; subject shades and depth-sorts triangles in the engine, so the colors and edges
 // are compared by eye, not pixel by pixel.
 export const series_color = "#5470c6";
 
@@ -25,15 +25,15 @@ export const scatter = [
   { x: 10, y: 5, z: 9, label: "D" },
 ];
 export const scatter_size = 12;
-// ECharts GL adds one unit to grid3D's `orthographicSize`, so 149 there is 150 in Aeris.
-export const orthographic = { echarts_size: 149, aeris_size: 150, alpha: 35, beta: -60 };
+// ECharts GL adds one unit to grid3D's `orthographicSize`, so 149 there is 150 in subject.
+export const orthographic = { echarts_size: 149, engine_size: 150, alpha: 35, beta: -60 };
 
 export const helix = Array.from({ length: 41 }, (_, index) => {
   const t = index / 40 * 4 * Math.PI;
   return { x: Math.cos(t), y: Math.sin(t), z: t };
 });
 
-// ECharts GL samples `equation` on `x` and `y` from `min` through `max` by `step`; Aeris takes
+// ECharts GL samples `equation` on `x` and `y` from `min` through `max` by `step`; subject takes
 // the same grid as positions and row-major heights.
 export const surface_range = { min: -1, max: 1, step: 0.125 };
 export const surface_height = (x, y) => Math.sin(x * Math.PI) * Math.cos(y * Math.PI);

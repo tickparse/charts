@@ -272,7 +272,7 @@ test("callback errors fault once; re-entrant chart calls return a typed error", 
     source.update({ time: 1701000180, value: 4 });
     return { faults, calls, reentrant, reentrantCalls, values: output.data(), usable: chart.backend(), binding: output.id };
   });
-  expect(result.reentrant).toEqual({ name: "AerisChartsError", code: "reentrant_call" });
+  expect(result.reentrant).toEqual({ name: "ChartError", code: "reentrant_call" });
   expect(result.reentrantCalls).toEqual(Array(3).fill("reentrant_call"));
   expect(result.faults).toEqual([{ binding: result.binding, message: "study failed" }]);
   expect(result.calls).toBe(2);
@@ -421,7 +421,7 @@ test("definitions, parameters, and worker API reject invalid input", async ({ pa
     for (const params of [{ period: 0 }, { period: 2.5 }, { missing: 2 }]) {
       try { chart.add_custom_study("test.valid", source, params); } catch (error) { errors.push(error.code); }
     }
-    const { offscreen_chart } = await import("/dist/aeris_charts_financial.js");
+    const { offscreen_chart } = await import("/dist/charts_financial.js");
     // Unsupported methods do not access worker state or mutate its chart.
     const worker = Object.create(offscreen_chart.prototype);
     for (const method of ["register_custom_study", "add_custom_study"]) {
@@ -463,7 +463,7 @@ test("live offscreen worker rejects custom studies without mutating its chart", 
       worker.terminate();
     }
   });
-  expect(result.response.errors).toEqual(Array(2).fill({ name: "AerisChartsError", code: "unsupported" }));
+  expect(result.response.errors).toEqual(Array(2).fill({ name: "ChartError", code: "unsupported" }));
   expect(result.response.series_ids).toEqual(result.before);
 });
 
@@ -471,7 +471,7 @@ test("V3 import reports pending custom studies and activates after registration"
   await page.goto("/?backend=canvas2d");
   await page.waitForFunction(() => window.__chart?.backend?.() !== undefined);
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const original = window.__chart;
     const definition = {
       type: "test.persist", version: 1, title: "Persistent",
@@ -517,7 +517,7 @@ test("SMA, EMA and custom studies retain definitions and values in one layout", 
   await page.goto("/?backend=canvas2d");
   await page.waitForFunction(() => window.__chart?.backend?.() !== undefined);
   const result = await page.evaluate(async () => {
-    const { create_chart } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart } = await import("/dist/charts_financial.js");
     const chart = window.__chart;
     const source = chart.add_series("candlestick");
     const rows = Array.from({ length: 40 }, (_, i) => ({

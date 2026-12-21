@@ -9,7 +9,7 @@ const NON_TEXT_AA = 3;
 async function mount(page, theme) {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   return page.evaluate(async (theme) => {
-    const { create_chart, create_general_legend, create_general_tooltip } = await import("/dist/aeris_charts_financial.js");
+    const { create_chart, create_general_legend, create_general_tooltip } = await import("/dist/charts_financial.js");
     const scope = document.createElement("div");
     scope.dataset.theme = theme;
     scope.style.cssText = "position:fixed;left:0;top:0;width:640px;height:440px;z-index:10000;background:var(--surface-primary);color:var(--text-primary)";
@@ -149,9 +149,9 @@ for (const theme of ["light", "dark"]) {
     report.tooltip = await tooltip.evaluate((element) => {
       const pair = (node) => window.__contrast_pair(node);
       return {
-        heading: pair(element.querySelector(".aeris_charts-tooltip__timestamp")),
-        label: pair(element.querySelector(".aeris_charts-tooltip__label")),
-        value: pair(element.querySelector(".aeris_charts-tooltip__value")),
+        heading: pair(element.querySelector(".charts-tooltip__timestamp")),
+        label: pair(element.querySelector(".charts-tooltip__label")),
+        value: pair(element.querySelector(".charts-tooltip__value")),
       };
     });
 

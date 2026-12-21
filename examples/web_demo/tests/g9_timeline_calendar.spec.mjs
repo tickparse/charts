@@ -4,7 +4,7 @@ import calendar_row, { days, probes, week_start } from "../echarts_reference/row
 import marimekko_row, { cells, rects } from "../echarts_reference/rows/marimekko.js";
 
 // G9 timeline, calendar and mosaic families against pinned Apache ECharts 6.1.0. Each pair reads
-// ECharts geometry through `convertToPixel` and Aeris geometry through public exact layout hits,
+// ECharts geometry through `convertToPixel` and subject geometry through public exact layout hits,
 // then compares the normalized positions both libraries derive from the same data.
 
 const panel = (row) => row.charts[0];
@@ -14,11 +14,11 @@ async function echarts_page(page, row) {
   await page.waitForFunction(() => window.__echarts_reference_ready === true);
 }
 
-/** Exact-hit bounding boxes by item id for one Aeris layout chart sized like the ECharts panel. */
-async function aeris_bounds(page, { kind, data, color, width, height, step, keep_chart = false }) {
+/** Exact-hit bounding boxes by item id for one subject layout chart sized like the ECharts panel. */
+async function subject_bounds(page, { kind, data, color, width, height, step, keep_chart = false }) {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   return page.evaluate(async ({ kind, data, color, width, height, step, keep_chart }) => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.id = "g9-host";
     host.style.cssText = `position:fixed;left:0;top:0;width:${width}px;height:${height}px;z-index:10000;background:#fff`;
@@ -75,14 +75,14 @@ test("Gantt bars, milestones and rows match the pinned ECharts custom-series sch
   }, { tasks, task_rows });
   await save_png(info, "echarts-gantt.png", `data:image/png;base64,${(await page.locator("[data-chart=gantt]").screenshot()).toString("base64")}`);
 
-  const aeris = await aeris_bounds(page, {
+  const subject = await subject_bounds(page, {
     kind: "gantt", data: { type: "gantt", tasks, now }, color: "#5470c6",
     width: chart.width, height: chart.height, step: 1,
   });
-  await save_png(info, "aeris-gantt.png", aeris.image);
+  await save_png(info, "subject-gantt.png", subject.image);
   const milestone = (task) => task.start === task.end;
   const measured = tasks.map((task) => {
-    const box = aeris.bounds[task.id];
+    const box = subject.bounds[task.id];
     expect(box, task.id).toBeDefined();
     const [x, y] = center(box);
     return { id: task.id, start: milestone(task) ? x : box.min_x, end: milestone(task) ? x : box.max_x + 1, y };
@@ -106,9 +106,9 @@ test("Gantt bars, milestones and rows match the pinned ECharts custom-series sch
     expect(Math.abs(entry.start - expected[index].start), `${entry.id} start`).toBeLessThan(0.01);
     expect(Math.abs(entry.end - expected[index].end), `${entry.id} end`).toBeLessThan(0.01);
   }
-  expect(aeris.snapshot.total).toBe(tasks.length);
-  expect(aeris.snapshot.items[2]).toMatchObject({ element: "task", id: "signoff", label: expect.stringContaining("Milestone") });
-  expect(aeris.snapshot.items[1].label).toContain("60% complete");
+  expect(subject.snapshot.total).toBe(tasks.length);
+  expect(subject.snapshot.items[2]).toMatchObject({ element: "task", id: "signoff", label: expect.stringContaining("Milestone") });
+  expect(subject.snapshot.items[1].label).toContain("60% complete");
 });
 
 test("bounded Gantt rows scroll by wheel and reveal keyboard-focused tasks", async ({ page }) => {
@@ -118,7 +118,7 @@ test("bounded Gantt rows scroll by wheel and reveal keyboard-focused tasks", asy
     progress: 0.5, dependencies: index > 0 ? [`t${index - 1}`] : [],
   }));
   const before = await page.evaluate(async (tasks) => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.id = "g9-scroll-host";
     host.style.cssText = "position:fixed;left:0;top:0;width:480px;height:260px;z-index:10000;background:#fff";
@@ -154,7 +154,7 @@ test("bounded Gantt rows scroll by wheel and reveal keyboard-focused tasks", asy
   await expect.poll(visible).not.toContain("t0");
   await page.evaluate(() => window.__g9_scroll.accessibility.focus(0));
   await page.keyboard.press("End");
-  await expect(page.locator("#g9-scroll-host .aeris_charts-a11y-live-region")).toContainText("Task 59");
+  await expect(page.locator("#g9-scroll-host .charts-a11y-live-region")).toContainText("Task 59");
   await expect.poll(visible).toContain("t59");
   await page.keyboard.press("Home");
   await expect.poll(visible).toContain("t0");
@@ -180,36 +180,36 @@ test("calendar heatmap day cells match the pinned ECharts calendar grid", async 
   }, probes);
   await save_png(info, "echarts-calendar.png", `data:image/png;base64,${(await page.locator("[data-chart=calendar_heatmap]").screenshot()).toString("base64")}`);
 
-  const aeris = await aeris_bounds(page, {
+  const subject = await subject_bounds(page, {
     kind: "calendar_heatmap",
     data: { type: "calendar", days, week_start, low_color: "#d8f2e8", high_color: "#3fbe95" },
     color: "#3fbe95", width: chart.width, height: chart.height, step: 1, keep_chart: true,
   });
-  await save_png(info, "aeris-calendar.png", aeris.image);
-  // Aeris snaps each cell to whole pixels, so a fractional cell pitch cannot be recovered from
+  await save_png(info, "subject-calendar.png", subject.image);
+  // subject snaps each cell to whole pixels, so a fractional cell pitch cannot be recovered from
   // one week; the column and row of a day are instead its rank among the distinct cell edges.
-  const day_boxes = Object.values(aeris.bounds).filter((box) => box.element === "day");
+  const day_boxes = Object.values(subject.bounds).filter((box) => box.element === "day");
   const edges = (key) => [...new Set(day_boxes.map((box) => box[key]))].sort((a, b) => a - b);
   const columns = edges("min_x");
   const rows = edges("min_y");
   expect(rows).toHaveLength(7);
   const actual = Object.fromEntries(probes.map((date) => {
-    const box = aeris.bounds[date];
+    const box = subject.bounds[date];
     expect(box, date).toBeDefined();
     return [date, [columns.indexOf(box.min_x), rows.indexOf(box.min_y)]];
   }));
   expect(actual).toEqual(reference);
   // Days without a value have no hit region, exactly like ECharts cells without data.
-  expect(aeris.bounds["2024-01-06"]).toBeUndefined();
-  expect(aeris.snapshot).toMatchObject({ total: 366, grid_stride: 7 });
-  expect(aeris.snapshot.items[59]).toMatchObject({ element: "day", id: "2024-02-29", label: "29 February 2024" });
+  expect(subject.bounds["2024-01-06"]).toBeUndefined();
+  expect(subject.snapshot).toMatchObject({ total: 366, grid_stride: 7 });
+  expect(subject.snapshot.items[59]).toMatchObject({ element: "day", id: "2024-02-29", label: "29 February 2024" });
 
   // Keyboard: Right moves one week (one column), Down moves one day (one row).
   await page.evaluate(() => {
     window.__g9.accessibility = window.__g9.api.enable_accessibility(window.__g9.chart);
     window.__g9.accessibility.focus(0);
   });
-  const live = page.locator("#g9-host .aeris_charts-a11y-live-region");
+  const live = page.locator("#g9-host .charts-a11y-live-region");
   await page.keyboard.press("ArrowRight");
   await expect(live).toContainText("1 January 2024");
   await page.keyboard.press("ArrowRight");
@@ -238,11 +238,11 @@ test("Marimekko column widths and segment shares match the pinned ECharts custom
   }, rects);
   await save_png(info, "echarts-marimekko.png", `data:image/png;base64,${(await page.locator("[data-chart=marimekko]").screenshot()).toString("base64")}`);
 
-  const aeris = await aeris_bounds(page, {
+  const subject = await subject_bounds(page, {
     kind: "marimekko", data: { type: "mosaic", cells }, color: "#5070dd",
     width: chart.width, height: chart.height, step: 1,
   });
-  await save_png(info, "aeris-marimekko.png", aeris.image);
+  await save_png(info, "subject-marimekko.png", subject.image);
   const shares = (boxes, inclusive) => {
     const pad = inclusive ? 1 : 0;
     const values = Object.values(boxes);
@@ -257,13 +257,13 @@ test("Marimekko column widths and segment shares match the pinned ECharts custom
     }]));
   };
   const expected = shares(reference, false);
-  const actual = shares(aeris.bounds, true);
+  const actual = shares(subject.bounds, true);
   expect(Object.keys(actual).sort()).toEqual(Object.keys(expected).sort());
   for (const [id, entry] of Object.entries(actual)) {
-    // Aeris strokes a 1px cell border inside the same rectangle, so hits may lose a pixel edge.
+    // subject strokes a 1px cell border inside the same rectangle, so hits may lose a pixel edge.
     expect(Math.abs(entry.x - expected[id].x), `${id} x`).toBeLessThan(0.01);
     expect(Math.abs(entry.width - expected[id].width), `${id} width`).toBeLessThan(0.01);
     expect(Math.abs(entry.height - expected[id].height), `${id} height`).toBeLessThan(0.02);
   }
-  expect(aeris.snapshot.total).toBe(cells.length);
+  expect(subject.snapshot.total).toBe(cells.length);
 });

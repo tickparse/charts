@@ -11,7 +11,7 @@ test("the engine reports the loaded build and both builds create shared families
   }));
   await page.goto("/build_variant_blank.html");
   const result = await page.evaluate(async () => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     let before = null;
     try {
       api.build_variant();
@@ -183,10 +183,10 @@ test("the engine reports the loaded build and both builds create shared families
     };
   });
   expect(result).toEqual({
-    before: { name: "AerisChartsError", code: "unsupported_operation" },
+    before: { name: "ChartError", code: "unsupported_operation" },
     variant: expected,
     camel: expected,
-    wasm: [expected === "complete" ? "/dist/aeris_charts_wasm_complete_bg.wasm" : "/dist/aeris_charts_wasm_bg.wasm"],
+    wasm: [expected === "complete" ? "/dist/charts_wasm_complete_bg.wasm" : "/dist/charts_wasm_bg.wasm"],
     violin: expected === "complete" ? "created" : "complete_build_required",
     stats_options: expected === "complete" ? "invalid_options" : "complete_build_required",
     gauge: expected === "complete" ? "created" : "complete_build_required",

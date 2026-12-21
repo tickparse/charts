@@ -17,15 +17,15 @@ const react = { ...shared, external: ["react"] };
 // The complete entries reuse every package source unchanged; only the generated WebAssembly glue
 // and, for React, the sibling core module differ.
 const complete_glue = {
-  name: "aeris-complete-glue",
+  name: "charts-complete-glue",
   setup(context) {
-    context.onResolve({ filter: /\/pkg\/aeris_charts_wasm\.js$/ }, () => ({
-      path: join(root, "pkg_complete", "aeris_charts_wasm_complete.js"),
+    context.onResolve({ filter: /\/pkg\/charts_wasm\.js$/ }, () => ({
+      path: join(root, "pkg_complete", "charts_wasm_complete.js"),
     }));
   },
 };
 const core_module = (target) => ({
-  name: `aeris-react-core-${target}`,
+  name: `charts-react-core-${target}`,
   setup(context) {
     context.onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: target, external: true }));
   },

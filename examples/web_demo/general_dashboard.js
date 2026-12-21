@@ -1,4 +1,4 @@
-import { build_variant, create_chart } from "./dist/aeris_charts_financial.js";
+import { build_variant, create_chart } from "./dist/charts_financial.js";
 
 let dashboard_root = null;
 let chart_grid = null;
@@ -38,13 +38,13 @@ function loaded_build_is_complete() {
 }
 
 /**
- * Complete-only families exist only in `@aeristerminal/aeris-charts/complete`. Their cards load
+ * Complete-only families exist only in `@tickparse/charts/complete`. Their cards load
  * that entry on first use, as a consumer of those families does, so every card renders without
  * the financial tab downloading the larger build.
  */
 function chart_factory(example) {
   if (example.complete_only !== true || loaded_build_is_complete()) return create_chart;
-  complete_create_chart ??= import("./dist/aeris_charts_financial_complete.js")
+  complete_create_chart ??= import("./dist/charts_financial_complete.js")
     .then((module) => module.create_chart);
   return complete_create_chart;
 }

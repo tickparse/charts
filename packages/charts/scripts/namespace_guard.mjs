@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const retired = "ori" + "gin";
+const retired_brand = "ae" + "ris";
 const allowed = [
   new RegExp(`bounds\\.${retired}\\.[xy]`, "gi"),
   new RegExp(`b\\.${retired}\\.x`, "gi"),
@@ -47,11 +48,18 @@ const content_exempt_prefixes = ["third_party_licenses/"];
 const content_exempt_names = new Set(["LICENSE"]);
 const failures = [];
 const retired_namespace = new RegExp(`(?<![A-Za-z0-9_])${retired}(?![A-Za-z0-9_])`, "i");
+const retired_brand_pattern = new RegExp(retired_brand, "i");
 
 function inspect(path, label, generated = false) {
-  if (retired_namespace.test(path)) failures.push(`${label}: forbidden path`);
+  if (retired_namespace.test(label) || retired_brand_pattern.test(label)) {
+    failures.push(`${label}: forbidden path`);
+  }
   const lines = readFileSync(path).toString("latin1").split(/\r?\n/);
   lines.forEach((line, index) => {
+    if (retired_brand_pattern.test(line)) {
+      failures.push(`${label}:${index + 1}`);
+      return;
+    }
     let remainder = line;
     for (const pattern of allowed) remainder = remainder.replace(pattern, "");
     if (generated) for (const pattern of generatedAllowed) remainder = remainder.replace(pattern, "");

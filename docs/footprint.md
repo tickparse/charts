@@ -1,7 +1,7 @@
 # Footprint / Numbers Bars Design
 
 This document is the durable design contract for GitHub issue #23. It describes the tick-truth
-model that Aeris Charts uses for professional footprint series. `architecture.md` remains the
+model that Tickparse Charts uses for professional footprint series. `architecture.md` remains the
 authority for crate ownership and dependency direction.
 
 ## 1. Trade event and ordering model
@@ -28,7 +28,7 @@ rebuilds the complete retained series once and reports that work. It never patch
 while leaving the Max/Min Delta path stale. A measured suffix-checkpoint path may replace that full
 reconstruction later without changing the public result.
 
-Prices must lie on the configured integer tick grid. Aeris rejects off-grid data rather than
+Prices must lie on the configured integer tick grid. Tickparse Charts rejects off-grid data rather than
 rounding financial truth silently. Volume is finite and positive. A session-ID change closes the
 current bar and resets session cumulative delta.
 
@@ -44,7 +44,7 @@ Classification is deterministic and ordered by authority:
 4. If none of those rules resolves the event, it remains unknown.
 
 Unknown volume contributes to price-level, bar, and POC total volume, but not bid volume, ask volume,
-delta, imbalance, or cumulative delta. Aeris never guesses a side merely to make a cluster look
+delta, imbalance, or cumulative delta. Tickparse Charts never guesses a side merely to make a cluster look
 complete. Historical reconstruction reruns classification in canonical event order, so inserting a
 late event can correctly change the classification of later ambiguous events.
 
@@ -129,13 +129,13 @@ series' visible range, and an OHLC change to it repaints the footprint layer.
 The stream owns classification, canonical ordering, corrections, retention, and a monotonic revision;
 footprints and trade-bound candlestick or bar series bind to that identity rather than retaining a
 second provider-event tape. Cumulative delta, delta histograms, big trades, and auction markers are
-no longer engine indicators: Aeris Script derives them on the platform side from the per-bar
+no longer engine indicators: platform script derives them on the platform side from the per-bar
 buy/sell volume, delta, footprint and tape it already provides. `reconfigure_order_flow_presentation`
 applies row size, imbalance and display changes to the existing footprint without replaying the tape.
 
 ## 4. Rendering and LOD
 
-Footprint geometry is constructed in `aeris_charts_engine` (`frame/footprint_geometry.rs`) as
+Footprint geometry is constructed in `charts_engine` (`frame/footprint_geometry.rs`) as
 ordinary backend-neutral primitives. Backends preserve the resulting order, clipping, alpha, text
 alignment, and pixel coordinates; no executor recalculates POC, delta, or imbalance.
 
@@ -250,7 +250,7 @@ retention. Reconfiguring an order-flow presentation in place changes row size, i
 display settings without replaying the tape; a different tick size or bar aggregation requires a
 new stream. Visual-only options invalidate only the series frame layer.
 
-Host callbacks receive derived snapshots only through ordinary chart query/event paths. Aeris Terminal
+Host callbacks receive derived snapshots only through ordinary chart query/event paths. Tickparse
 and other hosts remain authoritative for feed subscription, exchange calendars, and choosing
 session IDs; none of those concerns enter the renderer.
 
@@ -286,7 +286,7 @@ browser integration; native device-present timing and the GPUI display-specific 
 remain diagnostic rather than portable budgets.
 
 Order-flow milestone evidence was captured on 2026-09-26. The GPUI pane capture used
-`AERIS_CHARTS_GPUI_FEATURE=footprint` at DPR 1.25 and produced a 1543×873 image for the dense
+`CHARTS_GPUI_FEATURE=footprint` at DPR 1.25 and produced a 1543×873 image for the dense
 12-bar fixture; the image was visually inspected for readable cell text, stable column alignment,
 and unclipped pane content. The browser accessibility review passed the focused
 `unified_interaction_accessibility.spec.mjs` contract: one bounded application surface, hidden

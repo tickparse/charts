@@ -1,23 +1,23 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/aeris_charts_core",
-    "crates/aeris_charts_indicators",
-    "crates/aeris_charts_engine",
-    "crates/aeris_charts_render",
-    "crates/aeris_charts_render_wgpu",
-    "crates/aeris_charts_render_gpui",
-    "crates/aeris_charts_wasm",
-    "crates/aeris_charts_native",
+    "crates/charts_core",
+    "crates/charts_indicators",
+    "crates/charts_engine",
+    "crates/charts_render",
+    "crates/charts_render_wgpu",
+    "crates/charts_render_gpui",
+    "crates/charts_wasm",
+    "crates/charts_native",
 ]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.100.1"
 license = "AGPL-3.0-only"
-authors = ["Aeris Terminal"]
-repository = "https://github.com/aeristerminal/aeris-charts"
+authors = ["Tickparse"]
+repository = "https://github.com/tickparse/charts"
 # Rust crates are consumed from this repository only; nothing is published to crates.io.
 publish = false
 

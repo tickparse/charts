@@ -47,7 +47,7 @@ async function blank_page(page) {
 for (const backend of ["canvas2d", "webgpu"]) test(`statistics families render and answer hit tests through ${backend}`, async ({ page }) => {
   await blank_page(page);
   const report = await page.evaluate(async ({ backend, BAND_AXES, LINEAR_AXES, CATEGORY_ROWS, VALUE_ROWS, XY_ROWS, MATRIX_ROWS }) => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const scenario = async (axes, specs, domain) => {
       const host = document.createElement("div");
       host.style.cssText = "position:relative;width:640px;height:420px";
@@ -162,7 +162,7 @@ for (const backend of ["canvas2d", "webgpu"]) test(`statistics families render a
 test("statistics options validate, update, and survive persistence", async ({ page }) => {
   await blank_page(page);
   const result = await page.evaluate(async ({ BAND_AXES, CATEGORY_ROWS, MATRIX_ROWS }) => {
-    const api = await import("/dist/aeris_charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
     host.style.cssText = "position:relative;width:640px;height:420px";
     document.body.append(host);

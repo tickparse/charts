@@ -5,15 +5,15 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(fileURLToPath(new URL(".", import.meta.url)));
 const benchmark_root = resolve(root, "..", "..", "benchmarks");
-const port = Number.parseInt(process.env.AERIS_CHARTS_TEST_PORT ?? "4174", 10);
-// Loopback by default; set AERIS_CHARTS_TEST_HOST=0.0.0.0 to open the demo from a phone on the same network.
-const host = process.env.AERIS_CHARTS_TEST_HOST ?? "127.0.0.1";
+const port = Number.parseInt(process.env.CHARTS_TEST_PORT ?? "4174", 10);
+// Loopback by default; set CHARTS_TEST_HOST=0.0.0.0 to open the demo from a phone on the same network.
+const host = process.env.CHARTS_TEST_HOST ?? "127.0.0.1";
 // The complete-build server answers the shared bundle path with the complete bundle, so every page
-// and spec runs unchanged against `@aeristerminal/aeris-charts/complete`.
-const complete_build = process.env.AERIS_CHARTS_BUILD === "complete";
+// and spec runs unchanged against `@tickparse/charts/complete`.
+const complete_build = process.env.CHARTS_BUILD === "complete";
 const bundle_aliases = new Map(complete_build
   ? [
-    ["/dist/aeris_charts_financial.js", "/dist/aeris_charts_financial_complete.js"],
+    ["/dist/charts_financial.js", "/dist/charts_financial_complete.js"],
     ["/dist/react_phase3_fixture.js", "/dist/react_phase3_fixture_complete.js"],
   ]
   : []);
@@ -64,7 +64,7 @@ const server = createServer(async (request, response) => {
 });
 
 server.listen(port, host, () => {
-  console.log(`Aeris browser-test server (${complete_build ? "complete" : "standard"} build) listening on http://${host}:${port}`);
+  console.log(`Tickparse Charts browser-test server (${complete_build ? "complete" : "standard"} build) listening on http://${host}:${port}`);
 });
 
 for (const signal of ["SIGINT", "SIGTERM"]) {
