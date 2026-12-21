@@ -106,8 +106,7 @@ impl WheelSample {
             WheelBehavior::Pan => WheelIntent::Pan,
             WheelBehavior::Zoom => WheelIntent::Zoom,
             WheelBehavior::Auto => {
-                // the public reference does not reinterpret modifiers: browsers remain free to
-                // expose Shift+wheel as deltaX, and the two non-zero axes execute independently.
+                // The controller has already applied Shift and filtered incidental drift.
                 match (self.delta_x != 0.0, self.delta_y != 0.0) {
                     (true, true) => WheelIntent::PanAndZoom,
                     (true, false) => WheelIntent::Pan,
@@ -890,10 +889,7 @@ impl ChartEngine {
         }
     }
 
-    /// industry-standard wheel zoom on a price axis (the reference has no price-axis wheel;
-    /// the time axis wheel is `_onMousewheel` → `zoomTime`). `scale` is the same normalized
-    /// increment the time-axis wheel consumes (`wheel_zoom_scale`), converted to a per-notch
-    /// range factor: 10% per full notch, anchored at the cursor's price.
+    /// Scale around the range center using the same response as a price-axis drag.
     pub fn price_axis_wheel_zoom(
         &mut self,
         pane: usize,
@@ -901,9 +897,8 @@ impl ChartEngine {
         y: f64,
         scale: f64,
     ) {
-        let factor = (1.0 - scale * 0.1).clamp(0.05, 20.0);
         if let Some(price_scale) = self.price_scale_for_mut(pane, target) {
-            price_scale.zoom(y, factor);
+            price_scale.wheel_scale(y, wheel_zoom_scale(scale));
             self.invalidate_frame_scene();
         }
     }
@@ -1391,14 +1386,27 @@ mod tests {
         chart.price_axis_start_scale(0, PriceScaleTarget::Right, 250.0);
         chart.price_axis_scale_to(0, PriceScaleTarget::Right, 200.0);
         let (new_from, new_to) = chart.price_scale_visible_range(0, false).unwrap();
-        // reference PriceScale.scaleTo with height-flipped coordinates (height = 300), damped to
-        // 0.8 of the reference rate: coeff = ((50 + 299*0.2) / (100 + 299*0.2))^0.8
-        let coeff = ((50.0f64 + 299.0 * 0.2) / (100.0 + 299.0 * 0.2)).powf(0.8);
+        let coeff = (50.0f64 + 299.0 * 0.2) / (100.0 + 299.0 * 0.2);
         let mid = (from + to) / 2.0;
         let half = (to - from) / 2.0 * coeff.max(0.1);
         assert!((new_from - (mid - half)).abs() < 1e-9);
         assert!((new_to - (mid + half)).abs() < 1e-9);
         chart.price_axis_end_scale(0, PriceScaleTarget::Right);
+    }
+
+    #[test]
+    fn price_wheel_matches_a_fifteen_pixel_axis_drag() {
+        let mut chart = chart_with_data(400.0, 300.0);
+        let mut dragged = chart_with_data(400.0, 300.0);
+        let target = PriceScaleTarget::Right;
+        chart.price_axis_wheel_zoom(0, target, 250.0, 1.0);
+        dragged.price_axis_start_scale(0, target, 250.0);
+        dragged.price_axis_scale_to(0, target, 235.0);
+        dragged.price_axis_end_scale(0, target);
+        assert_eq!(
+            chart.price_scale_visible_range(0, false),
+            dragged.price_scale_visible_range(0, false)
+        );
     }
 
     #[test]

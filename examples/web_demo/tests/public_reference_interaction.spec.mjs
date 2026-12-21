@@ -14,7 +14,10 @@ async function open_pair(page) {
   const oracle = page.frameLocator("#reference-oracle");
   await oracle.locator("html[data-ready=true]").waitFor();
   await page.evaluate(() => {
+    // The public Lightweight Charts fixture zooms at the pointer even over price strips.
+    window.__chart.apply_options({ price_axis_wheel_zoom: false });
     window.__chart.time_scale().apply_options({
+      right_bar_stays_on_scroll: false,
       bar_spacing: 6,
       right_offset: 0,
     });
@@ -67,27 +70,37 @@ async function states(page) {
 }
 
 async function dispatch_wheel_pair(page, trace, axis = false) {
+  // Independent traces must start outside the previous wheel burst.
   await page.evaluate(({ trace, axis }) => {
+    const timestamp = window.__traceTime = (window.__traceTime ?? 0) + 110;
     const chart = window.__chart;
     const overlay = chart.chart_element().querySelector("canvas:last-of-type");
     const rect = overlay.getBoundingClientRect();
     const paneLeft = chart.wasm.pane_left();
     const x = axis ? paneLeft + chart.wasm.time_scale_width() + 6
       : paneLeft + chart.wasm.time_scale_width() / 2;
-    overlay.dispatchEvent(new WheelEvent("wheel", {
+    const event = new WheelEvent("wheel", {
       ...trace,
       clientX: rect.left + x,
       clientY: rect.top + chart.wasm.pane_height(0) / 2,
       bubbles: true,
       cancelable: true,
-    }));
+    });
+    Object.defineProperty(event, "timeStamp", { value: timestamp });
+    overlay.dispatchEvent(event);
   }, { trace, axis });
   const oracle = page.frames().find((frame) => frame.url().includes("/reference.html"));
   await oracle.evaluate(({ trace, axis }) => {
     const root = document.querySelector("#chart > div");
     const rect = root.getBoundingClientRect();
+    // The public fixture divides Windows Chromium pixel deltas by DPR internally.
+    // Give it device pixels so both charts receive the same logical wheel distance.
+    const ratio = trace.deltaMode === 0 && navigator.userAgentData?.platform === "Windows"
+      ? window.devicePixelRatio : 1;
     root.dispatchEvent(new WheelEvent("wheel", {
       ...trace,
+      deltaX: trace.deltaX * ratio,
+      deltaY: trace.deltaY * ratio,
       clientX: axis ? rect.right - 6 : rect.left + rect.width / 2,
       clientY: rect.top + rect.height / 2,
       bubbles: true,
@@ -95,11 +108,6 @@ async function dispatch_wheel_pair(page, trace, axis = false) {
     }));
   }, { trace, axis });
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
-}
-
-// Compare the change in spacing, since a full notch moves Aeris 12% and the reference 10%.
-function expected_wheel_ratio(before, after) {
-  return 1 + (after.reference.spacing / before.reference.spacing - 1) * 1.2;
 }
 
 test("normalized wheel traces retain behavior learned from the public reference fixture", async ({ page, browserName }) => {
@@ -113,14 +121,14 @@ test("normalized wheel traces retain behavior learned from the public reference 
     { deltaX: 18, deltaY: 0, deltaMode: 0 },
     { deltaX: 18, deltaY: -24, deltaMode: 0 },
     { deltaX: 0, deltaY: -24, deltaMode: 0, ctrlKey: true },
-    { deltaX: 0, deltaY: -24, deltaMode: 0, shiftKey: true },
+    { deltaX: 24, deltaY: 0, deltaMode: 0, shiftKey: true },
   ]) {
     await reset_pair(page);
     const before = await states(page);
     await dispatch_wheel_pair(page, trace);
     const after = await states(page);
     expect(after.Aeris.spacing / before.Aeris.spacing, JSON.stringify(trace))
-      .toBeCloseTo(expected_wheel_ratio(before, after), 8);
+      .toBeCloseTo(after.reference.spacing / before.reference.spacing, 8);
     if (trace.deltaY === 0) {
       expect(after.Aeris.offset - before.Aeris.offset, JSON.stringify(trace))
         .toBeCloseTo(after.reference.offset - before.reference.offset, 6);
@@ -135,7 +143,7 @@ test("normalized wheel traces retain behavior learned from the public reference 
   await dispatch_wheel_pair(page, { deltaX: 0, deltaY: -24, deltaMode: 0 }, true);
   const after_axis = await states(page);
   expect(after_axis.Aeris.spacing / before_axis.Aeris.spacing)
-    .toBeCloseTo(expected_wheel_ratio(before_axis, after_axis), 8);
+    .toBeCloseTo(after_axis.reference.spacing / before_axis.reference.spacing, 8);
 });
 
 test("pane drag slop and click/double-click callback counts match the oracle", async ({ page, browserName }) => {

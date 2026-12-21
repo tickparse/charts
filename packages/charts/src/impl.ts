@@ -4504,7 +4504,7 @@ export class chart_impl implements chart_api {
     pan_vert_touch: true,
     wheel_scroll: true,
     wheel_zoom: true,
-    price_axis_wheel_zoom: false,
+    price_axis_wheel_zoom: true,
     pinch_zoom: true,
     axis_dblclick_reset_time: true,
     axis_dblclick_reset_price: true,

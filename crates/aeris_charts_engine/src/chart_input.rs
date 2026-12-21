@@ -37,8 +37,6 @@ pub const PANE_SEPARATOR_HIT: f64 = 4.0;
 pub const TRADING_TOOLTIP_DWELL_MS: f64 = 450.0;
 /// Host requests retained between drains; the oldest is dropped when a host stops draining.
 const MAX_PENDING_INPUT_EVENTS: usize = 32;
-/// One normalized wheel notch changes time-scale spacing by 12% (one scale unit is 10%).
-const TIME_WHEEL_ZOOM_STEP: f64 = 1.2;
 /// Keyboard `+`/`-` zoom step around the plot center.
 const KEYBOARD_ZOOM_STEP: f64 = 0.5;
 /// Share of the plot width one PageUp/PageDown scrolls.
@@ -86,7 +84,7 @@ impl Default for InteractionOptions {
             wheel_zoom: true,
             pinch_zoom: true,
             wheel_behavior: WheelBehavior::Auto,
-            price_axis_wheel_zoom: false,
+            price_axis_wheel_zoom: true,
             axis_double_click_reset_time: true,
             axis_double_click_reset_price: true,
             axis_scale_price: true,
@@ -562,6 +560,7 @@ struct TouchTracking {
 pub(crate) struct InputController {
     options: InteractionOptions,
     resolver: GestureResolver,
+    wheel_totals: Option<WheelSample>,
     press: Option<Press>,
     general_brush_axis: Option<String>,
     general_brush_dimension: Option<AxisDimension>,
@@ -1870,6 +1869,7 @@ impl ChartEngine {
     /// Abandon every in-flight gesture without committing it: capture loss, focus loss, a host
     /// modal occluding the chart, resize, or disposal.
     pub fn input_cancel(&mut self) {
+        self.input.wheel_totals = None;
         self.abandon_press();
         self.input.touch_longpress_deadline_ms = None;
         self.input.touch_tracking = None;
@@ -1946,21 +1946,6 @@ impl ChartEngine {
     fn handle_wheel(&mut self, sample: WheelSample) -> bool {
         self.note_input_device(InputDevice::Mouse);
         let options = self.input.options;
-        let intent = sample.intent(options.wheel_behavior);
-        // Auto pans only on the horizontal axis; explicit modes pan along the dominant axis.
-        let pan_delta = if options.wheel_behavior != WheelBehavior::Auto
-            && sample.delta_x.abs() < sample.delta_y.abs()
-        {
-            -sample.delta_y
-        } else {
-            sample.delta_x
-        };
-        let zoom = matches!(intent, WheelIntent::Zoom | WheelIntent::PanAndZoom)
-            && sample.delta_y != 0.0
-            && options.wheel_zoom;
-        let scroll = matches!(intent, WheelIntent::Pan | WheelIntent::PanAndZoom)
-            && pan_delta != 0.0
-            && options.wheel_scroll;
         // A bounded Gantt row viewport under the pointer scrolls before any time-scale policy.
         if sample.delta_y != 0.0
             && let Some(pane) = self.pane_at_y(sample.y)
@@ -1991,12 +1976,58 @@ impl ChartEngine {
             self.refresh_input_cursor();
             return true;
         }
+        // Host wheel axes are already normalized. Keep native horizontal Shift events intact.
+        let mut sample = sample;
+        if options.wheel_behavior == WheelBehavior::Auto {
+            if sample.modifiers.shift && sample.delta_x == 0.0 {
+                sample.delta_x = sample.delta_y;
+                sample.delta_y = 0.0;
+            }
+            // Track signed travel, including suppressed motion, so a change of direction
+            // can release the weaker axis without waiting for the gesture to end.
+            let mut totals = sample;
+            if let Some(last) = self.input.wheel_totals
+                && last.modifiers == sample.modifiers
+                && last.delta_mode == sample.delta_mode
+                && (0.0..=100.0).contains(&(sample.timestamp_ms - last.timestamp_ms))
+            {
+                totals.delta_x += last.delta_x;
+                totals.delta_y += last.delta_y;
+            }
+            self.input.wheel_totals = Some(totals);
+            let (x, y) = (totals.delta_x.abs(), totals.delta_y.abs());
+            if x > 0.0 && y > 0.0 {
+                if x >= 3.0 * y {
+                    sample.delta_y = 0.0;
+                } else if y >= 3.0 * x {
+                    sample.delta_x = 0.0;
+                }
+            }
+        } else {
+            self.input.wheel_totals = None;
+        }
+        let intent = sample.intent(options.wheel_behavior);
+        // Auto pans only on the horizontal axis; explicit modes pan along the dominant axis.
+        let pan_delta = if options.wheel_behavior != WheelBehavior::Auto
+            && sample.delta_x.abs() < sample.delta_y.abs()
+        {
+            -sample.delta_y
+        } else {
+            sample.delta_x
+        };
+        let zoom = matches!(intent, WheelIntent::Zoom | WheelIntent::PanAndZoom)
+            && sample.delta_y != 0.0
+            && options.wheel_zoom;
+        let scroll = matches!(intent, WheelIntent::Pan | WheelIntent::PanAndZoom)
+            && pan_delta != 0.0
+            && options.wheel_scroll;
         if !zoom && !scroll {
             return false;
         }
         self.stop_input_motion();
         self.input.pointer = Some((sample.x, sample.y));
         self.input.modifiers = sample.modifiers;
+        let mut price_zoom = false;
         if zoom {
             let scale = wheel_zoom_scale(sample.delta_y);
             let pane = self.pane_index_at_y(sample.y);
@@ -2008,15 +2039,12 @@ impl ChartEngine {
                 });
             if let Some(target) = price_target {
                 self.price_axis_wheel_zoom(pane, target, sample.y, scale);
+                price_zoom = true;
             } else {
-                self.wheel_zoom_time_scale(
-                    sample.x,
-                    scale * TIME_WHEEL_ZOOM_STEP,
-                    sample.modifiers,
-                );
+                self.wheel_zoom_time_scale(sample.x, scale, sample.modifiers);
             }
         }
-        if scroll {
+        if scroll && !price_zoom {
             self.time_scale_start_scroll(0.0);
             self.time_scale_scroll_to(WHEEL_SCROLL_PX_PER_DELTA * pan_delta);
             self.time_scale_end_scroll();
@@ -2028,7 +2056,7 @@ impl ChartEngine {
     }
 
     /// Wheel zoom of the time scale at pane x `x`. Ctrl/Cmd zooms around the pointer; otherwise the
-    /// time scale defaults to the pointer and optionally preserves the right offset.
+    /// time scale preserves the right offset by default.
     pub fn wheel_zoom_time_scale(&mut self, x: f64, scale: f64, modifiers: InputModifiers) {
         if modifiers.control || modifiers.meta {
             self.time_scale_zoom_focused(x, scale);
@@ -5775,11 +5803,15 @@ mod tests {
         let axis_x = chart.pane_w + 10.0;
         let range = chart.price_scale_visible_range_for(0, PriceScaleTarget::Right);
         let spacing = chart.bar_spacing();
+        chart.set_interaction_options(InteractionOptions {
+            price_axis_wheel_zoom: false,
+            ..InteractionOptions::default()
+        });
         assert!(chart.input_wheel(wheel(axis_x, 100.0, 1.0)));
         assert_ne!(
             chart.bar_spacing(),
             spacing,
-            "auto mode zooms time everywhere"
+            "hosts can route the price strip to time zoom"
         );
         assert_eq!(
             chart.price_scale_visible_range_for(0, PriceScaleTarget::Right),
@@ -6071,9 +6103,62 @@ mod tests {
     }
 
     #[test]
-    fn ordinary_wheel_preserves_the_pointer_and_clamps_strip_anchors() {
+    fn wheel_filters_drift_across_samples_and_releases_after_a_pause() {
+        let mut chart = chart();
+        let wheel = |delta_x, delta_y, timestamp_ms| WheelSample {
+            x: 300.0,
+            y: 100.0,
+            delta_x,
+            delta_y,
+            timestamp_ms,
+            ..WheelSample::default()
+        };
+        let spacing = chart.bar_spacing();
+        assert!(chart.input_wheel(wheel(-0.75, 0.125, 10.0)));
+        assert_eq!(chart.bar_spacing(), spacing);
+        // Even a vertical-only tail is drift at the cumulative 3:1 boundary.
+        assert!(!chart.input_wheel(wheel(0.0, 0.125, 110.0)));
+        assert_eq!(chart.bar_spacing(), spacing);
+        assert!(chart.input_wheel(wheel(0.0, 0.125, 211.0)));
+        assert!((chart.bar_spacing() - spacing * 1.0125).abs() < 1e-9);
+        let anchor = chart.scroll_position();
+        assert!(chart.input_wheel(wheel(0.125, 0.5, 221.0)));
+        assert!((chart.scroll_position() - anchor).abs() < 1e-6);
+        chart.input_cancel();
+        assert!(chart.input_wheel(wheel(-0.125, 0.0, 230.0)));
+    }
+
+    #[test]
+    fn shift_wheel_pans_once_even_when_the_host_already_rotated_the_axes() {
+        for (dx, dy) in [(-0.5, 0.0), (0.0, -0.5)] {
+            let mut chart = chart();
+            let spacing = chart.bar_spacing();
+            let start = chart.scroll_position();
+            assert!(chart.input_wheel(WheelSample {
+                x: 300.0,
+                y: 100.0,
+                delta_x: dx,
+                delta_y: dy,
+                modifiers: InputModifiers {
+                    shift: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            }));
+            assert_eq!(chart.bar_spacing(), spacing);
+            assert!(((chart.scroll_position() - start) * spacing + 40.0).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn unpinned_wheel_preserves_the_pointer_and_clamps_strip_anchors() {
         for x in [-40., 125.25, 511.75, 860.] {
             let mut chart = chart();
+            chart.set_right_bar_stays_on_scroll(false);
+            chart.set_interaction_options(InteractionOptions {
+                price_axis_wheel_zoom: false,
+                ..Default::default()
+            });
             let anchor = f64::clamp(x, 1., chart.time_scale.width());
             let before = chart.time_scale.coordinate_to_float_index(anchor);
             for delta_y in [1., -0.5, 0.125, -1.] {
@@ -6084,7 +6169,7 @@ mod tests {
                     delta_y,
                     ..Default::default()
                 }));
-                let expected = spacing * (1.0 + 0.12 * delta_y);
+                let expected = spacing * (1.0 + 0.1 * delta_y);
                 assert!((chart.bar_spacing() - expected).abs() < 1e-9);
                 let after = chart.time_scale.coordinate_to_float_index(anchor);
                 assert!((after - before).abs() < 1e-6, "{x}: {before} -> {after}");
@@ -6095,7 +6180,7 @@ mod tests {
     #[test]
     fn wheel_zoom_pins_the_right_edge_while_modifiers_and_pinch_zoom_at_the_pointer() {
         let mut chart = chart();
-        chart.set_right_bar_stays_on_scroll(true);
+        assert!(chart.time_scale.options().right_bar_stays_on_scroll);
         let cursor = 300.0;
         let wheel = |delta_y, modifiers| WheelSample {
             x: cursor,
@@ -6104,12 +6189,12 @@ mod tests {
             modifiers,
             ..WheelSample::default()
         };
-        // Plain wheel: exact 12% steps with the right offset in bars (the gap after the latest bar)
+        // Plain wheel: exact 10% steps with the right offset in bars (the gap after the latest bar)
         // unchanged, wherever the pointer is.
         let spacing = chart.bar_spacing();
         let offset = chart.time_scale.right_offset();
         assert!(chart.input_wheel(wheel(-1.0, InputModifiers::default())));
-        assert!((chart.bar_spacing() - spacing * 0.88).abs() < 1e-9);
+        assert!((chart.bar_spacing() - spacing * 0.9).abs() < 1e-9);
         assert_eq!(chart.time_scale.right_offset(), offset);
 
         // A coalesced fast spin moves exactly one notch.
@@ -6118,7 +6203,7 @@ mod tests {
         let mut coalesced = self::chart();
         assert!(coalesced.input_wheel(wheel(3.0, InputModifiers::default())));
         assert!((coalesced.bar_spacing() - stepped.bar_spacing()).abs() < 1e-9);
-        assert!((coalesced.bar_spacing() - spacing * 1.12).abs() < 1e-9);
+        assert!((coalesced.bar_spacing() - spacing * 1.1).abs() < 1e-9);
 
         // Horizontal wheel pan moves 80 px per normalized wheel notch.
         let mut panned = self::chart();
@@ -6323,7 +6408,7 @@ mod tests {
         assert_eq!(options.wheel_behavior, WheelBehavior::Auto);
         assert!(options.axis_double_click_reset_time && options.axis_double_click_reset_price);
         assert!(options.axis_scale_price && options.axis_scale_time && options.panes_resize);
-        assert!(!options.kinetic_mouse && !options.price_axis_wheel_zoom);
+        assert!(!options.kinetic_mouse && options.price_axis_wheel_zoom);
     }
 
     /// A host that only builds frames (the browser main thread) still gets one knot per frame:

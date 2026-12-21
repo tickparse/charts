@@ -747,7 +747,7 @@ export async function create_offscreen_chart(
   }
   const chart = new offscreen_chart(
     wasm, gpu_canvas, fallback_canvas, width, height, dpr,
-    wheel_behavior ?? "auto", price_axis_wheel_zoom ?? false, selected_theme,
+    wheel_behavior ?? "auto", price_axis_wheel_zoom ?? true, selected_theme,
   );
   chart.render();
   return chart;

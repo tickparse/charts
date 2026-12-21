@@ -142,16 +142,16 @@ test("worker pinch keeps the logical bar under its starting centroid", async ({ 
   expect(after.logical_320).toBeCloseTo(before.logical_320, 5);
 });
 
-test("worker auto wheel uses the same opt-in price-axis zoom policy", async ({ page }) => {
+test("worker auto wheel uses the same default price-axis zoom policy", async ({ page }) => {
   const ready = await create_worker_chart(page, "canvas2d");
   const event = { x: ready.axis_x, y: ready.axis_y, delta_x: 0, delta_y: -100 };
   const default_wheel = await send(page, { type: "wheel", event });
-  expect(default_wheel.bar_spacing).not.toBeCloseTo(ready.bar_spacing, 8);
-  expect(default_wheel.price_range).toEqual(ready.price_range);
-  await send(page, { type: "options", options: { price_axis_wheel_zoom: true } });
+  expect(default_wheel.bar_spacing).toBeCloseTo(ready.bar_spacing, 8);
+  expect(default_wheel.price_range).not.toEqual(ready.price_range);
+  await send(page, { type: "options", options: { price_axis_wheel_zoom: false } });
   const option_wheel = await send(page, { type: "wheel", event });
-  expect(option_wheel.price_range).not.toEqual(default_wheel.price_range);
-  expect(option_wheel.bar_spacing).toBeCloseTo(default_wheel.bar_spacing, 8);
+  expect(option_wheel.price_range).toEqual(default_wheel.price_range);
+  expect(option_wheel.bar_spacing).not.toBeCloseTo(default_wheel.bar_spacing, 8);
 });
 
 test("worker Page, End, zoom, and Home keys use the engine bindings", async ({ page }) => {

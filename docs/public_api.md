@@ -236,14 +236,17 @@ semantic follow states such as unpinned series colors and price-scale text. Wate
 visibility, scale modes/ranges/margins/layout constraints, viewport zoom/scroll, and indicator/data
 semantics survive the reset; only their engine-owned visual styling is restored.
 
-Default mouse-wheel zoom changes bar spacing by 12% per saturated notch (smaller trackpad deltas
+Default mouse-wheel zoom changes bar spacing by 10% per saturated notch (smaller trackpad deltas
 stay proportional), and one event applies at most one notch, so a fast spin stays controlled.
-Horizontal wheel and trackpad deltas pan 80 px per notch. Dragging a price axis scales its range at
-0.8 of the reference rate. Ordinary wheel zoom keeps the time under the pointer fixed by default.
-Set `right_bar_stays_on_scroll: true` to preserve the right offset in bars during ordinary zoom.
+Horizontal wheel and trackpad deltas pan 80 px per notch. Ordinary wheel zoom preserves the right offset in bars.
+Set `right_bar_stays_on_scroll: false` to keep the time under the pointer fixed instead.
+Over a price axis the wheel scales the vertical range around its center. A full notch acts
+like a 15 px axis drag. Set `price_axis_wheel_zoom: false` to zoom time there instead.
 Ctrl/Cmd + wheel and pinch always use the pointer anchor. When zooming time over a price strip,
-the anchor stays inside the plot. Vertical and horizontal deltas independently zoom and pan
-the time scale on the pane, time axis, or price axis; Shift does not change routing.
+the anchor stays inside the plot. In auto mode, Shift + vertical wheel pans horizontally.
+For wheel events up to 100 ms apart, Aeris tracks net movement on each axis. When one axis
+travels at least three times as far as the other, only the dominant axis acts. More balanced
+diagonal gestures can pan and zoom together.
 `wheel_behavior: "pan"` and `"zoom"` are explicit Aeris extensions; explicit zoom retains
 price-axis wheel zoom.
 

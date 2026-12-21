@@ -47,7 +47,7 @@ impl Default for TimeScaleOptions {
             fix_left_edge: false,
             fix_right_edge: false,
             lock_visible_time_range_on_resize: false,
-            right_bar_stays_on_scroll: false,
+            right_bar_stays_on_scroll: true,
             // reference defaults (time-scale-options-defaults.ts:17-18).
             shift_visible_range_on_new_bar: true,
             allow_shift_visible_range_on_whitespace_replacement: false,
@@ -976,11 +976,10 @@ mod tests {
     }
 
     #[test]
-    fn ordinary_zoom_preserves_the_right_offset_when_pinned() {
+    fn ordinary_zoom_preserves_the_right_offset_by_default() {
         // A unit zoom increment scales bar spacing by exactly 1.1 / 0.9 while the right offset in
         // bars (the gap after the latest bar) stays constant.
         let mut s = scale(400.0, 6.0, 7.0, 500, 300);
-        s.set_right_bar_stays_on_scroll(true);
         assert!(s.options().right_bar_stays_on_scroll);
         let cursor = 250.0;
         let before_index = s.coordinate_to_float_index(cursor);
@@ -995,8 +994,9 @@ mod tests {
     }
 
     #[test]
-    fn ordinary_zoom_is_cursor_anchored_by_default() {
+    fn ordinary_zoom_is_cursor_anchored_when_unpinned() {
         let mut s = scale(400.0, 6.0, 0.0, 500, 300);
+        s.set_right_bar_stays_on_scroll(false);
         assert!(!s.options().right_bar_stays_on_scroll);
         let cursor = 250.0;
         let before = s.coordinate_to_float_index(cursor);

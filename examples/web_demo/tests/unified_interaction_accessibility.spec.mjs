@@ -64,7 +64,7 @@ test("an armed drawing tool keeps the engine crosshair cursor over series", asyn
   expect(await overlay.evaluate((element) => element.style.cursor)).toBe("crosshair");
 });
 
-test("wheel defaults to the cursor, supports right pinning and Ctrl override, and pans horizontally", async ({ page }) => {
+test("wheel pins the right edge by default, supports cursor zoom and Ctrl override, and pans horizontally", async ({ page }) => {
   await open_chart(page);
   const box = await page.locator("#chart_container canvas:last-of-type").boundingBox();
   const geometry = await page.evaluate(() => ({
@@ -80,22 +80,32 @@ test("wheel defaults to the cursor, supports right pinning and Ctrl override, an
   }), paneX);
   await page.mouse.move(box.x + geometry.paneLeft + paneX, box.y + box.height / 2);
 
+  await page.evaluate(() => window.addEventListener("wheel", (event) => {
+    window.__wheelDelta = event.deltaY;
+  }, { capture: true, once: true }));
   const initial = await state();
-  expect(initial.rightBarStays).toBe(false);
+  expect(initial.rightBarStays).toBe(true);
+  await page.mouse.wheel(0, -24);
+  const pinned = await state();
+  const pixels = await page.evaluate(() => window.__wheelDelta);
+  expect(pixels).toBeLessThan(0);
+  expect(pinned.spacing).toBeCloseTo(initial.spacing * (1 - pixels / 1000), 6);
+  expect(pinned.offset).toBeCloseTo(initial.offset, 8);
+  await page.evaluate(() => window.__chart.time_scale().apply_options({ right_bar_stays_on_scroll: false }));
   await page.mouse.wheel(0, -24);
   const focused = await state();
-  expect(focused.spacing).toBeGreaterThan(initial.spacing);
-  expect(focused.logical).toBeCloseTo(initial.logical, 5);
+  expect(focused.spacing).toBeGreaterThan(pinned.spacing);
+  expect(focused.logical).toBeCloseTo(pinned.logical, 5);
   expect(focused.offset).not.toBeCloseTo(initial.offset, 8);
 
-  // A large wheel event saturates at a single 12% step regardless of device scale.
+  // A large wheel event saturates at a single 10% step regardless of device scale.
   await page.mouse.wheel(0, -400);
   const zoomedIn = await state();
-  expect(zoomedIn.spacing).toBeCloseTo(focused.spacing * 1.12, 6);
+  expect(zoomedIn.spacing).toBeCloseTo(focused.spacing * 1.1, 6);
   await page.mouse.wheel(0, 400);
   const zoomedOut = await state();
-  expect(zoomedOut.spacing).toBeCloseTo(zoomedIn.spacing * 0.88, 6);
-  expect(zoomedOut.logical).toBeCloseTo(initial.logical, 5);
+  expect(zoomedOut.spacing).toBeCloseTo(zoomedIn.spacing * 0.9, 6);
+  expect(zoomedOut.logical).toBeCloseTo(pinned.logical, 5);
 
   await page.evaluate(() => window.__chart.time_scale().apply_options({ right_bar_stays_on_scroll: true }));
   const beforeZoom = await state();
@@ -115,14 +125,14 @@ test("wheel defaults to the cursor, supports right pinning and Ctrl override, an
   expect(afterFocused.logical).toBeCloseTo(beforeFocused.logical, 5);
   expect(afterFocused.offset).not.toBeCloseTo(beforeFocused.offset, 8);
 
-  // Shift is not a zoom-anchor modifier: it zooms like a plain wheel.
+  // Shift routes the vertical wheel to horizontal movement, even with right pinning.
   const beforeShiftPan = await state();
   await page.keyboard.down("Shift");
   await page.mouse.wheel(0, -24);
   await page.keyboard.up("Shift");
   const afterShiftPan = await state();
-  expect(afterShiftPan.spacing).toBeGreaterThan(beforeShiftPan.spacing);
-  expect(afterShiftPan.offset).toBeCloseTo(beforeShiftPan.offset, 8);
+  expect(afterShiftPan.spacing).toBeCloseTo(beforeShiftPan.spacing, 8);
+  expect(afterShiftPan.offset).toBeGreaterThan(beforeShiftPan.offset);
 
   const beforePan = await state();
   await page.mouse.wheel(24, 0);
@@ -131,12 +141,38 @@ test("wheel defaults to the cursor, supports right pinning and Ctrl override, an
   expect(afterPan.offset).not.toBeCloseTo(beforePan.offset, 8);
 });
 
-test("auto wheel can zoom the price axis when that option is enabled", async ({ page }) => {
+test("trackpad drift leaves zoom and pan independent until a deliberate diagonal", async ({ page }) => {
+  await open_chart(page);
+  const states = await page.evaluate(() => {
+    const chart = window.__chart;
+    const overlay = chart.chart_element().querySelector("canvas:last-of-type");
+    const rect = overlay.getBoundingClientRect();
+    const read = () => [chart.wasm.bar_spacing(), chart.wasm.scroll_position()];
+    const results = [read()];
+    for (const [deltaX, deltaY, time] of [[-64, 8, 1], [0, 8, 21], [-16, 32, 41]]) {
+      const event = new WheelEvent("wheel", {
+        clientX: rect.left + chart.wasm.pane_left() + 300,
+        clientY: rect.top + 100, deltaX, deltaY, bubbles: true, cancelable: true,
+      });
+      Object.defineProperty(event, "timeStamp", { value: time });
+      overlay.dispatchEvent(event);
+      results.push(read());
+    }
+    return results;
+  });
+  const [start, pan, tail, diagonal] = states;
+  expect(pan[0]).toBe(start[0]);
+  expect(pan[1]).toBeLessThan(start[1]);
+  expect(tail).toEqual(pan);
+  expect(diagonal[0]).toBeLessThan(pan[0]);
+  expect(diagonal[1]).not.toBe(pan[1]);
+});
+
+test("auto wheel scales the price range by default", async ({ page }) => {
   await open_chart(page);
   const before = await page.evaluate(() => {
     const chart = window.__chart;
     chart.price_scale("right").set_visible_range({ from: 80, to: 120 });
-    chart.apply_options({ price_axis_wheel_zoom: true });
     return {
       range: chart.price_scale("right").get_visible_range(),
       spacing: chart.wasm.bar_spacing(),

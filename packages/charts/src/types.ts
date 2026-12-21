@@ -1960,8 +1960,8 @@ export interface time_scale_options {
   /** Keep the visible range constant across chart resizes (reference `lockVisibleTimeRangeOnResize`). */
   lock_visible_time_range_on_resize?: boolean;
   /**
-   * Ordinary wheel zoom keeps the time under the pointer fixed by default. Set this to `true`
-   * to preserve the right offset in bars instead. Ctrl/Cmd + wheel and pinch always use the
+   * Ordinary wheel zoom preserves the right offset in bars by default. Set this to `false`
+   * to keep the time under the pointer fixed instead. Ctrl/Cmd + wheel and pinch always use the
    * pointer anchor, even with right-edge pinning enabled.
    */
   right_bar_stays_on_scroll?: boolean;
@@ -2123,7 +2123,7 @@ export interface handle_scroll_options {
 
 /** Zoom/scale gesture toggles (reference `handleScale`). `false` disables all zooming. */
 export interface handle_scale_options {
-  /** Mouse-wheel zoom on the time scale. Modifiers do not change the default routing. */
+  /** Mouse-wheel zoom on the time scale. Shift + vertical wheel pans in auto mode. */
   mouse_wheel?: boolean;
   /** Two-finger touch pinch zoom. */
   pinch?: boolean;
@@ -2320,13 +2320,12 @@ export interface chart_options {
   /** Momentum scroll after a pan flick (reference `kineticScroll`). Default touch-only. Package-level. */
   kinetic_scroll: boolean | kinetic_scroll_options;
   /**
-   * Wheel/trackpad policy. `auto` uses behavior measured from the pinned public reference fixture:
-   * vertical deltas zoom time
-   * and horizontal deltas pan time independently on every chart surface, without modifier
-   * routing. `pan` and `zoom` are explicit Aeris extensions.
+   * Wheel/trackpad policy. `auto` zooms vertically and pans horizontally or with Shift.
+   * It suppresses minor drift while preserving intentional diagonal gestures.
+   * `pan` and `zoom` are explicit Aeris extensions.
    */
   wheel_behavior: "auto" | "pan" | "zoom";
-  /** Zoom the hovered price axis in auto wheel mode. Default `false`. Package-level. */
+  /** Zoom the hovered price axis in auto wheel mode. Default `true`. Package-level. */
   price_axis_wheel_zoom: boolean;
   /** Chart-owned keyboard and assistive-technology surface. Enabled by default. */
   accessibility: boolean | accessibility_options;

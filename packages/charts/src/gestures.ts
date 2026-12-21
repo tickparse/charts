@@ -27,7 +27,6 @@ export function install_gestures(chart: chart_impl): { detach: () => void; sync:
   let input_wake_timer: ReturnType<typeof setTimeout> | null = null;
   let input_wake_deadline: number | null = null;
   let scroll_anim: number | null = null;
-  let windows_chrome: boolean | null = null;
   let detached = false;
 
   const local_xy = (event: { clientX: number; clientY: number }): point => {
@@ -282,20 +281,10 @@ export function install_gestures(chart: chart_impl): { detach: () => void; sync:
   const on_wheel = (event: WheelEvent) => {
     const cfg = chart.gesture_config();
     const position = local_xy(event);
-    if (windows_chrome === null) {
-      const nav = navigator as Navigator & {
-        userAgentData?: { platform?: string; brands?: { brand: string }[] };
-      };
-      const chromium = nav.userAgentData?.brands?.some((brand) => brand.brand.includes("Chromium")) === true;
-      const windows = nav.userAgentData?.platform
-        ? nav.userAgentData.platform === "Windows"
-        : navigator.userAgent.toLowerCase().includes("win");
-      windows_chrome = chromium && windows;
-    }
-    const pixel_ratio = windows_chrome ? window.devicePixelRatio : 1;
+    // DOM pixel deltas are already CSS pixels, including on scaled Windows displays.
     const behavior = cfg.wheel_behavior === "pan" ? 1 : cfg.wheel_behavior === "zoom" ? 2 : 0;
     const consumed = wasm.input_wheel(position.x, position.y, event.deltaX, event.deltaY,
-      event.deltaMode, pixel_ratio, modifiers(event), behavior, cfg.wheel_scroll, cfg.wheel_zoom,
+      event.deltaMode, 1, modifiers(event), behavior, cfg.wheel_scroll, cfg.wheel_zoom,
       cfg.price_axis_wheel_zoom, event.timeStamp || performance.now());
     if (!consumed) return;
     if (event.cancelable) event.preventDefault();
