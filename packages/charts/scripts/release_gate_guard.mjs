@@ -37,13 +37,17 @@ function verify(ciSource, publishSource) {
     "manual dispatch must be available for controlled publication");
   assert.match(publishSource, /actions: read[\s\S]*contents: write[\s\S]*id-token: write/,
     "publication must be able to verify CI, push release tags, and mint an npm OIDC token");
-  assert.match(publishSource, /registry-url: https:\/\/registry\.npmjs\.org/,
+  assert.match(publishSource, /--registry https:\/\/registry\.npmjs\.org/,
     "the browser package must publish to the public npm registry so installs need no configuration");
-  assert.match(publishSource, /scope: "@tickparse"/,
+  assert.doesNotMatch(publishSource, /NODE_AUTH_TOKEN|NPM_TOKEN/,
+    "npm publication must use keyless OIDC Trusted Publishing without long-lived tokens");
+  assert.equal(packageJson.publishConfig?.registry, "https://registry.npmjs.org",
+    "package publishConfig must target the public npm registry");
+  assert.ok(packageJson.name.startsWith("@tickparse/"),
     "npm publication must use the Tickparse scope");
   assert.match(publishSource, /Verify source passed CI[\s\S]*actions\/workflows\/ci\.yml\/runs/,
     "publication must require successful CI for the release source");
-  assert.match(publishSource, /npm publish --provenance --access public --tag latest/,
+  assert.match(publishSource, /npm publish --provenance --access public --tag latest --registry https:\/\/registry\.npmjs\.org/,
     "publication must be public, carry provenance, and update the latest package tag");
 }
 
@@ -80,7 +84,7 @@ for (const [brokenCi, brokenPublish] of [
   [ci, publish.replace("actions/workflows/ci.yml/runs", "actions/workflows/missing.yml/runs")],
   [ci, publish.replaceAll("https://registry.npmjs.org", "https://npm.pkg.github.com")],
   [ci, publish.replace("id-token: write", "id-token: none")],
-  [ci, publish.replace("npm publish --provenance --access public --tag latest", "npm publish")],
+  [ci, publish.replace("npm publish --provenance --access public --tag latest --registry https://registry.npmjs.org", "npm publish")],
 ]) {
   assert.throws(() => verify(brokenCi, brokenPublish), "a simulated release-gate regression was not detected");
 }

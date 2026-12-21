@@ -60,8 +60,6 @@ jobs:
         if: steps.release.outputs.should_publish == 'true'
         with:
           node-version: 24
-          registry-url: https://registry.npmjs.org
-          scope: "@tickparse"
       - name: Install wasm-pack
         if: steps.release.outputs.should_publish == 'true'
         run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
@@ -94,14 +92,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_SHA: ${{ steps.release.outputs.sha }}
-      - name: Publish latest (prepublishOnly rebuilds + pack-smokes with Bun first; npm publishes with OIDC provenance)
+      - name: Publish latest (prepublishOnly rebuilds + pack-smokes with Bun first; npm publishes via OIDC Trusted Publishing)
         if: steps.release.outputs.should_publish == 'true'
         working-directory: packages/charts
-        # Trusted publishing authenticates through the id-token permission. NPM_TOKEN is only needed
-        # until the npm trusted publisher is configured for this workflow.
-        run: npm publish --provenance --access public --tag latest
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --provenance --access public --tag latest --registry https://registry.npmjs.org
       - name: Create and push release tag
         if: steps.release.outputs.should_publish == 'true' && github.event_name == 'workflow_dispatch'
         shell: bash

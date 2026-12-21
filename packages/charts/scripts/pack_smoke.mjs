@@ -56,6 +56,7 @@ try {
     ]),
     "package/dist/build_variant.d.ts",
     "package/dist/charts.css",
+    "package/README.md",
     "package/LICENSE",
     "package/NOTICE",
   ]) {

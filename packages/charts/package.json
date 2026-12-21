@@ -1,6 +1,6 @@
 {
   "name": "@tickparse/charts",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "Tickparse all-in-one financial and general charting SDK powered by Rust and WebAssembly.",
   "license": "AGPL-3.0-only",
@@ -62,6 +62,7 @@
     "dist",
     "!dist/index.js.map",
     "!dist/complete.js.map",
+    "README.md",
     "NOTICE"
   ],
   "sideEffects": [

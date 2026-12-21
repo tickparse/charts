@@ -1,0 +1,112 @@
+# @tickparse/charts
+
+High-performance financial and general charting SDK powered by Rust and WebAssembly, with deterministic WebGPU and Canvas2D rendering and zero runtime dependencies.
+
+- **Website:** [tickparse.com](https://tickparse.com)
+- **Repository:** [github.com/tickparse/charts](https://github.com/tickparse/charts)
+- **License:** `AGPL-3.0-only` (dual-licensed; commercial license via [integrations@tickparse.com](mailto:integrations@tickparse.com))
+
+## Install
+
+```sh
+npm install @tickparse/charts
+```
+
+With optional React bindings (`react >= 18.2.0`):
+
+```sh
+npm install @tickparse/charts react
+```
+
+## Quick Start
+
+```ts
+import "@tickparse/charts/design.css";
+import { createChart } from "@tickparse/charts";
+
+const container = document.querySelector<HTMLElement>("#chart");
+if (!container) throw new Error("missing chart container");
+
+const chart = await createChart(container, { autoSize: true });
+const candles = chart.addSeries("candlestick");
+
+candles.setData([
+  { time: 1735689600, open: 100, high: 108, low: 98, close: 105 },
+  { time: 1735776000, open: 105, high: 112, low: 103, close: 110 },
+]);
+
+chart.timeScale().fitContent();
+```
+
+Give the chart container an explicit CSS width and height; the chart canvases fill it.
+
+## Entry Points & Build Variants
+
+The package ships two builds with the same TypeScript API:
+
+| Subpath | Description |
+|---|---|
+| `@tickparse/charts` | Standard build: financial charts (candlestick, bar, line, area, baseline, histogram, footprint, volume profile, heatmap, drawings, trading) plus core Cartesian, polar, and layout families. |
+| `@tickparse/charts/react` | Optional React adapter for the standard build (SSR-safe). |
+| `@tickparse/charts/complete` | Complete build: adds advanced statistics (violin, hexbin, contour), relationship/hierarchy families (gauge, chord, network, tree, dendrogram, circle packing, icicle, Venn, word cloud), GeoJSON/TopoJSON maps (choropleth, bubble, flow), and 3D charts (bar, scatter, line, surface). |
+| `@tickparse/charts/complete/react` | Optional React adapter for the complete build (SSR-safe). |
+| `@tickparse/charts/wasm` | Direct `.wasm` asset export for bundlers requiring an explicit asset URL (`initWasm(url)`). |
+| `@tickparse/charts/complete/wasm` | Direct `.wasm` asset export for the complete build. |
+| `@tickparse/charts/design.css` | Portable light/dark theme tokens and optional chrome styles. |
+
+Use one build variant per page so only one WebAssembly module is loaded:
+
+```ts
+import { createChart, buildVariant } from "@tickparse/charts/complete";
+
+const chart = await createChart(container, { autoSize: true });
+console.log(buildVariant()); // "complete"
+```
+
+## React Example
+
+```tsx
+import "@tickparse/charts/design.css";
+import { Chart, FinancialSeries, GeneralPane } from "@tickparse/charts/react";
+
+const axes = [
+  { id: "month", dimension: "x", scale: "band" },
+  { id: "revenue", dimension: "y", scale: "linear" },
+] as const;
+
+export function Dashboard({ candles, revenue }) {
+  return (
+    <Chart options={{ autoSize: true }} style={{ width: "100%", height: 560 }}>
+      <FinancialSeries kind="candlestick" data={candles} />
+      <GeneralPane
+        options={{ horizontal_domain: { type: "category", scale: "band" } }}
+        axes={axes}
+        series={[{
+          key: "revenue",
+          kind: "column",
+          options: { x_axis_id: "month", y_axis_id: "revenue", title: "Revenue" },
+          data: revenue,
+        }]}
+      />
+    </Chart>
+  );
+}
+```
+
+## Themes
+
+Import `@tickparse/charts/design.css` once. Light is the default; set `data-theme="dark"` (or class `dark`) on a root element and apply `themeOptions("dark")` to the chart for dark mode.
+
+## Documentation
+
+- [Architecture](https://github.com/tickparse/charts/blob/main/docs/architecture.md)
+- [Public API & Compatibility](https://github.com/tickparse/charts/blob/main/docs/public_api.md)
+- [General Charts Authoring](https://github.com/tickparse/charts/blob/main/docs/general_authoring.md)
+- [Footprint Charts](https://github.com/tickparse/charts/blob/main/docs/footprint.md)
+
+## License
+
+Tickparse Charts is dual-licensed:
+
+- **Open source:** [GNU Affero General Public License v3.0](https://github.com/tickparse/charts/blob/main/LICENSE) (`AGPL-3.0-only`) with the additional Section 7 terms in `NOTICE`.
+- **Commercial:** Closed-source, proprietary, white-label, OEM, and embedded products require a Tickparse Charts Commercial License. Contact [integrations@tickparse.com](mailto:integrations@tickparse.com) or visit [tickparse.com](https://tickparse.com). Commercial licensees suppress the console notice and attribution pill via the `licenseKey` chart option.
