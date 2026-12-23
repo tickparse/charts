@@ -776,7 +776,7 @@ class PaneAccessibility {
     this.point_index = index;
     this.scroll_into_view();
     this.update_focus_ring();
-    this.writer.write(this.describe_point(index));
+    if (this.point_index >= 0) this.writer.write(this.describe_point(this.point_index));
   }
 
   private logical_index(point: series_data): number | null {
@@ -836,7 +836,13 @@ class PaneAccessibility {
     const last = this.points.at(-1);
     const last_logical = last === undefined ? logical : this.logical_index(last) ?? logical;
     from = clamp(from, 0, Math.max(0, last_logical));
+    const previous = this.points;
     scale.set_visible_logical_range({ from, to: from + span });
+    // Range listeners may synchronously replace the visible slice. Keep the focused bar
+    // at its logical position even when the first visible row changed.
+    if (this.points !== previous && this.points.length > 0) {
+      this.point_index = this.nearest_index(logical);
+    }
   }
 
   private zoom(zoom_in: boolean): void {

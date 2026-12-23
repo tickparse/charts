@@ -268,8 +268,9 @@ for (const backend of ["canvas2d", "webgpu"]) {
 test.describe("financial backend workload", () => {
   test.use({ hasTouch: true, deviceScaleFactor: 2 });
 
-  for (const mode of ["canvas2d", "fallback"]) {
-    test(`E06.5 ${mode} resize, touch pan and live frame telemetry`, async ({ page }, info) => {
+  for (const mode of ["canvas2d", "fallback", "webgpu"]) {
+    const batch = mode === "webgpu" ? "E06.6" : "E06.5";
+    test(`${batch} ${mode} resize, touch pan and live frame telemetry`, async ({ page }, info) => {
       await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
       await wait_for_chart(page);
       const initial = await page.evaluate(async mode => {
@@ -280,6 +281,7 @@ test.describe("financial backend workload", () => {
         const chart = await create_chart(host, {
           autoSize: false, kinetic_scroll: false, backend: mode === "canvas2d" ? "canvas2d" : "auto",
           __simulate_webgpu_adapter_failure: mode === "fallback",
+          __force_webgpu_fallback_adapter: mode === "webgpu",
         });
         const series = chart.add_series("candlestick", { countdown_visible: false });
         const rows = Array.from({ length: 2048 }, (_, i) => ({
@@ -298,7 +300,7 @@ test.describe("financial backend workload", () => {
       }, mode);
       expect(initial.small).toEqual(Array(4).fill([320, 200]));
       expect(initial.large).toEqual(Array(4).fill([1280, 720]));
-      expect(initial.status.active_backend).toBe("canvas2d");
+      expect(initial.status.active_backend).toBe(mode === "webgpu" ? "webgpu" : "canvas2d");
       expect(initial.status.requested_backend).toBe(mode === "canvas2d" ? "canvas2d" : "auto");
       if (mode === "fallback") expect(initial.status.reason).toBe("adapter_unavailable");
 
@@ -342,9 +344,94 @@ test.describe("financial backend workload", () => {
       });
       expect(report.backend).toBe(initial.status.active_backend);
       expect(report.dropped).toBe(0);
-      const body = JSON.stringify({ mode, ...report });
+      const body = JSON.stringify({ mode, browser: page.context().browser().version(), ...report });
       console.info(body);
       await info.attach("financial-workload", { body, contentType: "application/json" });
     });
   }
+});
+
+test("E06.6 device loss preserves Canvas2D interaction and a new chart reacquires WebGPU", async ({ page }, info) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const reference = await import("/node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.mjs");
+    const host = document.createElement("div");
+    host.style.cssText = "width:320px;height:240px";
+    document.body.append(host);
+    const options = { width: 320, height: 240, autoSize: false, __force_webgpu_fallback_adapter: true };
+    let point;
+    const chart = await create_chart(host, {
+      ...options, theme: "dark",
+      accessibility: { describe_point(p) { point = p; return p.time; }, time_formatter: String },
+    });
+    const refHost = host.cloneNode(false);
+    document.body.append(refHost);
+    const baseline = reference.createChart(refHost, { width: 320, height: 240 });
+    const ref = baseline.addSeries(reference.CandlestickSeries);
+    const rows = Array.from({ length: 20 }, (_, i) => ({
+      time: 1_700_000_000 + i * 60, open: 99 + i, high: 104 + i, low: 98 + i, close: 102 + i,
+    }));
+    const frames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const nextHost = host.cloneNode(false);
+    document.body.append(nextHost);
+    try {
+      const series = chart.add_series("candlestick", { countdown_visible: false });
+      series.set_data(rows);
+      ref.setData(rows);
+      chart.time_scale().fit_content();
+      await frames();
+      const gpu = chart.backend();
+      const dark = chart.take_screenshot().toDataURL();
+      const revision = chart.data_revision();
+      chart.wasm.simulate_device_loss_for_test();
+      await frames();
+      const fallback = chart.backend_status();
+      const preserved = revision === chart.data_revision() && JSON.stringify(series.data()) === JSON.stringify(rows);
+      const before = chart.frame_stats().presented_frames;
+      const tip = { ...rows.at(-1), high: 1e9, close: 1e9 };
+      series.update(tip);
+      ref.update(tip);
+      chart.apply_options({ theme: "light" });
+      await frames();
+      const light = chart.take_screenshot().toDataURL();
+      chart.accessibility().focus();
+      document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+      const last = point;
+      document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+      const next = await create_chart(nextHost, options);
+      try {
+        next.add_series("candlestick").set_data(rows);
+        await frames();
+        return {
+          gpu, dark, fallback, preserved, light, last, previous: point, previousTime: rows.at(-2).time,
+          expected: ref.data().at(-1), actual: series.data().at(-1),
+          advanced: chart.frame_stats().presented_frames > before,
+          recovered: next.backend(), presented: next.frame_stats().presented_frames,
+        };
+      } finally {
+        next.remove();
+      }
+    } finally {
+      baseline.remove();
+      chart.remove();
+      host.remove();
+      refHost.remove();
+      nextHost.remove();
+    }
+  });
+  for (const theme of ["dark", "light"]) {
+    const body = Buffer.from(result[theme].split(",")[1], "base64");
+    await info.attach(`loss-${theme}.png`, { body, contentType: "image/png" });
+  }
+  expect(result.gpu).toBe("webgpu");
+  expect(result.fallback).toMatchObject({ active_backend: "canvas2d", reason: "device_lost" });
+  expect(result.preserved).toBe(true);
+  expect(result.advanced).toBe(true);
+  expect(result.actual).toEqual(result.expected);
+  expect(result.last.time).toBe(String(result.expected.time));
+  expect(result.previous.time).toBe(String(result.previousTime));
+  expect(result.recovered).toBe("webgpu");
+  expect(result.presented).toBeGreaterThan(0);
 });

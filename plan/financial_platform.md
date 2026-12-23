@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-23. Start at **E06.6** for WebGPU loss, recovery and comparative measurements.
+Updated 2026-12-24. Start at **E07.1** for native study metadata.
 
 ### Maintainer decisions recorded
 
@@ -24,7 +24,7 @@ Updated 2026-12-23. Start at **E06.6** for WebGPU loss, recovery and comparative
 | E03 | P0 | Exchange sessions and calendar aggregation | **Complete** | Extended `ResampleBoundary` (`trading_date`, `SessionSegment`: regular/pre/post/overnight/auction) + `SessionFilter` across intraday/day/week/month `configure_resampled_series`, `SessionGapPolicy` (`omit`/`whitespace`/`carry_forward`) + `classify_session_timestamp`, effective `start_time`/`end_time` + `is_gap`/`is_partial` on `ResampledBar`, calendar-aligned & UTC `add_mtf_indicator` (`MtfConfig`, `ConfirmedOnly` vs. causal developing `Include`, `mtf_indicator_bars`, V3 persistence), filtered volume profiles/TPO & session/calendar-reset `periodic_vwap`, DST/holiday/lunch/overnight/24-7/display-TZ tests, SDK recipe & Playwright E2E |
 | E04 | P0 | Price increments and formatting | **Complete** | Unified formatter precedence & raw feed survival across ticks/crosshair/markers/drawings/trading/alerts/exports, shared rational `PriceIncrement`/`TickRounding`, exact `u128` decimal & `FractionalFormatter` slash/quote display (1/32, 1/64, 1/128, 1/8), bounded price-dependent `TickTable` with cross-tier stepping & boundary tie handling, `quantize_price`/`step_price`/`format_price_label`/`parse_price`, drift-free drawing/trading snapping & repeated dragging parity, SDK recipe, Rust & Playwright E2E |
 | E05 | P0 | Replay correctness | **Complete** | Cutoff isolation across readouts/autoscale/studies/profiles/drawings/synthetics/screenshots, cutoff-aware read path, dual-calendar & spike-leakage verification |
-| E06 | P0 | SDK contract and lifecycle | **In progress** | Discoverable study/transform catalogs, structured errors, disposal/leak tracking, separate Canvas2D/WebGPU verification & telemetry |
+| E06 | P0 | SDK contract and lifecycle | **Complete** | Discoverable study/transform catalogs, structured errors, disposal/leak tracking, separate Canvas2D/WebGPU verification & telemetry |
 | E07 | P1 | Native study catalog and binding lifecycle | **Pending** | Standard build; rich catalog metadata, parameter updates/remapping, Wave 1 (7) + Wave 2 (15) studies, study-on-study & cycle rejection, formula/tolerance docs |
 | E08 | P1 | Comparison and scale semantics | **Pending** | Multi-instrument alignment (exact/gap/carry-forward), raw/percentage/indexed-to-100 anchors, baselines, log nonpositive handling, 24/7 vs. equity |
 | E09 | P1 | Drawing identity, edits and synchronization | **Pending** | Persistent IDs/restore mapping, unified committed change events separate from drag previews, prepend/interval/sync/migration tests |
@@ -133,7 +133,44 @@ For each affected projection, use the same forward, rewind, repeat and live-exit
 | E06.4a | Complete | Unmounted React while GPU adapter acquisition was pending. Late startup removed all four canvases and host children without a ready callback or page error. |
 | E06.4b | Complete | Released retained crosshair and study callbacks. Eight cycles per backend track live SDK and WASM handles, listeners, GPU buffers and textures separately from reserved WASM bytes. |
 | E06.5 | Complete | Verified explicit Canvas2D and simulated adapter failure on the actual Canvas2D executor. Recorded median and p95 update plus render time after DPR 1 to 2 resize and touch pan in the financial SDK fixture. |
-| E06.6 | Pending | Repeat on WebGPU, including device loss and recovery. Publish comparable latency, retention and build-size results. |
+| E06.6 | Complete | Verified WebGPU rendering and simulated device loss, continued Canvas2D operation and WebGPU reacquisition by a new chart. Fixed keyboard focus after the visible range shifts. |
+
+**E06 measurements · 2026-12-24**
+
+[Chromium SDK fixtures](../examples/web_demo/tests/financial_sdk.spec.mjs) on Windows,
+i7-13700K, Chromium 156.0.8078.4, standard build. Each chart held 2,048 candles and EMA(20).
+After resize from 320×200 at DPR 1 to 640×360 at DPR 2 and a touch pan, the test reset the
+visible range to indices 1800–2047. Times cover the synchronous tip update and render call
+for 50 frames after five warm-ups. GPU completion and display latency are outside this timer.
+
+| Requested path | Actual renderer | Median ms | p95 ms | Dropped frames | Reserved WASM bytes |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Explicit Canvas2D | Canvas2D | 0.545 | 0.730 | 0 | 3,473,408 |
+| Forced adapter failure | Canvas2D | 0.520 | 0.660 | 0 | 3,473,408 |
+| Automatic with software adapter | WebGPU (SwiftShader) | 0.943 | 1.285 | 0 | 4,259,840 |
+
+After one warm-up and eight disposal cycles per backend with 512 candles and EMA(10),
+collection left zero of eight tracked WASM wrappers, eight source handles and 32 listeners
+reachable even while retaining the removed chart objects. All eight charts became collectible
+after release. WebGPU retained zero of 96 buffer and eight texture wrappers. Reserved WASM
+memory stayed at 3,342,336 bytes on both paths. These counts measure reachable objects,
+excluding warmed shared resources and physical device memory.
+
+The narrow dark and light captures cover the transition to Canvas2D and a billion-price
+label. Keyboard End and Left reached the final and preceding bars. The updated last candle
+matched Lightweight Charts 5.2.1.
+
+`bun benchmarks/benchmark.mjs size` with Bun 1.5 and `CARGO_PROFILE_RELEASE_STRIP=debuginfo`
+compared the E06 closing build with E05 (`cd89f5de`). The packed archive grew by 1,042 bytes.
+The current two-build [policy v8](../benchmarks/budgets.json) passed. The standard WASM
+also meets the earlier v7 Brotli ceiling of 1,317,000 bytes.
+
+| Brotli bytes | E05 | E06 | Change |
+| --- | ---: | ---: | ---: |
+| Standard JavaScript | 80,316 | 80,569 | +253 |
+| Standard WASM | 1,315,443 | 1,316,494 | +1,051 |
+| Complete JavaScript | 80,344 | 80,638 | +294 |
+| Complete WASM | 1,481,393 | 1,481,993 | +600 |
 
 **Acceptance criteria**
 
