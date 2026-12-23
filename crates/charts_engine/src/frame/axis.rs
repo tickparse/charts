@@ -460,15 +460,30 @@ impl ChartEngine {
     }
 
     /// The one price format for engine-built labels on a pane scale (positions, orders, stops,
-    /// executions, alerts without a visible range, and drawing prices): the host
-    /// `priceFormatter`, then the scale's explicitly selected format, then host instrument
-    /// precision on the tick grid, then the scale's formatter source series, then the default.
+    /// executions, alerts without a visible range, and drawing prices): the scale's formatter
+    /// source series when explicitly configured (custom/volume/percent/non-default price), then
+    /// the scale's explicitly selected format, then the host `priceFormatter`, then host
+    /// instrument precision on the tick grid, then the default.
     pub(crate) fn format_scale_price(
         &self,
         pane_index: usize,
         target: PriceScaleTarget,
         value: f64,
     ) -> String {
+        let source = self.scale_formatter_source(pane_index, target);
+        if let Some(text) =
+            source.and_then(|series| self.format_with_price_format(&series.price_format, value))
+        {
+            return text;
+        }
+        if source.is_none_or(|series| series.price_format.kind == PriceFormatKind::Price)
+            && let Some(format) = self
+                .panes
+                .get(pane_index)
+                .and_then(|pane| pane.explicit_price_format(target))
+        {
+            return PriceFormatter::from_precision(format.precision, format.min_move).format(value);
+        }
         if let Some(text) = self
             .price_formatter_fn
             .as_ref()
@@ -476,14 +491,6 @@ impl ChartEngine {
         {
             return text;
         }
-        if let Some(format) = self
-            .panes
-            .get(pane_index)
-            .and_then(|pane| pane.explicit_price_format(target))
-        {
-            return PriceFormatter::from_precision(format.precision, format.min_move).format(value);
-        }
-        let source = self.scale_formatter_source(pane_index, target);
         if let Some(precision) = self.trading_state.instrument.price_precision {
             let tick = self
                 .trading_state
@@ -494,15 +501,14 @@ impl ChartEngine {
                 .unwrap_or(10.0_f64.powi(-(precision as i32)));
             return PriceFormatter::from_precision(precision, tick).format(value);
         }
-        source
-            .and_then(|series| self.format_with_price_format(&series.price_format, value))
-            .unwrap_or_else(|| self.price_formatter.format(value))
+        self.price_formatter.format(value)
     }
 
     /// A series' OWN format drives its last-value label, its price-line labels, and the
-    /// crosshair price label when the series is the label source. the reference's
-    /// `localization.priceFormatter` keeps precedence when installed (price-scale.ts
-    /// `_formatValue` consults it before the scale/series formatter).
+    /// crosshair price label when the series is the label source. Shares the same resolution
+    /// order as [`Self::format_series_resolved`] (series `priceFormat` → explicit scale format →
+    /// chart `localization.priceFormatter` → built-in default), while percentage scale mode
+    /// always formats logical percentages through [`PercentageFormatter`].
     pub(super) fn format_series_value(
         &self,
         series: &crate::SeriesEntry,
@@ -512,20 +518,14 @@ impl ChartEngine {
         if scale.mode() == PriceScaleMode::Percentage {
             return PercentageFormatter::default().format(value);
         }
-        if let Some(f) = &self.price_formatter_fn
-            && let Some(s) = f(value)
-        {
-            return s;
-        }
-        self.format_with_price_format(&series.price_format, value)
-            .unwrap_or_else(|| self.price_formatter.format(value))
+        self.format_series_resolved(series, value)
     }
 
     /// Axis TICK label formatting: the format of the scale's primary source — the first
     /// non-overlay series bound to that scale (reference uses the scale's main source for
     /// ticks: price-scale.ts `updateFormatter` picks the lowest-zorder data source). A primary
-    /// source with the factory-default price format defers to the chart-level/built-in
-    /// formatter, exactly like before per-series formats existed.
+    /// source with the factory-default price format defers to any explicit scale format, then
+    /// the chart-level/built-in formatter.
     pub(super) fn format_tick_value(
         &self,
         pane_index: usize,
@@ -536,11 +536,15 @@ impl ChartEngine {
         if scale.mode() == PriceScaleMode::Percentage {
             return PercentageFormatter::default().format(value);
         }
-        let primary = self.scale_formatter_source(pane_index, target);
-        if let Some(series) = primary
-            && let Some(s) = self.format_with_price_format(&series.price_format, value)
+        if let Some(series) = self.scale_formatter_source(pane_index, target) {
+            return self.format_series_resolved(series, value);
+        }
+        if let Some(format) = self
+            .panes
+            .get(pane_index)
+            .and_then(|pane| pane.explicit_price_format(target))
         {
-            return s;
+            return PriceFormatter::from_precision(format.precision, format.min_move).format(value);
         }
         self.format_scale_value(scale, value)
     }
@@ -1838,9 +1842,7 @@ impl ChartEngine {
                 let Some((from, _)) = self.visible_range_for_frame() else {
                     continue;
                 };
-                let series = self.series.iter().find(|series| {
-                    series.pane_index == pi && series.price_scale_target == target && series.visible
-                });
+                let series = self.scale_formatter_source(pi, target);
                 let Some(base_value) =
                     series.and_then(|series| self.series_base_value(series.id, from))
                 else {
@@ -1989,11 +1991,7 @@ impl ChartEngine {
             if self.crosshair_mode != CrosshairMode::Hidden
                 && self.options.get().crosshair.horz_line.label_visible
                 && !scale.is_empty()
-                && let Some(series) = self.series.iter().find(|series| {
-                    series.visible
-                        && series.pane_index == pane_index
-                        && series.price_scale_target == target
-                })
+                && let Some(series) = self.scale_formatter_source(pane_index, target)
                 && let Some(base) = self.series_base_value(series.id, from)
             {
                 let top = scale.coordinate_to_price(1.0, base);
@@ -2302,79 +2300,98 @@ impl ChartEngine {
     /// the public reference's horizontal-line/ray axis label: the drawing's price boxed on the price
     /// axis in the LINE's own color (the label is part of the drawing — recoloring the line
     /// recolors the label on the next frame), with automatic contrasting text unless explicitly
-    /// configured. Formatted
-    /// with the pane's primary series' price format, like the price-line labels.
+    /// configured. Formatted with the bound scale's primary series format, matching axis ticks
+    /// and price-line labels.
     pub(super) fn append_drawing_line_labels<F>(&self, labels: &mut Vec<AxisLabel>, measure: &F)
     where
         F: Fn(&str, bool) -> f64,
     {
         let metrics = self.axis_metrics();
-        for (pi, pane) in self.panes.iter().enumerate() {
-            let Some(scale) = self.drawing_scale(pi) else {
+        let options = self.options.get();
+        for drawing in &self.drawings {
+            if !matches!(
+                drawing.kind,
+                DrawingKind::HorizontalLine | DrawingKind::HorizontalRay
+            ) || !self.drawing_shown(drawing)
+            {
+                continue;
+            }
+            let Some(pane) = self.panes.get(drawing.pane_index) else {
+                continue;
+            };
+            let Some(point) = drawing.points.first() else {
+                continue;
+            };
+            let target = match drawing.price_scale {
+                crate::DrawingPriceScale::Right => PriceScaleTarget::Right,
+                crate::DrawingPriceScale::Left => PriceScaleTarget::Left,
+                crate::DrawingPriceScale::Overlay => PriceScaleTarget::Overlay,
+            };
+            let Some(scale) = self.price_scale_for(drawing.pane_index, target) else {
                 continue;
             };
             if scale.is_empty() {
                 continue;
             }
-            let base = self.drawing_scale_base(pi);
-            let series = self.series.iter().find(|s| {
-                s.pane_index == pi && s.price_scale_target == PriceScaleTarget::Right && s.visible
-            });
-            for drawing in &self.drawings {
-                if drawing.pane_index != pi
-                    || !matches!(
-                        drawing.kind,
-                        DrawingKind::HorizontalLine | DrawingKind::HorizontalRay
-                    )
-                    || !self.drawing_shown(drawing)
-                {
-                    continue;
-                }
-                let Some(point) = drawing.points.first() else {
-                    continue;
-                };
-                let y = scale.price_to_coordinate(point.price, base);
-                if y < pane.top || y > pane.top + pane.height {
-                    continue;
-                }
-                let logical = scale.price_to_logical_value(point.price, base);
-                let text = match series {
-                    Some(s) => self.format_series_value(s, scale, logical),
-                    None => self.format_scale_value(scale, logical),
-                };
-                // The label IS the line: background in the drawing's color (parsed per frame,
-                // so option changes track), with an explicit text override when configured.
-                let background = Color::parse_css(&drawing.color).unwrap_or(ACCENT).solid();
-                let text_color = drawing
-                    .label_text_color
-                    .as_deref()
-                    .and_then(Color::parse_css)
-                    .unwrap_or_else(|| self.axis_label_text_color(background));
-                let width = AxisMetrics::price_tag_width(measure(&text, false));
-                let height = metrics.price_tag_height();
-                labels.push(AxisLabel {
-                    text,
-                    x: self.pane_left + self.pane_w + AxisMetrics::PRICE_TEXT_INSET,
-                    y,
-                    color: text_color,
-                    align: AxisTextAlign::Left,
-                    midpoint: AxisTextMidpoint::Label,
-                    font_scale: AXIS_FONT_SCALE,
-                    bold: false,
-                    background: Some((
-                        self.pane_left + self.pane_w,
-                        y - height / 2.0,
-                        width,
-                        height,
-                        background,
-                    )),
-                    background_corners: AxisLabelCorners::for_align(AxisTextAlign::Left),
-                    measure_extra: 0.0,
-                    attach_group: None,
-                    border: None,
-                    open_border_side: None,
-                });
+            let left_side = match drawing.price_scale {
+                crate::DrawingPriceScale::Left => true,
+                crate::DrawingPriceScale::Right => false,
+                crate::DrawingPriceScale::Overlay => !options.right_price_scale.visible,
+            };
+            let visible = if left_side {
+                options.left_price_scale.visible
+            } else {
+                options.right_price_scale.visible
+            };
+            if !visible {
+                continue;
             }
+            let base = self.drawing_scale_base_for(drawing.pane_index, drawing.price_scale);
+            let y = scale.price_to_coordinate(point.price, base);
+            if y < pane.top || y > pane.top + pane.height {
+                continue;
+            }
+            let logical = scale.price_to_logical_value(point.price, base);
+            let text = self.format_tick_value(drawing.pane_index, target, scale, logical);
+            // The label IS the line: background in the drawing's color (parsed per frame,
+            // so option changes track), with an explicit text override when configured.
+            let background = Color::parse_css(&drawing.color).unwrap_or(ACCENT).solid();
+            let text_color = drawing
+                .label_text_color
+                .as_deref()
+                .and_then(Color::parse_css)
+                .unwrap_or_else(|| self.axis_label_text_color(background));
+            let width = AxisMetrics::price_tag_width(measure(&text, false));
+            let height = metrics.price_tag_height();
+            let (x, align, background_x) = if left_side {
+                (
+                    self.pane_left - AxisMetrics::PRICE_TEXT_INSET,
+                    AxisTextAlign::Right,
+                    self.pane_left - width,
+                )
+            } else {
+                (
+                    self.pane_left + self.pane_w + AxisMetrics::PRICE_TEXT_INSET,
+                    AxisTextAlign::Left,
+                    self.pane_left + self.pane_w,
+                )
+            };
+            labels.push(AxisLabel {
+                text,
+                x,
+                y,
+                color: text_color,
+                align,
+                midpoint: AxisTextMidpoint::Label,
+                font_scale: AXIS_FONT_SCALE,
+                bold: false,
+                background: Some((background_x, y - height / 2.0, width, height, background)),
+                background_corners: AxisLabelCorners::for_align(align),
+                measure_extra: 0.0,
+                attach_group: None,
+                border: None,
+                open_border_side: None,
+            });
         }
     }
 

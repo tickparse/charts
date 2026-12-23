@@ -910,11 +910,15 @@ class PaneAccessibility {
   private format_value(value: number | null | undefined, series = this.active_series()): string {
     if (value === undefined || value === null) return this.controller.options.messages.no_value;
     if (this.controller.options.price_formatter !== undefined) return this.controller.options.price_formatter(value);
+    if (is_financial_series(series)) {
+      try { return series.price_formatter()(value); }
+      catch { return String(value); }
+    }
     const chart_formatter = this.controller.localization().price_formatter;
     if (chart_formatter !== undefined) return chart_formatter(value);
     // General and layout values can carry binary summation noise (14890.000000000002); 15
     // significant digits is the largest precision every double round-trips exactly.
-    try { return is_financial_series(series) ? series.price_formatter()(value) : String(Number(value.toPrecision(15))); }
+    try { return String(Number(value.toPrecision(15))); }
     catch { return String(value); }
   }
 

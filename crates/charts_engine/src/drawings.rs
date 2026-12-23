@@ -3300,12 +3300,6 @@ impl ChartEngine {
 
     // --- coordinate conversion (media px: x pane-relative, y chart-top) ---
 
-    /// The pane's right scale for drawing conversion, `None` for a stale pane index (the pane
-    /// was removed after the drawing was placed — like a pane-less series, it draws nowhere).
-    pub(crate) fn drawing_scale(&self, pane_index: usize) -> Option<&PriceScaleCore> {
-        self.drawing_scale_for(pane_index, DrawingPriceScale::Right)
-    }
-
     pub(crate) fn drawing_scale_for(
         &self,
         pane_index: usize,
@@ -3318,13 +3312,6 @@ impl ChartEngine {
             DrawingPriceScale::Overlay => &pane.overlay_scale,
         };
         (!scale.is_empty()).then_some(scale)
-    }
-
-    /// The pane's primary series' base value for percentage/indexed scale modes — the first
-    /// visible, non-overlay series bound to the right scale (mirrors the pane-primitive
-    /// converters' `pane_scale_base_value`, chart/primitives.rs). Unused by normal/log scales.
-    pub(crate) fn drawing_scale_base(&self, pane_index: usize) -> f64 {
-        self.drawing_scale_base_for(pane_index, DrawingPriceScale::Right)
     }
 
     pub(crate) fn drawing_scale_base_for(

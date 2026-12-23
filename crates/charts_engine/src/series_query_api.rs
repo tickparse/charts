@@ -801,11 +801,20 @@ impl ChartEngine {
         Some(self.format_series_resolved(series, value))
     }
 
-    /// The shared series price-format resolution chain (custom fn → built-ins → chart
-    /// formatter → default built-in). Used by `series_format_price` and `last_value_data`.
+    /// The shared series price-format resolution chain (custom fn / built-in series format →
+    /// explicit scale format → chart formatter → default built-in). Used by
+    /// `series_format_price`, `last_value_data`, `value_snapshot`, and axis/crosshair series
+    /// labels.
     pub(crate) fn format_series_resolved(&self, series: &SeriesEntry, value: f64) -> String {
         if let Some(s) = self.format_with_price_format(&series.price_format, value) {
             return s;
+        }
+        if series.price_format.kind == PriceFormatKind::Price
+            && let Some(format) = self.panes.get(series.pane_index).and_then(|pane| {
+                pane.explicit_price_format(crate::frame::series_scale_target(series))
+            })
+        {
+            return PriceFormatter::from_precision(format.precision, format.min_move).format(value);
         }
         if let Some(f) = &self.price_formatter_fn
             && let Some(s) = f(value)

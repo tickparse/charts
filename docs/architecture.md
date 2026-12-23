@@ -1162,11 +1162,18 @@ chrome, and move every attached series between price axes as one operation; host
 series to reproduce these transactions. A price format selected for a scale is retained on the pane
 scale: price-kind series that later join it (new series, rebuilt footprints, studies, scale or pane
 moves, and rebinding to another built-in scale) adopt it, while volume, percent, and custom formats
-stay the series' own. `ChartEngine::format_scale_price` is the one formatter for engine-built price
-text on a scale (positions, orders, stop prices, executions, alerts, Fibonacci level prices,
-price-label drawings, and drawing price and price-change metrics), in the order host
-`priceFormatter`, the scale's selected format, host instrument precision on the tick grid, the
-scale's formatter source series, then the default. Committed drawing edits advance `drawing_revision`, so hosts
+stay the series' own. `ChartEngine::format_scale_price`, `format_tick_value`, `format_series_value`, and
+`format_series_resolved` share one price-formatter resolution order across axis ticks, crosshair
+price tags, last-value chips, price lines, horizontal-line/ray axis tags (resolved on each
+drawing's bound scale), drawing body/annotation/Fibonacci/position text, trading orders/positions/
+executions, alerts, `value_snapshot`, `last_value_data`, `series_format_price`, and browser
+accessibility: percentage scale mode first for axis-domain displays, then an explicitly configured
+series `price_format` (custom, volume, percent, or non-default precision/min_move; a declining
+custom formatter falls through), then the scale's selected format (`set_price_format_for_scale`),
+then the chart-level `localization.priceFormatter` (clearable via `undefined` in TypeScript or
+`None` in Rust), then (for scale-level trading/drawing fallback) host instrument precision on the
+tick grid, then the built-in default `PriceFormatter`. Display formatting never mutates canonical
+raw feed values, markers, or drawing anchors. Committed drawing edits advance `drawing_revision`, so hosts
 persist on that revision instead of tracking gestures.
 The temporary Ctrl/Cmd OHLC magnet affects a Normal-mode crosshair only while a drawing tool is
 armed, a drawing is being created, or an existing drawing is being dragged. Free browsing retains

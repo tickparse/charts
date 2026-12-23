@@ -8089,8 +8089,8 @@ export class chart_impl implements chart_api {
 
   /** Install the host price/time formatters (reference `localization`). Callbacks cross into wasm. */
   apply_localization(loc: localization_options): void {
-    if (loc.price_formatter !== undefined) this.wasm.set_price_formatter(loc.price_formatter);
-    if (loc.time_formatter !== undefined) this.wasm.set_time_formatter(loc.time_formatter);
+    if ("price_formatter" in loc) this.wasm.set_price_formatter(loc.price_formatter);
+    if ("time_formatter" in loc) this.wasm.set_time_formatter(loc.time_formatter);
     if (loc.locale !== undefined) this.wasm.set_locale(loc.locale);
     if (loc.date_format !== undefined) this.wasm.set_date_format(loc.date_format);
     this.repaint();
