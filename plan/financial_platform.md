@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-23. Start at **E05.4** for replay profiles and data-derived drawing anchors.
+Updated 2026-12-23. Start at **E05.5** for synthetic replay projections.
 
 ### Maintainer decisions recorded
 
@@ -113,7 +113,7 @@ For each affected projection, use the same forward, rewind, repeat and live-exit
 | E05.1 | Complete | Verified cutoff-aware ordinary `data()` and indexed reads alongside explicit `raw_history()` in both builds. Rust and Chromium fixtures cover seconds vs microseconds, sparse stepping, partial trade bars, weekend closure, missing bars and live exit. |
 | E05.2 | Complete | Chromium compares latest, exact and future snapshots, visible and global readouts and autoscale coordinates with fresh charts through seeks, a future spike correction, an append, reveal and live exit. |
 | E05.3 | Complete | Chromium compares EMA, calendar resampling, confirmed calendar SMA and developing UTC SMA including bucket metadata against fresh prefixes through seeks, hidden and visible corrections and live exit. |
-| E05.4 | Pending | Verify profile calculations and data-derived drawing anchors against the same cutoff. |
+| E05.4 | Complete | Verified TPO, periodic volume, fixed and anchored profile drawings and anchored VWAP against fresh charts, including a future anchor revealed on live exit. |
 | E05.5 | Pending | Check synthetic projections through forward seeks, rewind and repeated steps, then return to live. |
 | E05.6 | Pending | Exercise two calendars at one host timestamp. Compare rendered screenshots with fresh charts through replay and live exit. |
 

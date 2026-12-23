@@ -231,6 +231,80 @@ test("E05.3 studies and higher-timeframe bars match fresh prefixes after seeks a
   expect(results[6].actual.target.at(-1).close).toBe(2e9);
 });
 
+test("E05.4 profiles and drawing anchors use only the replay prefix", async ({ page }) => {
+  await load(page);
+  const checks = await page.evaluate(async (start) => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const rows = [100, 102, 101, 104, 103, 10_000].map((price, i) => ({
+      time: start + i * 60, open: price, high: price + 1, low: price - 1, close: price,
+    }));
+    const boundaries = [{ startTime: start, endTime: start + 360, sessionId: 1 }];
+
+    async function fixture(count) {
+      const host = document.createElement("div");
+      document.body.append(host);
+      const chart = await create_chart(host, { backend: "canvas2d", width: 800, height: 400 });
+      const price = chart.add_series("candlestick");
+      const volume = chart.add_series("histogram", { visible: false });
+      const data = rows.slice(0, count);
+      price.set_data(data);
+      volume.set_data(data.map(({ time }, i) => ({ time, value: i === 5 ? 1e6 : i + 1 })));
+      const source = { kind: "candles", price_series: price.id, volume_series: volume.id };
+      function drawing(kind, ...indices) {
+        const handle = chart.add_drawing(kind, indices.map(logical => ({ logical, price: 100 })));
+        chart.configure_profile_drawing(handle, {
+          source, tickSize: 1, rowCount: 8, valueAreaPercent: 70, bandMultiplier: 1, widthPercent: 30,
+        });
+        return () => chart.profile_drawing_snapshot(handle);
+      }
+      const fixed = drawing("fixed_range_volume_profile", 0, 2);
+      const anchored = drawing("anchored_volume_profile", 1);
+      const vwap = drawing("anchored_vwap", 1);
+      const future = count === rows.length ? drawing("anchored_vwap", 5) : () => null;
+      return {
+        chart,
+        read: () => ({
+          fixed: fixed(), anchored: anchored(), vwap: vwap(), future: future(),
+          profiles: chart.periodic_volume_profiles(source, boundaries, 1, 8, 70),
+          tpo: chart.tpo_profiles({
+            priceSeries: price.id, boundaries, periodSeconds: 60, tickSize: 1,
+            valueAreaPercent: 70, initialBalancePeriods: 2,
+          }),
+        }),
+        dispose() {
+          chart.remove();
+          host.remove();
+        },
+      };
+    }
+
+    const replay = await fixture(rows.length);
+    const results = [];
+    try {
+      for (const count of [3, 5, 3, 5, 6]) {
+        replay.chart.set_replay_clock_micros(count === rows.length ? null : rows[count].time * 1e6 - 1);
+        const fresh = await fixture(count);
+        try {
+          results.push({ count, actual: replay.read(), expected: fresh.read() });
+        } finally {
+          fresh.dispose();
+        }
+      }
+      return results;
+    } finally {
+      replay.dispose();
+    }
+  }, START);
+  for (const { actual, expected, count } of checks) {
+    expect(actual).toEqual(expected);
+    expect(actual.fixed.data.totalVolume).toBe(6);
+    expect(actual.anchored.data.totalVolume).toBe(actual.profiles[0].totalVolume - 1);
+    expect(actual.vwap.data).toHaveLength(count - 1);
+    expect(actual.tpo[0].initialBalanceHigh).toBe(103);
+  }
+  expect(checks.at(-1).actual.future.data[0].vwap).toBe(10_000);
+});
+
 async function next_frame(page) {
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
