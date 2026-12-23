@@ -417,11 +417,26 @@ pub struct DataLayerMergeStats {
     pub deleted: usize,
     pub whitespace: usize,
     pub evicted: usize,
+    pub evicted_start_time: Option<i64>,
+    pub evicted_end_time: Option<i64>,
+    pub retained_start_time: Option<i64>,
+    pub retained_end_time: Option<i64>,
     pub total_rows: usize,
     /// `true` only when the shared merged timeline was rebuilt (historical insert, deletion, or
     /// retention eviction). Pure tail appends and in-place value corrections keep this `false` so
     /// indicators advance incrementally from `first_affected_row`.
     pub timeline_rebuilt: bool,
+}
+
+/// Eviction and retention bounds reported by front-trim and coupled alignment operations.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EvictionSummary {
+    pub evicted: usize,
+    pub evicted_start_time: Option<i64>,
+    pub evicted_end_time: Option<i64>,
+    pub retained_start_time: Option<i64>,
+    pub retained_end_time: Option<i64>,
+    pub total_rows: usize,
 }
 
 fn f64_slices_bit_equal(a: &[f64], b: &[f64]) -> bool {
@@ -751,6 +766,18 @@ impl DataLayer {
         self.series_times_by_slot(self.series_slot(id)?)
     }
 
+    /// Canonical row count for a live series, including rows hidden by the replay cutoff.
+    pub fn series_canonical_len(&self, id: SeriesId) -> Option<usize> {
+        let slot = self.series_slot(id)?;
+        Some(self.series.get(slot)?.values.len())
+    }
+
+    /// Oldest and newest canonical timestamps of a live series, ignoring the replay cutoff.
+    pub fn series_canonical_bounds(&self, id: SeriesId) -> Option<(i64, i64)> {
+        let times = self.series_all_times(id)?;
+        Some((*times.first()?, *times.last()?))
+    }
+
     /// Raw series columns for platform-independent derived-data producers.
     pub fn series_data(&self, id: SeriesId) -> Option<(&[i64], [&[f64]; 4])> {
         let slot = self.series_slot(id)?;
@@ -870,9 +897,52 @@ impl DataLayer {
         true
     }
 
+    /// Full (re)assignment of a series' data without rebuilding the shared merged timeline yet.
+    /// Callers MUST follow a deferred batch with [`Self::finish_deferred_reindex`].
+    pub fn set_data_deferred(
+        &mut self,
+        id: SeriesId,
+        times: Vec<i64>,
+        open: Vec<f64>,
+        high: Vec<f64>,
+        low: Vec<f64>,
+        close: Vec<f64>,
+    ) -> bool {
+        debug_assert!(
+            times.windows(2).all(|w| w[0] < w[1]),
+            "series times must be ascending unique"
+        );
+        let Some(slot) = self.series_slot(id) else {
+            return false;
+        };
+        let s = &mut self.series[slot];
+        s.times = times;
+        s.time_alias = None;
+        s.values = SeriesValues::Ohlc([open, high, low, close]);
+        s.rebuild_lod();
+        s.point_colors = [vec![], vec![], vec![]];
+        s.generation = s.generation.wrapping_add(1);
+        true
+    }
+
     /// Full assignment for a scalar series. The one value column is canonical and exposed
     /// through all four reference-compatible plot slots without four stored copies.
     pub fn set_single_data(&mut self, id: SeriesId, times: Vec<i64>, values: Vec<f64>) -> bool {
+        if !self.set_single_data_deferred(id, times, values) {
+            return false;
+        }
+        self.rebuild_merged();
+        self.reindex_all();
+        true
+    }
+
+    /// Deferred scalar assignment; callers MUST follow with [`Self::finish_deferred_reindex`].
+    pub fn set_single_data_deferred(
+        &mut self,
+        id: SeriesId,
+        times: Vec<i64>,
+        values: Vec<f64>,
+    ) -> bool {
         debug_assert_eq!(times.len(), values.len());
         debug_assert!(times.windows(2).all(|window| window[0] < window[1]));
         let Some(slot) = self.series_slot(id) else {
@@ -885,9 +955,21 @@ impl DataLayer {
         series.rebuild_lod();
         series.point_colors = [vec![], vec![], vec![]];
         series.generation = series.generation.wrapping_add(1);
+        true
+    }
+
+    /// Rebuild the merged timeline and reindex every series once after deferred batch mutations.
+    pub fn finish_deferred_reindex(&mut self) {
         self.rebuild_merged();
         self.reindex_all();
-        true
+    }
+
+    /// Invalidate one series' cached autoscale min/max chunks after an in-place value update
+    /// whose timestamp sequence did not change.
+    pub fn invalidate_series_min_max_cache(&mut self, id: SeriesId) {
+        if let Some(slot) = self.series_slot(id) {
+            self.series[slot].plot.invalidate_min_max_cache();
+        }
     }
 
     /// Install a scalar series whose timestamps are a contiguous suffix/range of another live
@@ -1492,6 +1574,57 @@ impl DataLayer {
         replace_range: Option<(i64, i64)>,
         retention: Option<(usize, usize)>,
     ) -> Option<DataLayerMergeStats> {
+        self.merge_history_impl(
+            id,
+            times,
+            values,
+            colors,
+            replace_range,
+            retention,
+            true,
+            true,
+        )
+    }
+
+    /// Deferred variant of [`Self::merge_history`] for coherent multi-series commits. When
+    /// `allow_tail_fast_path` is `true` and the batch is a pure tail append without eviction, it
+    /// updates in place with zero reindex; otherwise it defers `rebuild_merged` + `reindex_all`
+    /// until the caller invokes [`Self::finish_deferred_reindex`] once for the entire commit.
+    #[allow(clippy::too_many_arguments)]
+    pub fn merge_history_deferred(
+        &mut self,
+        id: SeriesId,
+        times: &[i64],
+        values: [&[f64]; 4],
+        colors: Option<[&[u32]; POINT_COLOR_CHANNELS]>,
+        replace_range: Option<(i64, i64)>,
+        retention: Option<(usize, usize)>,
+        allow_tail_fast_path: bool,
+    ) -> Option<DataLayerMergeStats> {
+        self.merge_history_impl(
+            id,
+            times,
+            values,
+            colors,
+            replace_range,
+            retention,
+            false,
+            allow_tail_fast_path,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn merge_history_impl(
+        &mut self,
+        id: SeriesId,
+        times: &[i64],
+        values: [&[f64]; 4],
+        colors: Option<[&[u32]; POINT_COLOR_CHANNELS]>,
+        replace_range: Option<(i64, i64)>,
+        retention: Option<(usize, usize)>,
+        reindex: bool,
+        allow_tail_fast_path: bool,
+    ) -> Option<DataLayerMergeStats> {
         let slot = self.materialize_time_alias(id)?;
         debug_assert!(times.windows(2).all(|window| window[0] < window[1]));
         debug_assert!(values.iter().all(|column| column.len() == times.len()));
@@ -1505,6 +1638,8 @@ impl DataLayer {
 
         let range = replace_range.filter(|&(start, end)| start < end);
         let old_len = self.series[slot].times.len();
+        let old_retained_start = self.series[slot].times.first().copied();
+        let old_retained_end = self.series[slot].times.last().copied();
         let (range_start_idx, range_end_idx) = match range {
             Some((start, end)) => {
                 let s = &self.series[slot].times;
@@ -1516,6 +1651,8 @@ impl DataLayer {
 
         if times.is_empty() && !has_range_rows {
             return Some(DataLayerMergeStats {
+                retained_start_time: old_retained_start,
+                retained_end_time: old_retained_end,
                 total_rows: old_len,
                 ..Default::default()
             });
@@ -1533,12 +1670,14 @@ impl DataLayer {
             .count();
 
         // Check if the O(1)-per-row tail fast path applies:
+        // - no deferred timeline rebuild already pending in a multi-series commit
         // - no replay cutoff active
         // - non-empty batch starting at or after both this series' last time and the merged max
         // - no existing row inside `replace_range` will be deleted
         // - resulting row count will not exceed retention cap
         let series_last = self.series[slot].times.last().copied();
-        let tail_only = self.time_cutoff.is_none()
+        let tail_only = allow_tail_fast_path
+            && self.time_cutoff.is_none()
             && !times.is_empty()
             && series_last.is_none_or(|last| times[0] >= last)
             && self
@@ -1614,6 +1753,10 @@ impl DataLayer {
                     deleted: 0,
                     whitespace,
                     evicted: 0,
+                    evicted_start_time: None,
+                    evicted_end_time: None,
+                    retained_start_time: series.times.first().copied(),
+                    retained_end_time: series.times.last().copied(),
                     total_rows: series.times.len(),
                     timeline_rebuilt: false,
                 });
@@ -1622,6 +1765,7 @@ impl DataLayer {
 
         // General O(n + k) two-pointer merge with half-open interval deletion and optional
         // retention eviction before the single merged-timeline rebuild/reindex pass.
+        let appended_tail = series_last.is_none_or(|last| times.last().is_some_and(|&t| t > last));
         let old = &self.series[slot];
         let keep_single = matches!(old.values, SeriesValues::Single(_))
             && f64_slices_bit_equal(values[0], values[1])
@@ -1732,15 +1876,26 @@ impl DataLayer {
         }
 
         let mut evicted = 0usize;
-        if let Some((max_points, keep)) = retention
+        let mut evicted_start_time = None;
+        let mut evicted_end_time = None;
+        if let Some((max_points, keep_on_tail)) = retention
             && merged_times.len() > max_points
         {
-            let keep = keep.min(max_points);
+            // Tail appends trim with hysteresis (`keep_on_tail`) so streaming stays amortized O(1).
+            // Historical prepends/inserts at or above capacity clamp to `max_points` instead of
+            // discarding previously retained newer bars.
+            let keep = if appended_tail {
+                keep_on_tail.min(max_points)
+            } else {
+                max_points
+            };
             let drop = merged_times.len() - keep;
-            if let Some(&first_evicted) = merged_times.first() {
+            evicted_start_time = merged_times.first().copied();
+            evicted_end_time = merged_times.get(drop - 1).copied();
+            if let Some(first_evicted) = evicted_start_time {
                 record_time(first_evicted, &mut changed_start, &mut changed_end);
             }
-            if let Some(&last_evicted) = merged_times.get(drop - 1) {
+            if let Some(last_evicted) = evicted_end_time {
                 record_time(last_evicted, &mut changed_start, &mut changed_end);
             }
             merged_times.drain(..drop);
@@ -1760,16 +1915,103 @@ impl DataLayer {
             first_affected_row = 0;
         }
 
+        let retained_start_time = merged_times.first().copied();
+        let retained_end_time = merged_times.last().copied();
+        let total_rows = merged_times.len();
+
+        // When retention eviction leaves the exact same retained timestamp sequence as before
+        // (for example, loading strictly older history while already at `max_points`), avoid
+        // destructive timeline rebuilds and check whether any surviving row actually changed.
+        if evicted > 0 && merged_times == old.times {
+            let mut first_diff = usize::MAX;
+            let mut last_diff = 0usize;
+            for row in 0..total_rows {
+                let values_differ = if keep_single {
+                    let old_v = old_values[3][row];
+                    let new_v = merged_single[row];
+                    old_v.to_bits() != new_v.to_bits() && !(old_v.is_nan() && new_v.is_nan())
+                } else {
+                    (0..4).any(|col| {
+                        let old_v = old_values[col][row];
+                        let new_v = merged_ohlc[col][row];
+                        old_v.to_bits() != new_v.to_bits() && !(old_v.is_nan() && new_v.is_nan())
+                    })
+                };
+                let colors_differ = (0..POINT_COLOR_CHANNELS).any(|ch| {
+                    let old_c = old.point_colors[ch]
+                        .get(row)
+                        .copied()
+                        .unwrap_or(POINT_COLOR_ABSENT);
+                    let new_c = merged_colors[ch]
+                        .get(row)
+                        .copied()
+                        .unwrap_or(POINT_COLOR_ABSENT);
+                    old_c != new_c
+                });
+                if values_differ || colors_differ {
+                    first_diff = first_diff.min(row);
+                    last_diff = row;
+                }
+            }
+            if first_diff == usize::MAX {
+                return Some(DataLayerMergeStats {
+                    changed: false,
+                    first_affected_row: total_rows,
+                    changed_start_time: None,
+                    changed_end_time: None,
+                    inserted: 0,
+                    updated: 0,
+                    deleted: 0,
+                    whitespace,
+                    evicted,
+                    evicted_start_time,
+                    evicted_end_time,
+                    retained_start_time,
+                    retained_end_time,
+                    total_rows,
+                    timeline_rebuilt: false,
+                });
+            }
+            let series = &mut self.series[slot];
+            series.values = if keep_single {
+                SeriesValues::Single(merged_single)
+            } else {
+                SeriesValues::Ohlc(merged_ohlc)
+            };
+            series.point_colors = merged_colors;
+            series.rebuild_lod_range(first_diff..last_diff + 1);
+            series.plot.invalidate_min_max_cache();
+            series.generation = series.generation.wrapping_add(1);
+            return Some(DataLayerMergeStats {
+                changed: true,
+                first_affected_row: first_diff,
+                changed_start_time: Some(merged_times[first_diff]),
+                changed_end_time: Some(merged_times[last_diff]),
+                inserted: 0,
+                updated: (last_diff - first_diff + 1).min(updated.max(1)),
+                deleted: 0,
+                whitespace,
+                evicted,
+                evicted_start_time,
+                evicted_end_time,
+                retained_start_time,
+                retained_end_time,
+                total_rows,
+                timeline_rebuilt: false,
+            });
+        }
+
         let changed = inserted > 0 || updated > 0 || deleted > 0 || evicted > 0;
         if !changed {
             return Some(DataLayerMergeStats {
+                retained_start_time: old_retained_start,
+                retained_end_time: old_retained_end,
                 total_rows: old_len,
                 ..Default::default()
             });
         }
 
         let timeline_rebuilt = inserted > 0 || deleted > 0 || evicted > 0;
-        let total_rows = merged_times.len();
         let series = &mut self.series[slot];
         series.times = merged_times;
         series.values = if keep_single {
@@ -1788,7 +2030,7 @@ impl DataLayer {
             .generation
             .wrapping_add((inserted + updated + deleted + evicted).max(1) as u64);
 
-        if timeline_rebuilt {
+        if timeline_rebuilt && reindex {
             self.rebuild_merged();
             self.reindex_all();
         }
@@ -1807,6 +2049,10 @@ impl DataLayer {
             deleted,
             whitespace,
             evicted,
+            evicted_start_time,
+            evicted_end_time,
+            retained_start_time,
+            retained_end_time,
             total_rows,
             timeline_rebuilt,
         })
@@ -1908,13 +2154,36 @@ impl DataLayer {
     /// not run this once per appended point. The engine trims with hysteresis for exactly that
     /// reason (see `ChartEngine::enforce_series_cap`).
     pub fn trim_front(&mut self, id: SeriesId, keep: usize) -> Option<usize> {
+        self.trim_front_with_bounds(id, keep, true)
+            .map(|summary| summary.total_rows)
+    }
+
+    /// Drop oldest rows until at most `keep` remain, returning exact eviction and retained
+    /// timestamp bounds. When `reindex` is `false`, callers must finish with
+    /// [`Self::finish_deferred_reindex`].
+    pub fn trim_front_with_bounds(
+        &mut self,
+        id: SeriesId,
+        keep: usize,
+        reindex: bool,
+    ) -> Option<EvictionSummary> {
         let slot = self.materialize_time_alias(id)?;
         let len = self.series[slot].times.len();
         if len <= keep {
-            return Some(len);
+            let s = &self.series[slot];
+            return Some(EvictionSummary {
+                evicted: 0,
+                evicted_start_time: None,
+                evicted_end_time: None,
+                retained_start_time: s.times.first().copied(),
+                retained_end_time: s.times.last().copied(),
+                total_rows: len,
+            });
         }
         let drop = len - keep;
         let s = &mut self.series[slot];
+        let evicted_start_time = s.times.first().copied();
+        let evicted_end_time = s.times.get(drop - 1).copied();
         s.times.drain(..drop);
         s.values.drain_front(drop);
         s.rebuild_lod();
@@ -1924,9 +2193,35 @@ impl DataLayer {
             }
         }
         s.generation = s.generation.wrapping_add(1);
-        self.rebuild_merged();
-        self.reindex_all();
-        Some(keep)
+        let retained_start_time = s.times.first().copied();
+        let retained_end_time = s.times.last().copied();
+        let total_rows = s.times.len();
+        if reindex {
+            self.rebuild_merged();
+            self.reindex_all();
+        }
+        Some(EvictionSummary {
+            evicted: drop,
+            evicted_start_time,
+            evicted_end_time,
+            retained_start_time,
+            retained_end_time,
+            total_rows,
+        })
+    }
+
+    /// Drop every canonical row strictly older than `min_time` (used to keep coupled OHLCV
+    /// series aligned to a shared retention floor). Returns exact eviction bounds.
+    pub fn trim_before_with_bounds(
+        &mut self,
+        id: SeriesId,
+        min_time: i64,
+        reindex: bool,
+    ) -> Option<EvictionSummary> {
+        let slot = self.materialize_time_alias(id)?;
+        let drop = lower_bound(&self.series[slot].times, |&t| t < min_time);
+        let keep = self.series[slot].times.len().saturating_sub(drop);
+        self.trim_front_with_bounds(id, keep, reindex)
     }
 
     fn rebuild_merged(&mut self) {

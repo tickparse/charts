@@ -9118,3 +9118,1426 @@ fn e01_bulk_history_tail_fast_path_keeps_o1_indicators_styled_empty_colors_and_s
         "scalar series with whitespace must remain 1-column Single storage, not expand to 4x Ohlc"
     );
 }
+
+#[test]
+fn e02_atomic_multi_series_commit_rejects_malformed_patches_without_partial_writes() {
+    let mut engine = ChartEngine::new(800.0, 400.0, 1.0);
+    let price = 0;
+    let volume = engine.add_series(SeriesKind::Histogram);
+    assert!(engine.set_series_volume_source(price, Some(volume)));
+    let vol_outputs = engine.add_volume(price, volume, 3);
+    let ema = engine.add_ema(price, 3).unwrap();
+    let mtf_ema = engine.add_mtf_indicator(price, 180, IndicatorKind::Ema { period: 2 }, None)[0];
+    let resampled_price = engine.add_series(SeriesKind::Candlestick);
+    let resampled_vol = engine.add_series(SeriesKind::Histogram);
+
+    let base = 1_700_000_000i64;
+    let times: Vec<f64> = (0..12).map(|i| (base + i * 60) as f64).collect();
+    let open: Vec<f64> = (0..12).map(|i| 100.0 + i as f64).collect();
+    let high: Vec<f64> = open.iter().map(|v| v + 2.0).collect();
+    let low: Vec<f64> = open.iter().map(|v| v - 2.0).collect();
+    let close: Vec<f64> = open.iter().map(|v| v + 1.0).collect();
+    let vols: Vec<f64> = (0..12).map(|i| 10.0 + i as f64 * 5.0).collect();
+
+    let init = engine
+        .commit_series_patches(&[
+            SeriesDataPatch {
+                series_id: price,
+                mode: SeriesPatchMode::Replace,
+                times: &times,
+                open: &open,
+                high: &high,
+                low: &low,
+                close: &close,
+                colors: None,
+                replace_range: None,
+            },
+            SeriesDataPatch {
+                series_id: volume,
+                mode: SeriesPatchMode::Replace,
+                times: &times,
+                open: &vols,
+                high: &vols,
+                low: &vols,
+                close: &vols,
+                colors: None,
+                replace_range: None,
+            },
+        ])
+        .unwrap();
+    assert!(init.changed);
+    assert_eq!(init.reindex_count, 1);
+    assert_eq!(init.revision, engine.data_revision());
+    let rev_before = engine.data_revision();
+
+    engine
+        .configure_resampled_series(
+            price,
+            Some(volume),
+            resampled_price,
+            Some(resampled_vol),
+            ResampleOptions {
+                interval_seconds: 180,
+                boundaries: vec![ResampleBoundary {
+                    start_time: base,
+                    end_time: base + 3_600,
+                    session_id: 1,
+                }],
+            },
+        )
+        .unwrap();
+
+    let snapshot_price = engine.data.series_data(price).unwrap().1[3].to_vec();
+    let snapshot_vol = engine.data.series_data(volume).unwrap().1[3].to_vec();
+    let snapshot_ema = engine.data.series_data(ema).unwrap().1[3].to_vec();
+    let snapshot_vol_ma = engine.data.series_data(vol_outputs[1]).unwrap().1[3].to_vec();
+    let snapshot_mtf = engine.data.series_data(mtf_ema).unwrap().1[3].to_vec();
+    let snapshot_resampled = engine.resampled_bars(resampled_price).unwrap().to_vec();
+
+    let valid_t = [(base + 12 * 60) as f64];
+    let valid_p = [200.0];
+
+    // 1. Length mismatch on second patch rejects atomically.
+    let err = engine
+        .commit_series_patches(&[
+            SeriesDataPatch {
+                series_id: price,
+                mode: SeriesPatchMode::Merge,
+                times: &valid_t,
+                open: &valid_p,
+                high: &valid_p,
+                low: &valid_p,
+                close: &valid_p,
+                colors: None,
+                replace_range: None,
+            },
+            SeriesDataPatch {
+                series_id: volume,
+                mode: SeriesPatchMode::Merge,
+                times: &valid_t,
+                open: &[],
+                high: &valid_p,
+                low: &valid_p,
+                close: &valid_p,
+                colors: None,
+                replace_range: None,
+            },
+        ])
+        .unwrap_err();
+    assert!(matches!(err, ValidationError::LengthMismatch { .. }));
+
+    // 2. Millisecond timestamp on second patch rejects atomically.
+    let bad_ms = [((base + 12 * 60) * 1000) as f64];
+    let err = engine
+        .commit_series_patches(&[
+            SeriesDataPatch {
+                series_id: price,
+                mode: SeriesPatchMode::Merge,
+                times: &valid_t,
+                open: &valid_p,
+                high: &valid_p,
+                low: &valid_p,
+                close: &valid_p,
+                colors: None,
+                replace_range: None,
+            },
+            SeriesDataPatch {
+                series_id: volume,
+                mode: SeriesPatchMode::Merge,
+                times: &bad_ms,
+                open: &valid_p,
+                high: &valid_p,
+                low: &valid_p,
+                close: &valid_p,
+                colors: None,
+                replace_range: None,
+            },
+        ])
+        .unwrap_err();
+    assert!(matches!(err, ValidationError::InvalidTimestamp { .. }));
+
+    // 3. Mixed valid + invalid row with replace_range on second patch must reject atomically
+    // without committing price or deleting the existing volume row inside replace_range!
+    let mixed_t = [(base + 12 * 60) as f64, (base + 13 * 60) as f64];
+    let mixed_v = [55.0, f64::INFINITY];
+    let err = engine
+        .commit_series_patches(&[
+            SeriesDataPatch {
+                series_id: price,
+                mode: SeriesPatchMode::Merge,
+                times: &valid_t,
+                open: &valid_p,
+                high: &valid_p,
+                low: &valid_p,
+                close: &valid_p,
+                colors: None,
+                replace_range: None,
+            },
+            SeriesDataPatch {
+                series_id: volume,
+                mode: SeriesPatchMode::Merge,
+                times: &mixed_t,
+                open: &mixed_v,
+                high: &mixed_v,
+                low: &mixed_v,
+                close: &mixed_v,
+                colors: None,
+                replace_range: Some(((base + 5 * 60) as f64, (base + 7 * 60) as f64)),
+            },
+        ])
+        .unwrap_err();
+    assert_eq!(
+        err,
+        ValidationError::InvalidRows {
+            series: volume,
+            dropped: 1,
+        }
+    );
+
+    // 3b. Partial NaN OHLC row also rejects atomically.
+    let err = engine
+        .commit_series_patches(&[SeriesDataPatch {
+            series_id: price,
+            mode: SeriesPatchMode::Merge,
+            times: &mixed_t,
+            open: &[100.0, 101.0],
+            high: &[102.0, f64::NAN],
+            low: &[99.0, 100.0],
+            close: &[101.0, 100.5],
+            colors: None,
+            replace_range: None,
+        }])
+        .unwrap_err();
+    assert_eq!(
+        err,
+        ValidationError::InvalidRows {
+            series: price,
+            dropped: 1,
+        }
+    );
+
+    // 4. Duplicate series id, resampled target, and engine-owned indicator output rejection.
+    let err = engine
+        .commit_series_patches(&[
+            SeriesDataPatch {
+                series_id: price,
+                mode: SeriesPatchMode::Merge,
+                times: &valid_t,
+                open: &valid_p,
+                high: &valid_p,
+                low: &valid_p,
+                close: &valid_p,
+                colors: None,
+                replace_range: None,
+            },
+            SeriesDataPatch {
+                series_id: price,
+                mode: SeriesPatchMode::Merge,
+                times: &valid_t,
+                open: &valid_p,
+                high: &valid_p,
+                low: &valid_p,
+                close: &valid_p,
+                colors: None,
+                replace_range: None,
+            },
+        ])
+        .unwrap_err();
+    assert_eq!(err, ValidationError::DuplicateSeries(price));
+
+    let err = engine
+        .commit_series_patches(&[
+            SeriesDataPatch {
+                series_id: price,
+                mode: SeriesPatchMode::Merge,
+                times: &valid_t,
+                open: &valid_p,
+                high: &valid_p,
+                low: &valid_p,
+                close: &valid_p,
+                colors: None,
+                replace_range: None,
+            },
+            SeriesDataPatch {
+                series_id: resampled_price,
+                mode: SeriesPatchMode::Merge,
+                times: &valid_t,
+                open: &valid_p,
+                high: &valid_p,
+                low: &valid_p,
+                close: &valid_p,
+                colors: None,
+                replace_range: None,
+            },
+        ])
+        .unwrap_err();
+    assert_eq!(err, ValidationError::UnsupportedSeriesData(resampled_price));
+
+    // Engine-owned indicator outputs (EMA, Volume study output) must reject direct patches.
+    let err = engine
+        .commit_series_patches(&[SeriesDataPatch {
+            series_id: ema,
+            mode: SeriesPatchMode::Replace,
+            times: &valid_t,
+            open: &valid_p,
+            high: &valid_p,
+            low: &valid_p,
+            close: &valid_p,
+            colors: None,
+            replace_range: None,
+        }])
+        .unwrap_err();
+    assert_eq!(err, ValidationError::UnsupportedSeriesData(ema));
+    let err = engine
+        .merge_series_history(ema, &valid_t, &valid_p, &valid_p, &valid_p, &valid_p, None)
+        .unwrap_err();
+    assert_eq!(err, ValidationError::UnsupportedSeriesData(ema));
+    let err = engine
+        .set_series_data(ema, &valid_t, &valid_p, &valid_p, &valid_p, &valid_p)
+        .unwrap_err();
+    assert_eq!(err, ValidationError::UnsupportedSeriesData(ema));
+
+    // Verify ZERO partial writes across every series, dependent, and revision.
+    assert_eq!(engine.data_revision(), rev_before);
+    assert_eq!(engine.data.series_data(price).unwrap().1[3], snapshot_price);
+    assert_eq!(engine.data.series_data(volume).unwrap().1[3], snapshot_vol);
+    assert_eq!(engine.data.series_data(ema).unwrap().1[3], snapshot_ema);
+    assert_eq!(
+        engine.data.series_data(vol_outputs[1]).unwrap().1[3],
+        snapshot_vol_ma
+    );
+    assert_eq!(engine.data.series_data(mtf_ema).unwrap().1[3], snapshot_mtf);
+    assert_eq!(
+        engine.resampled_bars(resampled_price).unwrap(),
+        snapshot_resampled.as_slice()
+    );
+
+    // 5. Valid joint tail commit advances revision once and reindexes at most once for the
+    // attached resampled price+volume targets (and 0 reindexes when no resampled target exists).
+    let tail_v = [99.0];
+    let committed = engine
+        .commit_series_patches(&[
+            SeriesDataPatch {
+                series_id: price,
+                mode: SeriesPatchMode::Merge,
+                times: &valid_t,
+                open: &valid_p,
+                high: &valid_p,
+                low: &valid_p,
+                close: &valid_p,
+                colors: None,
+                replace_range: None,
+            },
+            SeriesDataPatch {
+                series_id: volume,
+                mode: SeriesPatchMode::Merge,
+                times: &valid_t,
+                open: &tail_v,
+                high: &tail_v,
+                low: &tail_v,
+                close: &tail_v,
+                colors: None,
+                replace_range: None,
+            },
+        ])
+        .unwrap();
+    assert!(committed.changed);
+    assert_eq!(committed.reindex_count, 1);
+    assert_eq!(committed.revision, rev_before + 1);
+    assert_eq!(engine.data_revision(), committed.revision);
+    assert_eq!(engine.data.series_data(price).unwrap().0.len(), 13);
+    assert_eq!(engine.data.series_data(volume).unwrap().0.len(), 13);
+
+    // Intentional all-NaN whitespace rows remain accepted inside commit_series_patches.
+    let ws_t = [(base + 14 * 60) as f64];
+    let ws_nan = [f64::NAN];
+    let ws_commit = engine
+        .commit_series_patches(&[SeriesDataPatch {
+            series_id: price,
+            mode: SeriesPatchMode::Merge,
+            times: &ws_t,
+            open: &ws_nan,
+            high: &ws_nan,
+            low: &ws_nan,
+            close: &ws_nan,
+            colors: None,
+            replace_range: None,
+        }])
+        .unwrap();
+    assert!(ws_commit.changed);
+    assert_eq!(ws_commit.series[0].whitespace, 1);
+
+    // Pure tail commit without resampled targets keeps zero-reindex fast path.
+    let mut fast = ChartEngine::new(800.0, 400.0, 1.0);
+    let f_vol = fast.add_series(SeriesKind::Histogram);
+    fast.commit_series_patches(&[
+        SeriesDataPatch {
+            series_id: 0,
+            mode: SeriesPatchMode::Replace,
+            times: &times,
+            open: &open,
+            high: &high,
+            low: &low,
+            close: &close,
+            colors: None,
+            replace_range: None,
+        },
+        SeriesDataPatch {
+            series_id: f_vol,
+            mode: SeriesPatchMode::Replace,
+            times: &times,
+            open: &vols,
+            high: &vols,
+            low: &vols,
+            close: &vols,
+            colors: None,
+            replace_range: None,
+        },
+    ])
+    .unwrap();
+    let fast_tail = fast
+        .commit_series_patches(&[
+            SeriesDataPatch {
+                series_id: 0,
+                mode: SeriesPatchMode::Merge,
+                times: &valid_t,
+                open: &valid_p,
+                high: &valid_p,
+                low: &valid_p,
+                close: &valid_p,
+                colors: None,
+                replace_range: None,
+            },
+            SeriesDataPatch {
+                series_id: f_vol,
+                mode: SeriesPatchMode::Merge,
+                times: &valid_t,
+                open: &tail_v,
+                high: &tail_v,
+                low: &tail_v,
+                close: &tail_v,
+                colors: None,
+                replace_range: None,
+            },
+        ])
+        .unwrap();
+    assert_eq!(fast_tail.reindex_count, 0);
+}
+
+#[test]
+fn e02_price_only_volume_only_and_joint_corrections_match_clean_rebuild() {
+    let base = 1_700_000_000i64;
+    let total = 1_200usize; // > 1024 so recursive EMA checkpoints are exercised!
+    let make_row = |i: usize| -> (f64, f64, f64, f64, f64, f64) {
+        let t = (base + i as i64 * 60) as f64;
+        let o = 100.0 + (i as f64 * 0.03).sin() * 8.0 + i as f64 * 0.02;
+        let h = o + 1.8;
+        let l = o - 1.6;
+        let c = o + 0.5;
+        let v = 50.0 + ((i * 17) % 80) as f64;
+        (t, o, h, l, c, v)
+    };
+
+    let build_chart =
+        |times: &[f64], open: &[f64], high: &[f64], low: &[f64], close: &[f64], vol: &[f64]| {
+            let mut engine = ChartEngine::new(900.0, 500.0, 1.0);
+            let price = 0;
+            let volume = engine.add_series(SeriesKind::Histogram);
+            assert!(engine.series_apply_options_json(price, r#"{"heikin_ashi":true}"#));
+            assert!(engine.set_series_volume_source(price, Some(volume)));
+            let sma = engine.add_sma(price, 5).unwrap();
+            let ema = engine.add_ema(price, 10).unwrap();
+            let chained_ema = engine.add_ema(sma, 4).unwrap();
+            let vol_study = engine.add_volume(price, volume, 6);
+            let mtf_ema =
+                engine.add_mtf_indicator(price, 300, IndicatorKind::Ema { period: 4 }, None)[0];
+            let mtf_vol = engine.add_mtf_indicator(
+                price,
+                300,
+                IndicatorKind::Volume {
+                    period: 4,
+                    exponential: true,
+                },
+                Some(volume),
+            );
+            let resampled_p = engine.add_series(SeriesKind::Candlestick);
+            let resampled_v = engine.add_series(SeriesKind::Histogram);
+            let resampled_p2 = engine.add_series(SeriesKind::Candlestick);
+            let resampled_ema = engine.add_ema(resampled_p, 4).unwrap();
+            let resampled_vol_study = engine.add_volume(resampled_p, resampled_v, 4);
+            let vp_id = engine
+                .add_volume_profile_indicator(
+                    price,
+                    volume,
+                    VolumeProfileIndicatorOptions {
+                        rows: 16,
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            engine
+                .commit_series_patches(&[
+                    SeriesDataPatch {
+                        series_id: price,
+                        mode: SeriesPatchMode::Replace,
+                        times,
+                        open,
+                        high,
+                        low,
+                        close,
+                        colors: None,
+                        replace_range: None,
+                    },
+                    SeriesDataPatch {
+                        series_id: volume,
+                        mode: SeriesPatchMode::Replace,
+                        times,
+                        open: vol,
+                        high: vol,
+                        low: vol,
+                        close: vol,
+                        colors: None,
+                        replace_range: None,
+                    },
+                ])
+                .unwrap();
+            engine
+                .configure_resampled_series(
+                    price,
+                    Some(volume),
+                    resampled_p,
+                    Some(resampled_v),
+                    ResampleOptions {
+                        interval_seconds: 300,
+                        boundaries: vec![ResampleBoundary {
+                            start_time: base - 10_000,
+                            end_time: base + 200_000,
+                            session_id: 1,
+                        }],
+                    },
+                )
+                .unwrap();
+            engine
+                .configure_resampled_series(
+                    price,
+                    None,
+                    resampled_p2,
+                    None,
+                    ResampleOptions {
+                        interval_seconds: 600,
+                        boundaries: vec![ResampleBoundary {
+                            start_time: base - 10_000,
+                            end_time: base + 200_000,
+                            session_id: 1,
+                        }],
+                    },
+                )
+                .unwrap();
+            engine.time_scale.set_width(900.0);
+            engine.fit_content();
+            let _ = engine.build_frame();
+            (
+                engine,
+                price,
+                volume,
+                sma,
+                ema,
+                chained_ema,
+                vol_study,
+                mtf_ema,
+                mtf_vol,
+                resampled_p,
+                resampled_v,
+                resampled_ema,
+                resampled_vol_study,
+                vp_id,
+            )
+        };
+
+    let mut times = Vec::with_capacity(total);
+    let mut open = Vec::with_capacity(total);
+    let mut high = Vec::with_capacity(total);
+    let mut low = Vec::with_capacity(total);
+    let mut close = Vec::with_capacity(total);
+    let mut vol = Vec::with_capacity(total);
+    for i in 100..total {
+        let (t, o, h, l, c, v) = make_row(i);
+        times.push(t);
+        open.push(o);
+        high.push(h);
+        low.push(l);
+        close.push(c);
+        vol.push(v);
+    }
+
+    let (
+        mut live,
+        price,
+        volume,
+        sma,
+        ema,
+        chained_ema,
+        vol_study,
+        mtf_ema,
+        mtf_vol,
+        resampled_p,
+        resampled_v,
+        resampled_ema,
+        resampled_vol_study,
+        vp_id,
+    ) = build_chart(&times, &open, &high, &low, &close, &vol);
+
+    // Warm HA cache on live chart before mutations.
+    for row in 0..times.len() {
+        assert!(live.heikin_ashi_row(price, row).is_some());
+    }
+
+    // Helper to inspect one series' retained-frame segment revision on pane 0.
+    let series_frame_rev = |engine: &ChartEngine, sid: SeriesId| -> u64 {
+        engine
+            .frame_series_segments(0)
+            .iter()
+            .find(|seg| seg.series_id == Some(sid))
+            .expect("series frame segment exists on pane 0")
+            .revision
+    };
+
+    // 1. Price-only historical correction past the 1024 recursive EMA checkpoint:
+    // preserves zero-reindex optimization AND advances retained frame revisions for both
+    // the source series and its derived resampled candle target.
+    let _ = live.build_frame();
+    let price_rev_before = series_frame_rev(&live, price);
+    let resampled_p_rev_before = series_frame_rev(&live, resampled_p);
+    let fix_idx = 950;
+    open[fix_idx] = 145.0;
+    high[fix_idx] = 152.0;
+    low[fix_idx] = 140.0;
+    close[fix_idx] = 149.5;
+    let res_p = live
+        .commit_series_patches(&[SeriesDataPatch {
+            series_id: price,
+            mode: SeriesPatchMode::Merge,
+            times: &[times[fix_idx]],
+            open: &[open[fix_idx]],
+            high: &[high[fix_idx]],
+            low: &[low[fix_idx]],
+            close: &[close[fix_idx]],
+            colors: None,
+            replace_range: None,
+        }])
+        .unwrap();
+    assert!(res_p.changed);
+    assert_eq!(res_p.reindex_count, 0);
+    let _ = live.build_frame();
+    assert!(
+        series_frame_rev(&live, price) > price_rev_before,
+        "source series retained frame revision must advance after in-place correction"
+    );
+    assert!(
+        series_frame_rev(&live, resampled_p) > resampled_p_rev_before,
+        "resampled target retained frame revision must advance after in-place zero-reindex correction"
+    );
+
+    // 2. Volume-only historical correction: preserves zero-reindex AND advances resampled volume
+    // target retained frame revision.
+    let resampled_v_rev_before = series_frame_rev(&live, resampled_v);
+    let vol_fix_idx = 500;
+    vol[vol_fix_idx] = 2_500.0;
+    let res_v = live
+        .commit_series_patches(&[SeriesDataPatch {
+            series_id: volume,
+            mode: SeriesPatchMode::Merge,
+            times: &[times[vol_fix_idx]],
+            open: &[vol[vol_fix_idx]],
+            high: &[vol[vol_fix_idx]],
+            low: &[vol[vol_fix_idx]],
+            close: &[vol[vol_fix_idx]],
+            colors: None,
+            replace_range: None,
+        }])
+        .unwrap();
+    assert!(res_v.changed);
+    assert_eq!(res_v.reindex_count, 0);
+    let _ = live.build_frame();
+    assert!(
+        series_frame_rev(&live, resampled_v) > resampled_v_rev_before,
+        "resampled volume target retained frame revision must advance after in-place volume correction"
+    );
+
+    // 3. Joint prepend (100 older bars) + interior correction + interval deletion (5 bars).
+    let mut prepend_t = Vec::new();
+    let mut prepend_o = Vec::new();
+    let mut prepend_h = Vec::new();
+    let mut prepend_l = Vec::new();
+    let mut prepend_c = Vec::new();
+    let mut prepend_v = Vec::new();
+    for i in 0..100 {
+        let (t, o, h, l, c, v) = make_row(i);
+        prepend_t.push(t);
+        prepend_o.push(o);
+        prepend_h.push(h);
+        prepend_l.push(l);
+        prepend_c.push(c);
+        prepend_v.push(v);
+    }
+    let del_start = (base + 300 * 60) as f64;
+    let del_end = (base + 305 * 60) as f64;
+    let res_joint = live
+        .commit_series_patches(&[
+            SeriesDataPatch {
+                series_id: price,
+                mode: SeriesPatchMode::Merge,
+                times: &prepend_t,
+                open: &prepend_o,
+                high: &prepend_h,
+                low: &prepend_l,
+                close: &prepend_c,
+                colors: None,
+                replace_range: Some((del_start, del_end)),
+            },
+            SeriesDataPatch {
+                series_id: volume,
+                mode: SeriesPatchMode::Merge,
+                times: &prepend_t,
+                open: &prepend_v,
+                high: &prepend_v,
+                low: &prepend_v,
+                close: &prepend_v,
+                colors: None,
+                replace_range: Some((del_start, del_end)),
+            },
+        ])
+        .unwrap();
+    assert!(res_joint.changed);
+    // Strict single-reindex guarantee even with two structurally changed resampled targets!
+    assert_eq!(res_joint.reindex_count, 1);
+
+    // Build expected ground truth arrays matching the exact same final history.
+    let mut clean_t = Vec::new();
+    let mut clean_o = Vec::new();
+    let mut clean_h = Vec::new();
+    let mut clean_l = Vec::new();
+    let mut clean_c = Vec::new();
+    let mut clean_v = Vec::new();
+    for i in 0..100 {
+        clean_t.push(prepend_t[i]);
+        clean_o.push(prepend_o[i]);
+        clean_h.push(prepend_h[i]);
+        clean_l.push(prepend_l[i]);
+        clean_c.push(prepend_c[i]);
+        clean_v.push(prepend_v[i]);
+    }
+    for j in 0..times.len() {
+        if times[j] >= del_start && times[j] < del_end {
+            continue;
+        }
+        clean_t.push(times[j]);
+        clean_o.push(open[j]);
+        clean_h.push(high[j]);
+        clean_l.push(low[j]);
+        clean_c.push(close[j]);
+        clean_v.push(vol[j]);
+    }
+
+    let (
+        mut clean,
+        c_price,
+        c_volume,
+        c_sma,
+        c_ema,
+        c_chained_ema,
+        c_vol_study,
+        c_mtf_ema,
+        c_mtf_vol,
+        c_resampled_p,
+        c_resampled_v,
+        c_resampled_ema,
+        c_resampled_vol_study,
+        c_vp_id,
+    ) = build_chart(&clean_t, &clean_o, &clean_h, &clean_l, &clean_c, &clean_v);
+
+    live.fit_content();
+    clean.fit_content();
+    let _ = live.build_frame();
+    let _ = clean.build_frame();
+
+    let assert_series_eq = |label: &str, a: SeriesId, b: SeriesId| {
+        let (ta, va) = live.data.series_data(a).unwrap();
+        let (tb, vb) = clean.data.series_data(b).unwrap();
+        assert_eq!(ta, tb, "{label} timestamps mismatch");
+        for col in 0..4 {
+            assert_eq!(va[col].len(), vb[col].len(), "{label} col {col} len");
+            for (idx, (&x, &y)) in va[col].iter().zip(vb[col]).enumerate() {
+                if x.is_nan() && y.is_nan() {
+                    continue;
+                }
+                assert!(
+                    (x - y).abs() < 1e-9,
+                    "{label} col {col} row {idx}: live={x} vs clean={y}"
+                );
+            }
+        }
+    };
+
+    assert_series_eq("price", price, c_price);
+    assert_series_eq("volume", volume, c_volume);
+    assert_series_eq("sma", sma, c_sma);
+    assert_series_eq("ema", ema, c_ema);
+    assert_series_eq("chained_ema", chained_ema, c_chained_ema);
+    assert_series_eq("vol_hist", vol_study[0], c_vol_study[0]);
+    assert_series_eq("vol_ma", vol_study[1], c_vol_study[1]);
+    assert_series_eq("mtf_ema", mtf_ema, c_mtf_ema);
+    assert_series_eq("mtf_vol_hist", mtf_vol[0], c_mtf_vol[0]);
+    assert_series_eq("mtf_vol_ma", mtf_vol[1], c_mtf_vol[1]);
+    assert_series_eq("resampled_p", resampled_p, c_resampled_p);
+    assert_series_eq("resampled_v", resampled_v, c_resampled_v);
+    assert_series_eq("resampled_ema", resampled_ema, c_resampled_ema);
+    assert_series_eq(
+        "resampled_vol_ma",
+        resampled_vol_study[1],
+        c_resampled_vol_study[1],
+    );
+
+    // Heikin Ashi exact parity across all rows.
+    for row in 0..clean_t.len() {
+        let ha_live = live.heikin_ashi_row(price, row).unwrap();
+        let ha_clean = clean.heikin_ashi_row(c_price, row).unwrap();
+        for col in 0..4 {
+            assert!(
+                (ha_live[col] - ha_clean[col]).abs() < 1e-9,
+                "heikin ashi row {row} col {col}: live={} vs clean={}",
+                ha_live[col],
+                ha_clean[col]
+            );
+        }
+    }
+
+    // Volume Profile indicator exact parity.
+    let vp_live = &live
+        .volume_profile_indicator_snapshot(vp_id)
+        .unwrap()
+        .profile;
+    let vp_clean = &clean
+        .volume_profile_indicator_snapshot(c_vp_id)
+        .unwrap()
+        .profile;
+    assert_eq!(vp_live.bar_count, vp_clean.bar_count);
+    assert!((vp_live.total_volume - vp_clean.total_volume).abs() < 1e-9);
+    assert_eq!(vp_live.poc_index, vp_clean.poc_index);
+    assert_eq!(vp_live.rows.len(), vp_clean.rows.len());
+
+    // Direct candle volume profile & anchored VWAP parity.
+    let prof_req = |p, v| ProfileRequest {
+        source: ProfileSource::Candles {
+            price_series: p,
+            volume_series: v,
+        },
+        start_timestamp_micros: base * 1_000_000,
+        end_timestamp_micros: (base + total as i64 * 60) * 1_000_000,
+        tick_size: 0.5,
+        row_count: 32,
+        value_area_percent: 70.0,
+    };
+    let live_prof = live
+        .volume_profile_snapshot(&prof_req(price, volume))
+        .unwrap();
+    let clean_prof = clean
+        .volume_profile_snapshot(&prof_req(c_price, c_volume))
+        .unwrap();
+    assert!((live_prof.total_volume - clean_prof.total_volume).abs() < 1e-9);
+    assert_eq!(live_prof.poc, clean_prof.poc);
+
+    let live_vwap = live
+        .anchored_vwap(
+            ProfileSource::Candles {
+                price_series: price,
+                volume_series: volume,
+            },
+            base * 1_000_000,
+            (base + total as i64 * 60) * 1_000_000,
+            1.0,
+        )
+        .unwrap();
+    let clean_vwap = clean
+        .anchored_vwap(
+            ProfileSource::Candles {
+                price_series: c_price,
+                volume_series: c_volume,
+            },
+            base * 1_000_000,
+            (base + total as i64 * 60) * 1_000_000,
+            1.0,
+        )
+        .unwrap();
+    assert_eq!(live_vwap, clean_vwap);
+}
+
+#[test]
+fn e02_synthetic_projections_historical_correction_prepend_and_deletion_match_clean_rebuild() {
+    let base = 1_700_000_000i64;
+    let make_bar = |idx: i64| -> SyntheticSourceBar {
+        let wave = (idx as f64 * 0.45).sin() * 5.0 + (idx as f64 * 0.13).cos() * 3.0;
+        let open = 100.0 + wave;
+        let close = open + ((idx % 5) as f64 - 2.0) * 1.4;
+        let high = open.max(close) + 1.2;
+        let low = open.min(close) - 1.1;
+        SyntheticSourceBar {
+            timestamp_micros: (base + idx * 60) * 1_000_000,
+            open,
+            high,
+            low,
+            close,
+        }
+    };
+
+    let configs = [
+        SyntheticBarOptions::RenkoFixed {
+            box_size: 1.5,
+            source: SyntheticPriceSource::Close,
+            wicks: true,
+        },
+        SyntheticBarOptions::RenkoAtr {
+            period: 5,
+            source: SyntheticPriceSource::Close,
+            wicks: true,
+        },
+        SyntheticBarOptions::LineBreak { lines: 3 },
+        SyntheticBarOptions::Kagi {
+            reversal_size: 2.0,
+            reversal_mode: KagiReversalMode::Absolute,
+        },
+        SyntheticBarOptions::PointAndFigure {
+            box_size: 1.0,
+            reversal_boxes: 3,
+            source: SyntheticPriceSource::HighLow,
+        },
+    ];
+
+    for options in configs {
+        let mut live = ChartEngine::new(800.0, 400.0, 1.0);
+        live.configure_synthetic_bar_series(0, options).unwrap();
+        let ema = live.add_ema(0, 3).unwrap();
+
+        let initial: Vec<SyntheticSourceBar> = (10..50).map(make_bar).collect();
+        live.set_synthetic_bar_source(0, initial).unwrap();
+
+        // 1. Pure tail append via merge_synthetic_bar_source keeps incremental path.
+        let tail_bars: Vec<SyntheticSourceBar> = (50..55).map(make_bar).collect();
+        let tail_res = live
+            .merge_synthetic_bar_source(0, &tail_bars, None)
+            .unwrap();
+        assert!(tail_res.changed);
+        assert!(!tail_res.full_rebuild);
+        assert_eq!(tail_res.inserted, 5);
+
+        // 2. Historical prepend (0..10) + interior correction at idx 25 + deletion of 35..38.
+        let mut patch_bars: Vec<SyntheticSourceBar> = (0..10).map(make_bar).collect();
+        let mut corrected = make_bar(25);
+        corrected.close += 6.0;
+        corrected.high = corrected.high.max(corrected.close) + 0.5;
+        patch_bars.push(corrected);
+        let del_start_us = (base + 35 * 60) * 1_000_000;
+        let del_end_us = (base + 38 * 60) * 1_000_000;
+        let merge_res = live
+            .merge_synthetic_bar_source(0, &patch_bars, Some((del_start_us, del_end_us)))
+            .unwrap();
+        assert!(merge_res.changed);
+        assert!(merge_res.full_rebuild);
+        assert_eq!(merge_res.inserted, 10);
+        assert_eq!(merge_res.updated, 1);
+        assert_eq!(merge_res.deleted, 3);
+
+        // 3. Reject malformed synthetic patch via commit_series_patches without mutating state.
+        let rev_before = live.data_revision();
+        let bars_before = live.synthetic_bars(0).unwrap().to_vec();
+        let bad_err = live
+            .commit_series_patches(&[SeriesDataPatch {
+                series_id: 0,
+                mode: SeriesPatchMode::Merge,
+                times: &[(base + 56 * 60) as f64],
+                open: &[100.0],
+                high: &[90.0], // invalid OHLC: high < open
+                low: &[95.0],
+                close: &[98.0],
+                colors: None,
+                replace_range: None,
+            }])
+            .unwrap_err();
+        assert!(matches!(bad_err, ValidationError::InvalidRows { .. }));
+        assert_eq!(live.data_revision(), rev_before);
+        assert_eq!(live.synthetic_bars(0).unwrap(), bars_before.as_slice());
+
+        // 4. Compare against a clean rebuild with identical final source bars.
+        let mut expected_source: Vec<SyntheticSourceBar> = (0..55)
+            .filter(|&idx| !(35..38).contains(&idx))
+            .map(|idx| if idx == 25 { corrected } else { make_bar(idx) })
+            .collect();
+        expected_source.sort_by_key(|b| b.timestamp_micros);
+
+        let mut clean = ChartEngine::new(800.0, 400.0, 1.0);
+        clean.configure_synthetic_bar_series(0, options).unwrap();
+        let clean_ema = clean.add_ema(0, 3).unwrap();
+        clean.set_synthetic_bar_source(0, expected_source).unwrap();
+
+        assert_eq!(
+            live.synthetic_bars(0).unwrap(),
+            clean.synthetic_bars(0).unwrap(),
+            "synthetic bars mismatch for {options:?}"
+        );
+        let (_, live_ema_cols) = live.data.series_data(ema).unwrap();
+        let (_, clean_ema_cols) = clean.data.series_data(clean_ema).unwrap();
+        assert_eq!(live_ema_cols[3].len(), clean_ema_cols[3].len());
+        for (i, (&a, &b)) in live_ema_cols[3].iter().zip(clean_ema_cols[3]).enumerate() {
+            if a.is_nan() && b.is_nan() {
+                continue;
+            }
+            assert!(
+                (a - b).abs() < 1e-9,
+                "synthetic EMA row {i} mismatch for {options:?}: {a} vs {b}"
+            );
+        }
+    }
+}
+
+#[test]
+fn e02_max_points_prepend_at_capacity_correction_replay_coupled_ohlcv_and_repeated_eviction() {
+    let base = 1_700_000_000i64;
+    let ts = |i: i64| (base + i * 60) as f64;
+    let ts_i = |i: i64| base + i * 60;
+
+    // 1. Prepend below capacity, prepend AT capacity, and prepend AT capacity + surviving correction.
+    let mut engine = ChartEngine::new(800.0, 400.0, 1.0);
+    let price = 0;
+    let volume = engine.add_series(SeriesKind::Histogram);
+    assert!(engine.set_series_volume_source(price, Some(volume)));
+    assert!(engine.set_series_max_points(price, Some(100)));
+
+    // Load 80 bars (120..200) into both coupled series.
+    let t_init: Vec<f64> = (120..200).map(ts).collect();
+    let p_init: Vec<f64> = (120..200).map(|i| 100.0 + i as f64 * 0.1).collect();
+    let v_init: Vec<f64> = (120..200).map(|i| 10.0 + i as f64).collect();
+    engine
+        .commit_series_patches(&[
+            SeriesDataPatch {
+                series_id: price,
+                mode: SeriesPatchMode::Replace,
+                times: &t_init,
+                open: &p_init,
+                high: &p_init,
+                low: &p_init,
+                close: &p_init,
+                colors: None,
+                replace_range: None,
+            },
+            SeriesDataPatch {
+                series_id: volume,
+                mode: SeriesPatchMode::Replace,
+                times: &t_init,
+                open: &v_init,
+                high: &v_init,
+                low: &v_init,
+                close: &v_init,
+                colors: None,
+                replace_range: None,
+            },
+        ])
+        .unwrap();
+
+    // Prepend 40 older bars (80..120) -> 120 total > cap 100 -> keeps 100..200, evicts 80..100 (20 bars)
+    // and keeps coupled volume aligned to 100..200!
+    let t_pre1: Vec<f64> = (80..120).map(ts).collect();
+    let p_pre1: Vec<f64> = (80..120).map(|i| 100.0 + i as f64 * 0.1).collect();
+    let v_pre1: Vec<f64> = (80..120).map(|i| 10.0 + i as f64).collect();
+    let pre1 = engine
+        .commit_series_patches(&[
+            SeriesDataPatch {
+                series_id: price,
+                mode: SeriesPatchMode::Merge,
+                times: &t_pre1,
+                open: &p_pre1,
+                high: &p_pre1,
+                low: &p_pre1,
+                close: &p_pre1,
+                colors: None,
+                replace_range: None,
+            },
+            SeriesDataPatch {
+                series_id: volume,
+                mode: SeriesPatchMode::Merge,
+                times: &t_pre1,
+                open: &v_pre1,
+                high: &v_pre1,
+                low: &v_pre1,
+                close: &v_pre1,
+                colors: None,
+                replace_range: None,
+            },
+        ])
+        .unwrap();
+    assert_eq!(pre1.reindex_count, 1);
+    assert_eq!(pre1.series[0].evicted, 20);
+    assert_eq!(pre1.series[0].evicted_start_time, Some(ts_i(80)));
+    assert_eq!(pre1.series[0].evicted_end_time, Some(ts_i(99)));
+    assert_eq!(pre1.series[0].retained_start_time, Some(ts_i(100)));
+    assert_eq!(pre1.series[0].retained_end_time, Some(ts_i(199)));
+    assert_eq!(pre1.series[0].total_rows, 100);
+    // Coupled volume was also trimmed to 100..200 with exact eviction bounds!
+    assert_eq!(pre1.series[1].evicted, 20);
+    assert_eq!(pre1.series[1].evicted_start_time, Some(ts_i(80)));
+    assert_eq!(pre1.series[1].evicted_end_time, Some(ts_i(99)));
+    assert_eq!(pre1.series[1].retained_start_time, Some(ts_i(100)));
+    assert_eq!(pre1.series[1].total_rows, 100);
+    assert_eq!(
+        engine.data.series_data(price).unwrap().0,
+        engine.data.series_data(volume).unwrap().0
+    );
+
+    // Prepend 30 strictly older bars (50..80) while ALREADY AT CAPACITY (100 rows):
+    // must NOT lose any retained newer bar (100..200 stay intact!), 0 reindex, exact eviction bounds!
+    let t_pre2: Vec<f64> = (50..80).map(ts).collect();
+    let p_pre2 = vec![95.0; 30];
+    let rev_before_cap_prepend = engine.data_revision();
+    let pre2 = engine
+        .merge_series_history(price, &t_pre2, &p_pre2, &p_pre2, &p_pre2, &p_pre2, None)
+        .unwrap();
+    assert!(!pre2.changed);
+    assert_eq!(pre2.reindex_count, 0);
+    assert_eq!(pre2.evicted, 30);
+    assert_eq!(pre2.evicted_start_time, Some(ts_i(50)));
+    assert_eq!(pre2.evicted_end_time, Some(ts_i(79)));
+    assert_eq!(pre2.retained_start_time, Some(ts_i(100)));
+    assert_eq!(pre2.retained_end_time, Some(ts_i(199)));
+    assert_eq!(pre2.total_rows, 100);
+    assert_eq!(engine.data_revision(), rev_before_cap_prepend);
+    assert_eq!(
+        engine
+            .series_last_eviction(price)
+            .unwrap()
+            .evicted_start_time,
+        Some(ts_i(50))
+    );
+
+    // Prepend at capacity + interior correction on surviving bar 150:
+    // updates 150 in place with 0 reindex, evicts 50..80, retains 100..200!
+    let mut t_pre3 = t_pre2.clone();
+    t_pre3.push(ts(150));
+    let mut p_pre3 = vec![95.0; 30];
+    p_pre3.push(555.0);
+    let pre3 = engine
+        .merge_series_history(price, &t_pre3, &p_pre3, &p_pre3, &p_pre3, &p_pre3, None)
+        .unwrap();
+    assert!(pre3.changed);
+    assert_eq!(pre3.reindex_count, 0);
+    assert_eq!(pre3.evicted, 30);
+    assert_eq!(pre3.total_rows, 100);
+    assert_eq!(engine.data.series_data(price).unwrap().1[3][50], 555.0);
+
+    // 2. Replay + max_points: canonical storage stays strictly <= max_points even while
+    // replay hides future appends, and visible outputs match a clean chart at the same cutoff!
+    let ema = engine.add_ema(price, 5).unwrap();
+    assert!(engine.series_apply_options_json(price, r#"{"heikin_ashi":true}"#));
+    let vp_id = engine
+        .add_volume_profile_indicator(
+            price,
+            volume,
+            VolumeProfileIndicatorOptions {
+                rows: 8,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let cutoff_sec = ts_i(170);
+    engine
+        .set_replay_clock_micros(Some(cutoff_sec * 1_000_000))
+        .unwrap();
+    assert_eq!(
+        *engine.data.series_data(price).unwrap().0.last().unwrap(),
+        cutoff_sec
+    );
+
+    // Stream 25 future bars (200..225) past the replay cutoff; canonical cap (100) must trigger
+    // eviction without leaking future bars into the replay view!
+    for idx in 200..225 {
+        let t = [ts(idx)];
+        let p = [200.0 + idx as f64];
+        let v = [30.0 + idx as f64];
+        engine
+            .commit_series_patches(&[
+                SeriesDataPatch {
+                    series_id: price,
+                    mode: SeriesPatchMode::Merge,
+                    times: &t,
+                    open: &p,
+                    high: &p,
+                    low: &p,
+                    close: &p,
+                    colors: None,
+                    replace_range: None,
+                },
+                SeriesDataPatch {
+                    series_id: volume,
+                    mode: SeriesPatchMode::Merge,
+                    times: &t,
+                    open: &v,
+                    high: &v,
+                    low: &v,
+                    close: &v,
+                    colors: None,
+                    replace_range: None,
+                },
+            ])
+            .unwrap();
+        assert!(engine.data.series_canonical_len(price).unwrap() <= 100);
+        assert!(engine.data.series_canonical_len(volume).unwrap() <= 100);
+        assert_eq!(
+            engine.data.series_all_times(price).unwrap(),
+            engine.data.series_all_times(volume).unwrap(),
+            "coupled OHLCV canonical timestamps drifted at idx={idx}"
+        );
+        // Zero future leakage: newest visible bar stays <= cutoff_sec!
+        assert!(
+            engine
+                .data
+                .series_data(price)
+                .unwrap()
+                .0
+                .last()
+                .is_none_or(|&t| t <= cutoff_sec)
+        );
+    }
+
+    // Compare replay projection (EMA, HA, VolumeProfile) against clean chart with identical
+    // retained canonical window at the same replay cutoff!
+    let retained_times_i = engine.data.series_all_times(price).unwrap().to_vec();
+    let retained_times_f: Vec<f64> = retained_times_i.iter().map(|&t| t as f64).collect();
+    engine.set_replay_clock_micros(None).unwrap();
+    let full_p = engine.data.series_data(price).unwrap().1[3].to_vec();
+    let full_v = engine.data.series_data(volume).unwrap().1[3].to_vec();
+    engine
+        .set_replay_clock_micros(Some(cutoff_sec * 1_000_000))
+        .unwrap();
+
+    let mut fresh = ChartEngine::new(800.0, 400.0, 1.0);
+    let f_vol = fresh.add_series(SeriesKind::Histogram);
+    assert!(fresh.set_series_volume_source(0, Some(f_vol)));
+    assert!(fresh.series_apply_options_json(0, r#"{"heikin_ashi":true}"#));
+    let f_ema = fresh.add_ema(0, 5).unwrap();
+    let f_vp = fresh
+        .add_volume_profile_indicator(
+            0,
+            f_vol,
+            VolumeProfileIndicatorOptions {
+                rows: 8,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    fresh
+        .commit_series_patches(&[
+            SeriesDataPatch {
+                series_id: 0,
+                mode: SeriesPatchMode::Replace,
+                times: &retained_times_f,
+                open: &full_p,
+                high: &full_p,
+                low: &full_p,
+                close: &full_p,
+                colors: None,
+                replace_range: None,
+            },
+            SeriesDataPatch {
+                series_id: f_vol,
+                mode: SeriesPatchMode::Replace,
+                times: &retained_times_f,
+                open: &full_v,
+                high: &full_v,
+                low: &full_v,
+                close: &full_v,
+                colors: None,
+                replace_range: None,
+            },
+        ])
+        .unwrap();
+    fresh
+        .set_replay_clock_micros(Some(cutoff_sec * 1_000_000))
+        .unwrap();
+    engine.fit_content();
+    fresh.fit_content();
+    assert_eq!(
+        engine.data.series_data(ema).unwrap().1[3],
+        fresh.data.series_data(f_ema).unwrap().1[3]
+    );
+    assert_eq!(
+        engine.heikin_ashi_row(price, 0),
+        fresh.heikin_ashi_row(0, 0)
+    );
+    assert!(
+        (engine
+            .volume_profile_indicator_snapshot(vp_id)
+            .unwrap()
+            .profile
+            .total_volume
+            - fresh
+                .volume_profile_indicator_snapshot(f_vp)
+                .unwrap()
+                .profile
+                .total_volume)
+            .abs()
+            < 1e-9
+    );
+
+    // 3. Repeated load & eviction stress: 50 cycles must bound retained elements and memory.
+    engine.set_replay_clock_micros(None).unwrap();
+    let mut tip = 225i64;
+    for cycle in 0..50 {
+        let batch_t: Vec<f64> = (tip..tip + 15).map(ts).collect();
+        let batch_p: Vec<f64> = (tip..tip + 15).map(|i| 150.0 + (i % 40) as f64).collect();
+        let batch_v: Vec<f64> = (tip..tip + 15).map(|i| 100.0 + (i % 25) as f64).collect();
+        tip += 15;
+        let commit = engine
+            .commit_series_patches(&[
+                SeriesDataPatch {
+                    series_id: price,
+                    mode: SeriesPatchMode::Merge,
+                    times: &batch_t,
+                    open: &batch_p,
+                    high: &batch_p,
+                    low: &batch_p,
+                    close: &batch_p,
+                    colors: None,
+                    replace_range: None,
+                },
+                SeriesDataPatch {
+                    series_id: volume,
+                    mode: SeriesPatchMode::Merge,
+                    times: &batch_t,
+                    open: &batch_v,
+                    high: &batch_v,
+                    low: &batch_v,
+                    close: &batch_v,
+                    colors: None,
+                    replace_range: None,
+                },
+            ])
+            .unwrap();
+        let p_len = engine.data.series_canonical_len(price).unwrap();
+        let v_len = engine.data.series_canonical_len(volume).unwrap();
+        assert!(p_len <= 100, "cycle {cycle}: price exceeded cap ({p_len})");
+        assert!(v_len <= 100, "cycle {cycle}: volume exceeded cap ({v_len})");
+        assert_eq!(
+            engine.data.series_all_times(price).unwrap(),
+            engine.data.series_all_times(volume).unwrap(),
+            "cycle {cycle}: coupled timestamps misaligned"
+        );
+        if commit.series[0].evicted > 0 {
+            assert!(commit.series[0].evicted_start_time.is_some());
+            assert!(commit.series[0].evicted_end_time.is_some());
+            assert!(
+                commit.series[0].evicted_end_time.unwrap()
+                    < commit.series[0].retained_start_time.unwrap()
+            );
+        }
+    }
+    assert!(engine.data.merged_times().len() <= 100);
+
+    // 4. Coupled OHLCV retention floor persists across hysteresis gaps (Finding 2 regression):
+    // max_points = 64 -> eviction trims price to 62 rows and volume to 61 rows -> subsequent
+    // volume-only historical patch attempting to restore 3 evicted timestamps must be trimmed
+    // so volume never extends earlier than retained price history.
+    let mut coupled = ChartEngine::new(800.0, 400.0, 1.0);
+    let c_price = 0;
+    let c_vol = coupled.add_series(SeriesKind::Histogram);
+    assert!(coupled.set_series_volume_source(c_price, Some(c_vol)));
+    assert!(coupled.set_series_max_points(c_price, Some(64)));
+
+    let p_times: Vec<f64> = (0..64).map(ts).collect();
+    let p_vals = vec![100.0; 64];
+    // Volume omits timestamp 3 (so after evicting 0..3, price has 62 rows 3..=64 and volume 61).
+    let v_times: Vec<f64> = (0..64).filter(|&i| i != 3).map(ts).collect();
+    let v_vals = vec![50.0; v_times.len()];
+    coupled
+        .commit_series_patches(&[
+            SeriesDataPatch {
+                series_id: c_price,
+                mode: SeriesPatchMode::Replace,
+                times: &p_times,
+                open: &p_vals,
+                high: &p_vals,
+                low: &p_vals,
+                close: &p_vals,
+                colors: None,
+                replace_range: None,
+            },
+            SeriesDataPatch {
+                series_id: c_vol,
+                mode: SeriesPatchMode::Replace,
+                times: &v_times,
+                open: &v_vals,
+                high: &v_vals,
+                low: &v_vals,
+                close: &v_vals,
+                colors: None,
+                replace_range: None,
+            },
+        ])
+        .unwrap();
+
+    // Price append triggers hysteresis eviction (65 > 64 -> keep = 64 - 2 = 62 -> rows 3..=64).
+    let append_res = coupled
+        .commit_series_patches(&[
+            SeriesDataPatch {
+                series_id: c_price,
+                mode: SeriesPatchMode::Merge,
+                times: &[ts(64)],
+                open: &[101.0],
+                high: &[101.0],
+                low: &[101.0],
+                close: &[101.0],
+                colors: None,
+                replace_range: None,
+            },
+            SeriesDataPatch {
+                series_id: c_vol,
+                mode: SeriesPatchMode::Merge,
+                times: &[ts(64)],
+                open: &[60.0],
+                high: &[60.0],
+                low: &[60.0],
+                close: &[60.0],
+                colors: None,
+                replace_range: None,
+            },
+        ])
+        .unwrap();
+    assert_eq!(append_res.series[0].total_rows, 62);
+    assert_eq!(append_res.series[0].retained_start_time, Some(ts_i(3)));
+    assert_eq!(append_res.series[1].total_rows, 61);
+    assert_eq!(append_res.series[1].retained_start_time, Some(ts_i(4)));
+
+    // Now price is at 62 (< 64, inside hysteresis gap). A volume-only historical patch attempts
+    // to restore evicted timestamps 0, 1, 2 (and also fills missing bar 3 inside retained range).
+    let restore_t = [ts(0), ts(1), ts(2), ts(3)];
+    let restore_v = [99.0; 4];
+    let vol_restore = coupled
+        .commit_series_patches(&[SeriesDataPatch {
+            series_id: c_vol,
+            mode: SeriesPatchMode::Merge,
+            times: &restore_t,
+            open: &restore_v,
+            high: &restore_v,
+            low: &restore_v,
+            close: &restore_v,
+            colors: None,
+            replace_range: None,
+        }])
+        .unwrap();
+    assert_eq!(vol_restore.series[0].evicted, 3);
+    assert_eq!(vol_restore.series[0].evicted_start_time, Some(ts_i(0)));
+    assert_eq!(vol_restore.series[0].evicted_end_time, Some(ts_i(2)));
+    assert_eq!(vol_restore.series[0].retained_start_time, Some(ts_i(3)));
+    assert_eq!(
+        coupled.data.series_all_times(c_vol).unwrap(),
+        coupled.data.series_all_times(c_price).unwrap(),
+        "volume must never extend earlier than retained price history across hysteresis gaps"
+    );
+}

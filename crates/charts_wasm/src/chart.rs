@@ -1667,6 +1667,30 @@ impl Chart {
             .update_synthetic_bar_source(id, time, open, high, low, close)
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub fn merge_synthetic_bar_source_typed(
+        &mut self,
+        id: u32,
+        times: &Float64Array,
+        open: &Float64Array,
+        high: &Float64Array,
+        low: &Float64Array,
+        close: &Float64Array,
+        range_start: Option<f64>,
+        range_end: Option<f64>,
+    ) -> Result<String, JsValue> {
+        self.inner.borrow_mut().merge_synthetic_bar_source_typed(
+            id,
+            times,
+            open,
+            high,
+            low,
+            close,
+            range_start,
+            range_end,
+        )
+    }
+
     pub fn synthetic_bar_at_json(&self, id: u32, logical: f64) -> String {
         self.inner.borrow().synthetic_bar_at_json(id, logical)
     }
@@ -2721,6 +2745,46 @@ impl Chart {
         self.inner
             .borrow_mut()
             .update_series_bars_typed(id, times, open, high, low, close)
+    }
+
+    /// Monotonic market-data commit revision, published once per coherent data transaction.
+    pub fn data_revision(&self) -> f64 {
+        self.inner.borrow().data_revision()
+    }
+
+    /// JSON [`SeriesEvictionReport`] for `id`, or `"null"` when no rows have been evicted.
+    pub fn series_last_eviction_json(&self, id: u32) -> String {
+        self.inner.borrow().series_last_eviction_json(id)
+    }
+
+    /// Atomic multi-series commit (E02): validates all patches before any mutation, merges with
+    /// at most one shared-timeline reindex, aligns coupled OHLCV retention floors, recomputes
+    /// all affected studies/profiles/HA/resampled/synthetic dependents once, and publishes one
+    /// coherent `data_revision`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn commit_series_patches_typed(
+        &mut self,
+        meta_json: &str,
+        times: &Float64Array,
+        open: &Float64Array,
+        high: &Float64Array,
+        low: &Float64Array,
+        close: &Float64Array,
+        body_colors: Option<js_sys::Uint32Array>,
+        wick_colors: Option<js_sys::Uint32Array>,
+        border_colors: Option<js_sys::Uint32Array>,
+    ) -> Result<String, JsValue> {
+        self.inner.borrow_mut().commit_series_patches_typed(
+            meta_json,
+            times,
+            open,
+            high,
+            low,
+            close,
+            body_colors,
+            wick_colors,
+            border_colors,
+        )
     }
 
     /// Bulk historical merge for typed columns and optional per-row colors / half-open

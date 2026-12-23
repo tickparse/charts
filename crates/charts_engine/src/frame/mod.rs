@@ -541,7 +541,7 @@ impl FrameInvalidation {
         self.autoscale = self.clock;
     }
 
-    fn series(&mut self, id: SeriesId) {
+    pub(crate) fn series(&mut self, id: SeriesId) {
         let generation = self.series_geometry(id);
         self.chrome = generation;
         self.overlay = generation;

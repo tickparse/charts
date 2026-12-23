@@ -1526,8 +1526,29 @@ export interface history_merge_options {
   replace_range?: history_replace_range;
 }
 
+/** Eviction bounds recorded when a series drops oldest rows under `max_points` retention
+ * or coupled OHLCV retention alignment so host adapters can reconcile their local cache. */
+export interface series_eviction_report {
+  /** Published `chart.data_revision()` at which this eviction occurred. */
+  revision: number;
+  /** Number of oldest rows evicted. */
+  evicted: number;
+  /** Earliest UTC-seconds timestamp evicted, or `null` when nothing was evicted. */
+  evicted_start_time: number | null;
+  /** Latest UTC-seconds timestamp evicted, or `null` when nothing was evicted. */
+  evicted_end_time: number | null;
+  /** Oldest retained canonical UTC-seconds timestamp after eviction, or `null` when empty. */
+  retained_start_time: number | null;
+  /** Newest retained canonical UTC-seconds timestamp after eviction, or `null` when empty. */
+  retained_end_time: number | null;
+  /** Retained canonical row count after eviction. */
+  total_rows: number;
+}
+
 /** Structured bounds, counts, reindex telemetry, and diagnostics returned by a bulk history merge. */
 export interface history_merge_result {
+  /** Published `chart.data_revision()` after this merge. */
+  revision: number;
   /** `true` when the merge mutated series state (`false` on no-op or value-rejected batch). */
   changed: boolean;
   /** Earliest affected UTC-seconds timestamp across inserted, updated, deleted, and evicted rows. */
@@ -1544,12 +1565,76 @@ export interface history_merge_result {
   whitespace: number;
   /** Number of oldest rows dropped by `max_points` retention during this merge. */
   evicted: number;
+  /** Earliest UTC-seconds timestamp evicted during this merge, or `null` if none. */
+  evicted_start_time: number | null;
+  /** Latest UTC-seconds timestamp evicted during this merge, or `null` if none. */
+  evicted_end_time: number | null;
+  /** Oldest retained canonical UTC-seconds timestamp after this merge, or `null` if empty. */
+  retained_start_time: number | null;
+  /** Newest retained canonical UTC-seconds timestamp after this merge, or `null` if empty. */
+  retained_end_time: number | null;
   /** Retained row count in this series after the merge. */
   total_rows: number;
   /** Number of shared-timeline reindex passes executed (0 on tail fast path / in-place correction, 1 on historical merge/deletion). */
   reindex_count: number;
   /** Repair/deduplication/rejection diagnostics, or `null` when the batch was clean. */
   diagnostics: ingestion_diagnostics | null;
+}
+
+/** How a patch inside {@link chart_api.commit_data} updates its target series. */
+export type series_data_patch_mode = "merge" | "replace";
+
+/** One source-series patch passed to {@link chart_api.commit_data}. Supply either `data`
+ * (object rows) or `columns` (typed arrays); omitted `mode` defaults to `"merge"`. */
+export interface series_data_patch {
+  series: series_api | number;
+  mode?: series_data_patch_mode;
+  data?: readonly series_data[];
+  columns?: ohlc_columns;
+  replace_range?: history_replace_range;
+}
+
+/** Per-series outcome reported inside {@link data_commit_result}. */
+export interface series_commit_result {
+  series_id: number;
+  changed: boolean;
+  changed_start_time: number | null;
+  changed_end_time: number | null;
+  inserted: number;
+  updated: number;
+  deleted: number;
+  whitespace: number;
+  evicted: number;
+  evicted_start_time: number | null;
+  evicted_end_time: number | null;
+  retained_start_time: number | null;
+  retained_end_time: number | null;
+  total_rows: number;
+  diagnostics: ingestion_diagnostics | null;
+}
+
+/** Coherent multi-series commit outcome returned by {@link chart_api.commit_data} and passed to
+ * {@link chart_api.subscribe_data_committed} observers once all dependents are up to date. */
+export interface data_commit_result {
+  revision: number;
+  changed: boolean;
+  reindex_count: number;
+  series: readonly series_commit_result[];
+}
+
+export type data_committed_handler = (result: data_commit_result) => void;
+
+/** Summary returned by {@link chart_api.merge_synthetic_bar_source} and
+ * {@link chart_api.merge_synthetic_bar_source_typed}. */
+export interface synthetic_source_merge_result {
+  changed: boolean;
+  inserted: number;
+  updated: number;
+  deleted: number;
+  source_rows: number;
+  derived_bars: number;
+  full_rebuild: boolean;
+  revision: number;
 }
 
 /** Structured result for an ingestion that was repaired, rejected, or semantically suspicious.
@@ -3714,6 +3799,7 @@ export interface series_api {
   updateTyped: series_api["update_typed"];
   mergeHistory: series_api["merge_history"];
   mergeHistoryTyped: series_api["merge_history_typed"];
+  lastEviction: series_api["last_eviction"];
   applyOptions: series_api["apply_options"];
   moveToPane: series_api["move_to_pane"];
   priceScale: series_api["price_scale"];
@@ -3785,6 +3871,8 @@ export interface series_api {
    * Input arrays are never mutated or retained.
    */
   merge_history_typed(columns: ohlc_columns, options?: history_merge_options): history_merge_result;
+  /** Most recent retention eviction report for this series, or `null` if no rows were evicted. */
+  last_eviction(): series_eviction_report | null;
   /**
    * Bind a `SharedArrayBuffer` ring that the engine drains **once per frame**, or pass `null` to
    * unbind and return to explicit {@link update}/{@link update_typed} calls.
@@ -4531,6 +4619,24 @@ export interface chart_api {
   takeScreenshot: chart_api["take_screenshot"];
   exportState: chart_api["export_state"];
   importState: chart_api["import_state"];
+  dataRevision: chart_api["data_revision"];
+  commitData: chart_api["commit_data"];
+  subscribeDataCommitted: chart_api["subscribe_data_committed"];
+  unsubscribeDataCommitted: chart_api["unsubscribe_data_committed"];
+  /** Monotonic market-data commit revision, published once per coherent data transaction. */
+  data_revision(): number;
+  /**
+   * Commit patches for one or more related series (such as price OHLC, volume, overlays, or
+   * synthetic-bar sources) as one atomic transaction. All patches validate before any mutation;
+   * malformed patches throw `ChartError` without partial writes or revision change. Accepted
+   * updates merge with at most one shared-timeline reindex, align coupled OHLCV retention floors,
+   * recompute dependent studies/MTF/profiles/Heikin Ashi/resampled/synthetic projections once,
+   * publish one monotonic `data_revision()`, and only then notify observers and repaint.
+   */
+  commit_data(patches: readonly series_data_patch[]): data_commit_result;
+  /** Observe coherent market-data commits after all series and dependents reach the new revision. */
+  subscribe_data_committed(handler: data_committed_handler): void;
+  unsubscribe_data_committed(handler: data_committed_handler): void;
   /** Active pane backend: `webgpu` when available, otherwise the shared `canvas2d` fallback. */
   backend(): "webgpu" | "canvas2d";
   /** Structured backend selection/fallback diagnostics for this chart. */
@@ -4607,6 +4713,11 @@ export interface chart_api {
   set_synthetic_bar_source(series: series_api | number, data: readonly series_data[]): void;
   /** Append or replace the current canonical source bar, then refresh the synthetic sequence. */
   update_synthetic_bar_source(series: series_api | number, data: ohlc_data): void;
+  /** Merge ascending source rows (prepend, historical correction, or `[start, end)` replacement)
+   *  into a synthetic-bar series and rebuild its derived projection atomically. */
+  merge_synthetic_bar_source(series: series_api | number, data: readonly series_data[], options?: history_merge_options): synthetic_source_merge_result;
+  /** Columnar counterpart to {@link merge_synthetic_bar_source}. */
+  merge_synthetic_bar_source_typed(series: series_api | number, columns: ohlc_columns, options?: history_merge_options): synthetic_source_merge_result;
   /** The displayed derived bar at a logical index, or `null` when the series has no transform
    *  or the index is outside the projection. */
   synthetic_bar_at(series: series_api | number, logical: number): synthetic_bar | null;

@@ -1359,18 +1359,14 @@ impl ChartEngine {
     }
 
     pub(crate) fn recompute_indicators_for(&mut self, dependency: SeriesId) {
-        self.indicator_changes.clear();
-        self.indicator_changes.push((
+        self.propagate_series_changes(&[(
             dependency,
             IndicatorChange {
                 from: 0,
                 previous_generation: 0,
                 full_replace: true,
             },
-        ));
-        self.propagate_indicator_changes();
-        self.sync_time_points();
-        self.refresh_resampled_dependents(dependency);
+        )]);
     }
 
     pub(crate) fn recompute_all_indicators(&mut self) {
@@ -1405,27 +1401,52 @@ impl ChartEngine {
         dependency: SeriesId,
         change: IndicatorChange,
     ) {
-        if let (Some(series), Some(generation)) = (
-            self.series_entry(dependency),
-            self.data.series_generation(dependency),
-        ) {
-            let from = if change.full_replace { 0 } else { change.from };
-            series.heikin_ashi_cache.borrow_mut().note_change(
-                change.previous_generation,
-                generation,
-                from,
-            );
-            if let Some(tpo) = series.tpo.as_ref() {
-                tpo.cache
-                    .borrow_mut()
-                    .note_change(change.previous_generation, generation, from);
+        self.propagate_series_changes(&[(dependency, change)]);
+    }
+
+    /// Coherently invalidate and recompute every dependent calculation (Heikin Ashi, TPO,
+    /// profile drawings, visible-range and periodic volume profiles, built-in/MTF/custom
+    /// studies, and deduplicated resampled series) across one or more mutated source series.
+    pub(crate) fn propagate_series_changes(&mut self, changes: &[(SeriesId, IndicatorChange)]) {
+        self.propagate_series_changes_no_resample(changes);
+        let sources: Vec<SeriesId> = changes.iter().map(|&(id, _)| id).collect();
+        self.refresh_resampled_dependents_for(&sources);
+    }
+
+    /// Same as [`Self::propagate_series_changes`] without triggering resampled-target refreshes
+    /// (used by [`Self::refresh_resampled_target`] itself to avoid recursion).
+    pub(crate) fn propagate_series_changes_no_resample(
+        &mut self,
+        changes: &[(SeriesId, IndicatorChange)],
+    ) {
+        if changes.is_empty() {
+            return;
+        }
+        for &(dependency, change) in changes {
+            if let (Some(series), Some(generation)) = (
+                self.series_entry(dependency),
+                self.data.series_generation(dependency),
+            ) {
+                let from = if change.full_replace { 0 } else { change.from };
+                series.heikin_ashi_cache.borrow_mut().note_change(
+                    change.previous_generation,
+                    generation,
+                    from,
+                );
+                if let Some(tpo) = series.tpo.as_ref() {
+                    tpo.cache.borrow_mut().note_change(
+                        change.previous_generation,
+                        generation,
+                        from,
+                    );
+                }
             }
+            self.invalidate_profile_drawings_using_series(dependency);
         }
         self.indicator_changes.clear();
-        self.indicator_changes.push((dependency, change));
+        self.indicator_changes.extend_from_slice(changes);
         self.propagate_indicator_changes();
         self.sync_time_points();
-        self.refresh_resampled_dependents(dependency);
     }
 
     pub(crate) fn propagate_indicator_changes(&mut self) {

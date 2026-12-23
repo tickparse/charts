@@ -20,8 +20,8 @@ Updated 2026-12-23.
 | Batch | Priority | Scope | Status | Notes |
 | --- | --- | --- | --- | --- |
 | E01 | P0 | Efficient historical merge and correction | **Complete** | Bulk `merge_history` / `merge_history_typed` (and camelCase aliases), half-open `[start, end)` replacement/deletion, single-reindex `DataLayer::merge_history` + split-timeline fix, sub-pixel-preserving `TimeScaleCore::update_timeline`, drawing/selection/crosshair rebasing, Target U perf gate, SDK example & Playwright E2E |
-| E02 | P0 | Consistent related series and study invalidation | **Next** | Atomic multi-series commit, recursive study/profile/HA/synthetic invalidation, `max_points` semantics & eviction bounds |
-| E03 | P0 | Exchange sessions and calendar aggregation | **Pending** | Host-resolved trading windows across resampling, calendar-aligned MTF, session resets, VWAP/profiles, confirmed vs. partial bars |
+| E02 | P0 | Consistent related series and study invalidation | **Complete** | Atomic multi-series `commit_series_patches` / `chart.commit_data` & monotonic `data_revision()`, unified single-pass invalidation across studies/MTF/resampled/profiles/TPO/HA/synthetics (`merge_synthetic_bar_source`), prepend-at-capacity + replay `max_points` + coupled OHLCV retention floor alignment & eviction bounds (`last_eviction`), SDK recipe & Playwright E2E |
+| E03 | P0 | Exchange sessions and calendar aggregation | **Next** | Host-resolved trading windows across resampling, calendar-aligned MTF, session resets, VWAP/profiles, confirmed vs. partial bars |
 | E04 | P0 | Price increments and formatting | **Pending** | Fractional display, rational increments, price-dependent tick tables, half-tick/tier rounding, shared quantization |
 | E05 | P0 | Replay correctness | **Pending** | Cutoff isolation across readouts/autoscale/studies/profiles/drawings/synthetics/screenshots, cutoff-aware read path, dual-calendar & spike-leakage verification |
 | E06 | P0 | SDK contract and lifecycle | **Pending** | Discoverable study/transform catalogs, structured errors, disposal/leak tracking, separate Canvas2D/WebGPU verification & telemetry |
@@ -55,10 +55,10 @@ Why this matters — `update_typed` already supports historical insertion. Its d
 
 ### E02 · Consistent related series and study invalidation — verify and extend
 
-- [ ] Provide a single coherent commit for price, volume and any dependent calculations. Validate all source patches first. Publish one consistent revision before notifying observers or rendering. Reject malformed patches without partial writes.
-- [ ] Recompute affected studies, higher-timeframe buckets, volume profiles, Heikin Ashi and synthetic projections. Include recursive state such as EMA and ATR. Rebuild from a safe checkpoint or full history when required.
-- [ ] Verify `max_points` under prepend, historical correction, live appends, replay and repeated eviction. Define what happens when the user loads history at capacity. Keep coupled OHLCV timestamps aligned. Report eviction bounds so the adapter can reconcile its cache.
-- [ ] Test price-only, volume-only and joint corrections. Compare all outputs with a clean rebuild under the same retention and warm-up policy. No callback should observe new price with stale volume. Repeated load and eviction must bound retained elements.
+- [x] Provide a single coherent commit for price, volume and any dependent calculations. Validate all source patches first. Publish one consistent revision before notifying observers or rendering. Reject malformed patches without partial writes.
+- [x] Recompute affected studies, higher-timeframe buckets, volume profiles, Heikin Ashi and synthetic projections. Include recursive state such as EMA and ATR. Rebuild from a safe checkpoint or full history when required.
+- [x] Verify `max_points` under prepend, historical correction, live appends, replay and repeated eviction. Define what happens when the user loads history at capacity. Keep coupled OHLCV timestamps aligned. Report eviction bounds so the adapter can reconcile its cache.
+- [x] Test price-only, volume-only and joint corrections. Compare all outputs with a clean rebuild under the same retention and warm-up policy. No callback should observe new price with stale volume. Repeated load and eviction must bound retained elements.
 
 ### E03 · Exchange sessions and calendar aggregation — extend existing boundaries
 

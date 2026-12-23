@@ -400,25 +400,46 @@ impl ChartEngine {
         .ok_or(ProfileError::LimitExceeded)
     }
     pub(crate) fn invalidate_profile_drawings_using_series(&mut self, series_id: SeriesId) {
+        let coupled_to_profile = self
+            .series_volume_sources
+            .iter()
+            .any(|&(price, volume)| price == series_id || volume == series_id);
         if self.drawings.iter().any(|drawing| {
-            drawing.profile.as_ref().is_some_and(|profile| {
-                matches!(profile.source, ProfileSource::Candles { price_series, volume_series }
-                    if price_series == series_id || volume_series == series_id)
-            })
+            drawing.kind.is_profile_bound()
+                && (drawing.profile.as_ref().is_some_and(|profile| {
+                    matches!(profile.source, ProfileSource::Candles { price_series, volume_series }
+                        if price_series == series_id || volume_series == series_id)
+                }) || (drawing.profile.is_none() && coupled_to_profile))
         }) {
             self.invalidate_frame_drawings();
         }
-        let anchors = self.series.iter().filter(|series| series.id != series_id)
-            .filter(|series| series.native_primitives.iter().any(|primitive| {
-                matches!(&primitive.kind,
-                    crate::native_primitives::NativeSeriesPrimitiveKind::PeriodicProfile(state)
-                    if matches!(state.request.source, ProfileSource::Candles { price_series, volume_series }
-                        if price_series == series_id || volume_series == series_id))
-            }))
-            .map(|series| series.id)
-            .collect::<Vec<_>>();
+        let anchors =
+            self.series
+                .iter()
+                .filter(|series| series.id != series_id)
+                .filter(|series| {
+                    series.native_primitives.iter().any(|primitive| {
+                        match &primitive.kind {
+                        crate::native_primitives::NativeSeriesPrimitiveKind::PeriodicProfile(
+                            state,
+                        ) => matches!(
+                            state.request.source,
+                            ProfileSource::Candles {
+                                price_series,
+                                volume_series
+                            } if price_series == series_id || volume_series == series_id
+                        ),
+                        crate::native_primitives::NativeSeriesPrimitiveKind::VolumeProfileIndicator(
+                            state,
+                        ) => state.volume_source == series_id,
+                        _ => false,
+                    }
+                    })
+                })
+                .map(|series| series.id)
+                .collect::<Vec<_>>();
         for anchor in anchors {
-            self.invalidate_frame_series(anchor);
+            self.frame_invalidation.series(anchor);
         }
     }
 

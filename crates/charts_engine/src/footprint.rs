@@ -2172,10 +2172,19 @@ impl ChartEngine {
             .then(|| clock_micros.map(|clock| clock.div_euclid(MICROS_PER_SECOND)))
             .flatten();
         if self.data.set_time_cutoff(cutoff_seconds) {
+            for series in self.series.iter() {
+                if !series.removed {
+                    series.heikin_ashi_cache.borrow_mut().reset();
+                    if let Some(tpo) = series.tpo.as_ref() {
+                        tpo.cache.borrow_mut().reset();
+                    }
+                }
+            }
             self.refresh_all_resampled_targets();
         }
         self.recompute_all_indicators();
         self.sync_time_points();
+        self.bump_data_revision();
         self.invalidate_frame_scene();
         Ok(stats)
     }

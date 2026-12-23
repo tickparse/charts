@@ -79,7 +79,7 @@ pub(crate) struct VolumeProfileIndicatorState {
     pub volume_source: SeriesId,
     pub options: VolumeProfileIndicatorOptions,
     pub snapshot: VolumeProfileIndicatorSnapshot,
-    key: Option<[u64; 5]>,
+    key: Option<([u64; 5], Option<i64>)>,
 }
 impl VolumeProfileIndicatorState {
     pub(crate) fn capacity_bytes(&self) -> usize {
@@ -436,15 +436,18 @@ impl ChartEngine {
                 } else {
                     0..0
                 };
-                let key = [
-                    self.data.series_generation(series.id).unwrap_or(0),
-                    self.data
-                        .series_generation(state.volume_source)
-                        .unwrap_or(0),
-                    range.start as u64,
-                    range.end as u64,
-                    series.price_format.min_move.to_bits(),
-                ];
+                let key = (
+                    [
+                        self.data.series_generation(series.id).unwrap_or(0),
+                        self.data
+                            .series_generation(state.volume_source)
+                            .unwrap_or(0),
+                        range.start as u64,
+                        range.end as u64,
+                        series.price_format.min_move.to_bits(),
+                    ],
+                    self.data.time_cutoff(),
+                );
                 if state.key != Some(key) {
                     pending.push((
                         series.id,

@@ -47,6 +47,11 @@ impl HeikinAshiCache {
         }
     }
 
+    pub(crate) fn reset(&mut self) {
+        self.generation = None;
+        self.valid = 0;
+    }
+
     fn extend(&mut self, columns: [&[f64]; 4], rows: usize) {
         let start = self.valid.min(rows).min(self.rows.len());
         self.rows.truncate(start);

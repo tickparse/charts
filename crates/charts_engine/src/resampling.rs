@@ -172,16 +172,50 @@ impl ChartEngine {
         Some(&self.resampled_series.get(&target)?.bars)
     }
 
-    pub(crate) fn refresh_resampled_dependents(&mut self, source: SeriesId) {
-        let targets = self
+    pub(crate) fn refresh_resampled_dependents_for(&mut self, sources: &[SeriesId]) {
+        let (target_changes, need_reindex) = self.refresh_resampled_dependents_deferred(sources);
+        if target_changes.is_empty() {
+            return;
+        }
+        if need_reindex {
+            self.data.finish_deferred_reindex();
+        }
+        self.propagate_series_changes_no_resample(&target_changes);
+        self.invalidate_frame_scene();
+    }
+
+    /// Recompute every resampled target depending on `sources` and install its columns without
+    /// rebuilding the shared merged timeline yet, so a parent commit can execute one final
+    /// `finish_deferred_reindex()` covering both sources and derived targets together.
+    pub(crate) fn refresh_resampled_dependents_deferred(
+        &mut self,
+        sources: &[SeriesId],
+    ) -> (Vec<(SeriesId, crate::indicators::IndicatorChange)>, bool) {
+        if sources.is_empty() || self.resampled_series.is_empty() {
+            return (Vec::new(), false);
+        }
+        let mut targets = self
             .resampled_series
             .values()
-            .filter(|binding| binding.source == source || binding.volume_source == Some(source))
+            .filter(|binding| {
+                sources.contains(&binding.source)
+                    || binding
+                        .volume_source
+                        .is_some_and(|vol| sources.contains(&vol))
+            })
             .map(|binding| binding.target)
             .collect::<Vec<_>>();
+        targets.sort_unstable();
+        targets.dedup();
+        let mut all_changes = Vec::new();
+        let mut any_need_reindex = false;
         for target in targets {
-            let _ = self.refresh_resampled_target(target);
+            if let Ok((changes, need_reindex)) = self.refresh_resampled_target_deferred(target) {
+                all_changes.extend(changes);
+                any_need_reindex |= need_reindex;
+            }
         }
+        (all_changes, any_need_reindex)
     }
 
     /// Rebuild every resampled target from its currently visible source rows. A replay clock
@@ -190,12 +224,40 @@ impl ChartEngine {
     pub(crate) fn refresh_all_resampled_targets(&mut self) {
         let mut targets = self.resampled_series.keys().copied().collect::<Vec<_>>();
         targets.sort_unstable();
+        if targets.is_empty() {
+            return;
+        }
+        let mut all_changes = Vec::new();
+        let mut any_need_reindex = false;
         for target in targets {
-            let _ = self.refresh_resampled_target(target);
+            if let Ok((changes, need_reindex)) = self.refresh_resampled_target_deferred(target) {
+                all_changes.extend(changes);
+                any_need_reindex |= need_reindex;
+            }
+        }
+        if any_need_reindex {
+            self.data.finish_deferred_reindex();
+        }
+        if !all_changes.is_empty() {
+            self.propagate_series_changes_no_resample(&all_changes);
+            self.invalidate_frame_scene();
         }
     }
 
     fn refresh_resampled_target(&mut self, target: SeriesId) -> Result<(), ResampleError> {
+        let (target_changes, need_reindex) = self.refresh_resampled_target_deferred(target)?;
+        if need_reindex {
+            self.data.finish_deferred_reindex();
+        }
+        self.propagate_series_changes_no_resample(&target_changes);
+        self.invalidate_frame_scene();
+        Ok(())
+    }
+
+    fn refresh_resampled_target_deferred(
+        &mut self,
+        target: SeriesId,
+    ) -> Result<(Vec<(SeriesId, crate::indicators::IndicatorChange)>, bool), ResampleError> {
         let (source, volume_source, volume_target, options) = {
             let binding = self
                 .resampled_series
@@ -219,12 +281,26 @@ impl ChartEngine {
         let high = bars.iter().map(|bar| bar.high).collect::<Vec<_>>();
         let low = bars.iter().map(|bar| bar.low).collect::<Vec<_>>();
         let close = bars.iter().map(|bar| bar.close).collect::<Vec<_>>();
-        self.install_series_columns(target, out_times.clone(), open, high, low, close);
-        self.enforce_series_cap(target);
-        self.recompute_indicators_for(target);
+        let target_times_unchanged =
+            self.data.series_all_times(target) == Some(out_times.as_slice());
+        let vol_times_unchanged = volume_target
+            .is_none_or(|vt| self.data.series_all_times(vt) == Some(out_times.as_slice()));
+        let target_prev_gen = self.data.series_generation(target).unwrap_or(0);
+        self.install_series_columns_deferred(target, out_times.clone(), open, high, low, close);
+        let target_evicted = self.enforce_series_cap_deferred(target).is_some();
+        let mut target_changes = vec![(
+            target,
+            crate::indicators::IndicatorChange {
+                from: 0,
+                previous_generation: target_prev_gen,
+                full_replace: true,
+            },
+        )];
+        let mut vol_evicted = false;
         if let Some(volume_target) = volume_target {
+            let vol_prev_gen = self.data.series_generation(volume_target).unwrap_or(0);
             let values = bars.iter().map(|bar| bar.volume).collect::<Vec<_>>();
-            self.install_series_columns(
+            self.install_series_columns_deferred(
                 volume_target,
                 out_times,
                 values.clone(),
@@ -232,16 +308,35 @@ impl ChartEngine {
                 values.clone(),
                 values,
             );
-            self.enforce_series_cap(volume_target);
-            self.recompute_indicators_for(volume_target);
+            vol_evicted = self.enforce_series_cap_deferred(volume_target).is_some();
+            target_changes.push((
+                volume_target,
+                crate::indicators::IndicatorChange {
+                    from: 0,
+                    previous_generation: vol_prev_gen,
+                    full_replace: true,
+                },
+            ));
+        }
+        let need_reindex =
+            !target_times_unchanged || !vol_times_unchanged || target_evicted || vol_evicted;
+        if !need_reindex {
+            self.data.invalidate_series_min_max_cache(target);
+            if let Some(volume_target) = volume_target {
+                self.data.invalidate_series_min_max_cache(volume_target);
+            }
+        }
+        // Always invalidate each resampled target's retained frame layer so in-place value
+        // corrections repaint updated OHLCV geometry without losing the zero-reindex path.
+        self.invalidate_frame_series(target);
+        if let Some(volume_target) = volume_target {
+            self.invalidate_frame_series(volume_target);
         }
         self.resampled_series
             .get_mut(&target)
             .expect("binding exists")
             .bars = bars;
-        self.sync_time_points();
-        self.invalidate_frame_scene();
-        Ok(())
+        Ok((target_changes, need_reindex))
     }
 
     pub(crate) fn resampling_capacity_bytes(&self) -> usize {

@@ -140,7 +140,7 @@ try {
   // 5. Compile the checked-in Cartesian, polar, flow, mixed, linked, and React recipes from the
   // installed tarball, once per build, so package exports and consumer resolution are exercised
   // without repository paths.
-  const examples = ["standalone.mjs", "polar.mjs", "flow.mjs", "vanilla.mjs", "linked.mjs", "history_merge.mjs", "react.tsx"];
+  const examples = ["standalone.mjs", "polar.mjs", "flow.mjs", "vanilla.mjs", "linked.mjs", "history_merge.mjs", "coherent_commit.mjs", "react.tsx"];
   const bundles = [];
   for (const { variant, wasm, subpath } of builds) {
     for (const name of examples) {

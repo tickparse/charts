@@ -199,6 +199,10 @@ pub enum ValidationError {
     },
     /// A half-open replacement range had `start > end`.
     ReversedRange { start: i64, end: i64 },
+    /// A multi-series commit targeted the same series more than once.
+    DuplicateSeries(u32),
+    /// One or more rows in a patch failed value validation (non-finite or out of safe range).
+    InvalidRows { series: u32, dropped: usize },
 }
 
 /// Validated half-open replacement interval `[start, end)` in whole UTC seconds.
@@ -260,6 +264,13 @@ impl core::fmt::Display for ValidationError {
             ValidationError::ReversedRange { start, end } => write!(
                 f,
                 "invalid replace_range: start ({start}) must be <= end ({end})"
+            ),
+            ValidationError::DuplicateSeries(id) => {
+                write!(f, "commit contains duplicate patch for series id {id}")
+            }
+            ValidationError::InvalidRows { series, dropped } => write!(
+                f,
+                "patch for series {series} rejected: {dropped} row(s) had non-finite or out-of-range values"
             ),
         }
     }

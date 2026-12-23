@@ -40,6 +40,8 @@ import type {
   box_plot_row, bubble_columns, bubble_row, bullet_row, category_box_columns, category_bullet_columns, category_waterfall_columns, waterfall_row, category_error_columns, category_heatmap_columns, category_range_columns, category_xy_columns, numeric_error_columns, numeric_heatmap_columns, numeric_range_columns, numeric_xy_columns,
   error_bar_row, general_matrix_columns, heatmap_grid_row, histogram_columns, histogram_row, matrix_row, range_area_row, temporal_error_columns, temporal_heatmap_columns, temporal_range_columns, temporal_xy_columns,
   ingestion_diagnostics, history_merge_options, history_merge_result,
+  series_eviction_report, series_data_patch, series_commit_result, data_commit_result, data_committed_handler,
+  synthetic_source_merge_result,
   handle_scale_options, handle_scroll_options, indicator_info, indicator_input_source, indicator_kind, indicator_output_style, indicator_schema, kinetic_scroll_options,   last_value_data, localization_options, logical_range,
   mismatch_direction, mouse_event_handler, mouse_event_params, ohlc_columns, ohlc_data, options_change_handler, pane_api, pane_geometry, price_line_api, price_line_options,
   persistence_restore_result, price_range, price_scale_api, price_scale_create_options,
@@ -2144,6 +2146,7 @@ class series_impl implements series_api {
   updateTyped(...args: Parameters<series_api["update_typed"]>): void { this.update_typed(...args); }
   mergeHistory(...args: Parameters<series_api["merge_history"]>): history_merge_result { return this.merge_history(...args); }
   mergeHistoryTyped(...args: Parameters<series_api["merge_history_typed"]>): history_merge_result { return this.merge_history_typed(...args); }
+  lastEviction(): series_eviction_report | null { return this.last_eviction(); }
   applyOptions(...args: Parameters<series_api["apply_options"]>): void { this.apply_options(...args); }
   moveToPane(...args: Parameters<series_api["move_to_pane"]>): void { this.move_to_pane(...args); }
   priceScale(): price_scale_api { return this.price_scale(); }
@@ -2171,6 +2174,23 @@ class series_impl implements series_api {
   emit_ring_data_changed(): void {
     if (this.removed) return;
     for (const handler of this.data_changed_subs) handler("update");
+  }
+
+  /** Called by `chart_impl.commit_data` after WASM has committed the full coherent revision. */
+  set_commit_diagnostics(diagnostics: ingestion_diagnostics | null): void {
+    this.last_ingestion = diagnostics;
+  }
+
+  /** Called by `chart_impl.commit_data` once all series and dependents are up to date. */
+  emit_committed_data_changed(scope: "full" | "update"): void {
+    if (this.removed) return;
+    for (const handler of this.data_changed_subs) handler(scope);
+  }
+
+  last_eviction(): series_eviction_report | null {
+    this.assert_live();
+    const json = this.chart.wasm.series_last_eviction_json(this.id);
+    return json === "null" || json === "" ? null : (JSON.parse(json) as series_eviction_report);
   }
   protected assert_live(): void {
     void this.chart.wasm;
@@ -2315,6 +2335,7 @@ class series_impl implements series_api {
       this.chart.schedule_repaint();
       for (const handler of this.data_changed_subs) handler("update");
     }
+    this.chart.notify_single_series_commit(this.id, result);
     return result;
   }
 
@@ -4639,6 +4660,10 @@ export class chart_impl implements chart_api {
   takeScreenshot(...args: Parameters<chart_api["take_screenshot"]>): HTMLCanvasElement { return this.take_screenshot(...args); }
   exportState(): chart_state { return this.export_state(); }
   importState(...args: Parameters<chart_api["import_state"]>): persistence_restore_result { return this.import_state(...args); }
+  dataRevision(): number { return this.data_revision(); }
+  commitData(...args: Parameters<chart_api["commit_data"]>): data_commit_result { return this.commit_data(...args); }
+  subscribeDataCommitted(...args: Parameters<chart_api["subscribe_data_committed"]>): void { this.subscribe_data_committed(...args); }
+  unsubscribeDataCommitted(...args: Parameters<chart_api["unsubscribe_data_committed"]>): void { this.unsubscribe_data_committed(...args); }
   private wasm_instance: Chart | null;
   private guarded_wasm: Chart | null = null;
   private custom_study_chart_guard_installed = false;
@@ -4690,6 +4715,7 @@ export class chart_impl implements chart_api {
   private readonly series_added_subs = new Set<series_change_handler>();
   private readonly series_removed_subs = new Set<series_change_handler>();
   private readonly options_change_subs = new Set<options_change_handler>();
+  private readonly data_committed_subs = new Set<data_committed_handler>();
   private readonly delta_tooltip_range_listeners = new Set<() => void>();
   private readonly general_brush_change_subs = new Set<() => void>();
   private readonly general_legend_change_subs = new Set<() => void>();
@@ -5644,11 +5670,27 @@ export class chart_impl implements chart_api {
     }
   }
 
+  private resolve_owned_series_id(series: series_api | number, context: string): number {
+    if (typeof series === "number") {
+      if (!Number.isInteger(series) || series < 0) {
+        throw new ChartError("invalid_handle", `${context} requires a valid series handle or id`);
+      }
+      return series;
+    }
+    if (series === null || typeof series !== "object" || typeof series.id !== "number") {
+      throw new ChartError("invalid_handle", `${context} requires a live series handle from this chart`);
+    }
+    if (this.series_by_id.get(series.id) !== series) {
+      throw new ChartError("invalid_handle", `${context} received a series handle that does not belong to this chart`);
+    }
+    return series.id;
+  }
+
   configure_synthetic_bar_series(
     series: series_api | number,
     options: synthetic_bar_options,
   ): void {
-    const series_id = typeof series === "number" ? series : series.id;
+    const series_id = this.resolve_owned_series_id(series, "configure_synthetic_bar_series");
     const result = this.wasm.configure_synthetic_bar_series(series_id, JSON.stringify(options));
     if (result !== "") throw new ChartError("invalid_options", result);
     this.repaint();
@@ -5663,7 +5705,7 @@ export class chart_impl implements chart_api {
     series: series_api | number,
     columns: ohlc_columns,
   ): void {
-    const series_id = typeof series === "number" ? series : series.id;
+    const series_id = this.resolve_owned_series_id(series, "set_synthetic_bar_source_typed");
     const result = this.wasm.set_synthetic_bar_source_typed(
       series_id,
       columns.times,
@@ -5678,7 +5720,7 @@ export class chart_impl implements chart_api {
   }
 
   update_synthetic_bar_source(series: series_api | number, data: ohlc_data): void {
-    const series_id = typeof series === "number" ? series : series.id;
+    const series_id = this.resolve_owned_series_id(series, "update_synthetic_bar_source");
     const columns = pack([data]);
     const time = columns.times[0];
     const open = columns.open[0];
@@ -5699,6 +5741,355 @@ export class chart_impl implements chart_api {
     if (result !== "") throw new ChartError("invalid_data", result);
     this.sync_countdown_timer();
     this.repaint();
+  }
+
+  merge_synthetic_bar_source(
+    series: series_api | number,
+    data: readonly series_data[],
+    options?: history_merge_options,
+  ): synthetic_source_merge_result {
+    if (!Array.isArray(data)) {
+      throw new ChartError("invalid_data", "merge_synthetic_bar_source expects an array of OHLC rows");
+    }
+    const [range_start, range_end] = parse_history_replace_range(options, false);
+    const columns = pack(data);
+    return this.execute_synthetic_source_merge(series, columns, range_start, range_end);
+  }
+
+  merge_synthetic_bar_source_typed(
+    series: series_api | number,
+    columns: ohlc_columns,
+    options?: history_merge_options,
+  ): synthetic_source_merge_result {
+    const [range_start, range_end] = parse_history_replace_range(options, true);
+    if (
+      columns === null ||
+      typeof columns !== "object" ||
+      !(columns.times instanceof Float64Array) ||
+      !(columns.open instanceof Float64Array) ||
+      !(columns.high instanceof Float64Array) ||
+      !(columns.low instanceof Float64Array) ||
+      !(columns.close instanceof Float64Array)
+    ) {
+      throw new ChartError("invalid_data", "merge_synthetic_bar_source_typed requires Float64Array columns");
+    }
+    return this.execute_synthetic_source_merge(series, columns, range_start, range_end);
+  }
+
+  private execute_synthetic_source_merge(
+    series: series_api | number,
+    columns: ohlc_columns,
+    range_start: number | undefined,
+    range_end: number | undefined,
+  ): synthetic_source_merge_result {
+    const series_id = this.resolve_owned_series_id(series, "merge_synthetic_bar_source");
+    let raw: string;
+    try {
+      raw = this.wasm.merge_synthetic_bar_source_typed(
+        series_id,
+        columns.times,
+        columns.open,
+        columns.high,
+        columns.low,
+        columns.close,
+        range_start,
+        range_end,
+      );
+    } catch (error) {
+      const text = typeof error === "string" ? error : error instanceof Error ? error.message : String(error);
+      try {
+        const parsed = JSON.parse(text) as { code?: ChartErrorCode; message?: string };
+        throw new ChartError(parsed.code ?? "invalid_data", parsed.message ?? text);
+      } catch (inner) {
+        if (inner instanceof ChartError) throw inner;
+        throw new ChartError("invalid_data", text);
+      }
+    }
+    const result = JSON.parse(raw) as synthetic_source_merge_result;
+    if (result.changed) {
+      this.sync_countdown_timer();
+      this.repaint();
+    }
+    return result;
+  }
+
+  data_revision(): number {
+    return this.wasm.data_revision();
+  }
+
+  subscribe_data_committed(handler: data_committed_handler): void {
+    void this.wasm;
+    this.data_committed_subs.add(handler);
+  }
+
+  unsubscribe_data_committed(handler: data_committed_handler): void {
+    this.data_committed_subs.delete(handler);
+  }
+
+  notify_single_series_commit(series_id: number, merge: history_merge_result): void {
+    if (this.data_committed_subs.size === 0 || !merge.changed) return;
+    const event: data_commit_result = {
+      revision: merge.revision,
+      changed: merge.changed,
+      reindex_count: merge.reindex_count,
+      series: [{
+        series_id,
+        changed: merge.changed,
+        changed_start_time: merge.changed_start_time,
+        changed_end_time: merge.changed_end_time,
+        inserted: merge.inserted,
+        updated: merge.updated,
+        deleted: merge.deleted,
+        whitespace: merge.whitespace,
+        evicted: merge.evicted,
+        evicted_start_time: merge.evicted_start_time,
+        evicted_end_time: merge.evicted_end_time,
+        retained_start_time: merge.retained_start_time,
+        retained_end_time: merge.retained_end_time,
+        total_rows: merge.total_rows,
+        diagnostics: merge.diagnostics,
+      }],
+    };
+    for (const handler of this.data_committed_subs) handler(event);
+  }
+
+  commit_data(patches: readonly series_data_patch[]): data_commit_result {
+    void this.wasm;
+    if (!Array.isArray(patches)) {
+      throw new ChartError("invalid_data", "commit_data expects an array of series data patches");
+    }
+    if (patches.length === 0) {
+      return {
+        revision: this.wasm.data_revision(),
+        changed: false,
+        reindex_count: 0,
+        series: [],
+      };
+    }
+
+    type staged_patch = {
+      series_id: number;
+      mode: "merge" | "replace";
+      times: Float64Array;
+      open: Float64Array;
+      high: Float64Array;
+      low: Float64Array;
+      close: Float64Array;
+      body_colors?: Uint32Array;
+      wick_colors?: Uint32Array;
+      border_colors?: Uint32Array;
+      range_start?: number;
+      range_end?: number;
+    };
+
+    const staged: staged_patch[] = [];
+    let total_rows = 0;
+    let total_body = 0;
+    let total_wick = 0;
+    let total_border = 0;
+
+    for (let i = 0; i < patches.length; i++) {
+      const patch = patches[i];
+      if (patch === null || typeof patch !== "object") {
+        throw new ChartError("invalid_data", `commit_data patch[${i}] must be an object`);
+      }
+      const series_id = this.resolve_owned_series_id(patch.series, `commit_data patch[${i}]`);
+      const mode = patch.mode ?? "merge";
+      if (mode !== "merge" && mode !== "replace") {
+        throw new ChartError("invalid_options", `commit_data patch[${i}] mode must be "merge" or "replace"`);
+      }
+      const has_data = patch.data !== undefined;
+      const has_columns = patch.columns !== undefined;
+      if (has_data === has_columns) {
+        throw new ChartError("invalid_data", `commit_data patch[${i}] must supply either data or columns`);
+      }
+      const range_opts = patch.replace_range === undefined ? undefined : { replace_range: patch.replace_range };
+      const [range_start, range_end] = parse_history_replace_range(range_opts, has_columns);
+
+      if (has_data) {
+        if (!Array.isArray(patch.data)) {
+          throw new ChartError("invalid_data", `commit_data patch[${i}].data must be an array`);
+        }
+        const p = pack(patch.data);
+        total_rows += p.times.length;
+        if (p.body_colors !== undefined) total_body += p.body_colors.length;
+        if (p.wick_colors !== undefined) total_wick += p.wick_colors.length;
+        if (p.border_colors !== undefined) total_border += p.border_colors.length;
+        staged.push({
+          series_id,
+          mode,
+          times: p.times,
+          open: p.open,
+          high: p.high,
+          low: p.low,
+          close: p.close,
+          body_colors: p.body_colors,
+          wick_colors: p.wick_colors,
+          border_colors: p.border_colors,
+          range_start,
+          range_end,
+        });
+      } else {
+        const c = patch.columns;
+        if (
+          c === null ||
+          typeof c !== "object" ||
+          !(c.times instanceof Float64Array) ||
+          !(c.open instanceof Float64Array) ||
+          !(c.high instanceof Float64Array) ||
+          !(c.low instanceof Float64Array) ||
+          !(c.close instanceof Float64Array)
+        ) {
+          throw new ChartError("invalid_data", `commit_data patch[${i}].columns requires Float64Array columns`);
+        }
+        if (
+          c.open.length !== c.times.length ||
+          c.high.length !== c.times.length ||
+          c.low.length !== c.times.length ||
+          c.close.length !== c.times.length
+        ) {
+          throw new ChartError(
+            "invalid_data",
+            `commit_data patch[${i}] time/OHLC columns must have equal length`,
+          );
+        }
+        total_rows += c.times.length;
+        staged.push({
+          series_id,
+          mode,
+          times: c.times,
+          open: c.open,
+          high: c.high,
+          low: c.low,
+          close: c.close,
+          range_start,
+          range_end,
+        });
+      }
+    }
+
+    const times = new Float64Array(total_rows);
+    const open = new Float64Array(total_rows);
+    const high = new Float64Array(total_rows);
+    const low = new Float64Array(total_rows);
+    const close = new Float64Array(total_rows);
+    const body_colors = total_body > 0 ? new Uint32Array(total_body) : undefined;
+    const wick_colors = total_wick > 0 ? new Uint32Array(total_wick) : undefined;
+    const border_colors = total_border > 0 ? new Uint32Array(total_border) : undefined;
+
+    const meta: Array<{
+      series_id: number;
+      mode: "merge" | "replace";
+      start: number;
+      len: number;
+      range_start?: number;
+      range_end?: number;
+      body_start?: number;
+      wick_start?: number;
+      border_start?: number;
+    }> = [];
+
+    let offset = 0;
+    let body_offset = 0;
+    let wick_offset = 0;
+    let border_offset = 0;
+    let any_replace_mode = false;
+    for (const s of staged) {
+      if (s.mode === "replace") any_replace_mode = true;
+      const len = s.times.length;
+      times.set(s.times, offset);
+      open.set(s.open, offset);
+      high.set(s.high, offset);
+      low.set(s.low, offset);
+      close.set(s.close, offset);
+      let body_start: number | undefined;
+      let wick_start: number | undefined;
+      let border_start: number | undefined;
+      if (s.body_colors !== undefined && body_colors !== undefined) {
+        body_start = body_offset;
+        body_colors.set(s.body_colors, body_offset);
+        body_offset += s.body_colors.length;
+      }
+      if (s.wick_colors !== undefined && wick_colors !== undefined) {
+        wick_start = wick_offset;
+        wick_colors.set(s.wick_colors, wick_offset);
+        wick_offset += s.wick_colors.length;
+      }
+      if (s.border_colors !== undefined && border_colors !== undefined) {
+        border_start = border_offset;
+        border_colors.set(s.border_colors, border_offset);
+        border_offset += s.border_colors.length;
+      }
+      meta.push({
+        series_id: s.series_id,
+        mode: s.mode,
+        start: offset,
+        len,
+        ...(s.range_start === undefined ? {} : { range_start: s.range_start }),
+        ...(s.range_end === undefined ? {} : { range_end: s.range_end }),
+        ...(body_start === undefined ? {} : { body_start }),
+        ...(wick_start === undefined ? {} : { wick_start }),
+        ...(border_start === undefined ? {} : { border_start }),
+      });
+      offset += len;
+    }
+
+    let raw: string;
+    try {
+      raw = this.wasm.commit_series_patches_typed(
+        JSON.stringify(meta),
+        times,
+        open,
+        high,
+        low,
+        close,
+        body_colors,
+        wick_colors,
+        border_colors,
+      );
+    } catch (error) {
+      const text = typeof error === "string" ? error : error instanceof Error ? error.message : String(error);
+      try {
+        const parsed = JSON.parse(text) as { code?: ChartErrorCode; message?: string };
+        throw new ChartError(parsed.code ?? "invalid_data", parsed.message ?? text);
+      } catch (inner) {
+        if (inner instanceof ChartError) throw inner;
+        throw new ChartError("invalid_data", text);
+      }
+    }
+
+    const result = JSON.parse(raw) as data_commit_result;
+    // Record per-series diagnostics before notifying any observer so every callback observes
+    // consistent diagnostics, data, studies, profiles, and published data_revision().
+    for (const item of result.series) {
+      const handle = this.series_by_id.get(item.series_id);
+      if (handle !== undefined) handle.set_commit_diagnostics(item.diagnostics);
+    }
+
+    if (!result.changed) return result;
+
+    const structural = any_replace_mode
+      || result.reindex_count > 0
+      || result.series.some((item: series_commit_result) => item.deleted > 0 || item.evicted > 0);
+    if (this.countdown_series_present || structural) this.sync_countdown_timer();
+    if (structural) this.repaint();
+    else this.schedule_repaint();
+
+    const mode_by_id = new Map<number, "merge" | "replace">();
+    for (const s of staged) mode_by_id.set(s.series_id, s.mode);
+
+    for (const item of result.series) {
+      if (!item.changed) continue;
+      const handle = this.series_by_id.get(item.series_id);
+      if (handle === undefined) continue;
+      const item_structural = mode_by_id.get(item.series_id) === "replace"
+        || item.deleted > 0
+        || item.evicted > 0
+        || result.reindex_count > 0;
+      handle.emit_committed_data_changed(item_structural ? "full" : "update");
+    }
+    for (const handler of this.data_committed_subs) handler(result);
+    return result;
   }
 
   synthetic_bar_at(series: series_api | number, logical: number): synthetic_bar | null {
@@ -8567,6 +8958,7 @@ export class chart_impl implements chart_api {
     this.series_added_subs.clear();
     this.series_removed_subs.clear();
     this.options_change_subs.clear();
+    this.data_committed_subs.clear();
     this.delta_tooltip_range_listeners.clear();
     this.general_brush_change_subs.clear();
     this.general_legend_change_subs.clear();

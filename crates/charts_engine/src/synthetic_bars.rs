@@ -227,6 +227,20 @@ struct TipCheckpoint {
     state: TransformState,
 }
 
+/// Summary returned by [`SyntheticBarAggregator::merge_source`] and
+/// [`crate::ChartEngine::merge_synthetic_bar_source`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SyntheticSourceMergeStats {
+    pub changed: bool,
+    pub inserted: usize,
+    pub updated: usize,
+    pub deleted: usize,
+    pub source_rows: usize,
+    pub derived_bars: usize,
+    pub full_rebuild: bool,
+    pub revision: u64,
+}
+
 #[derive(Clone, Debug)]
 pub struct SyntheticBarAggregator {
     options: SyntheticBarOptions,
@@ -268,6 +282,145 @@ impl SyntheticBarAggregator {
         candidate.rebuild()?;
         *self = candidate;
         Ok(())
+    }
+
+    /// Merge ascending unique source bars with an optional half-open `[start, end)` microsecond
+    /// replacement interval. Pure tail appends/replace-last without deletion keep the O(1)
+    /// checkpointed tip path; historical prepends, interior corrections, and deletions validate
+    /// and rebuild atomically in a candidate aggregator before replacing `self`.
+    pub fn merge_source(
+        &mut self,
+        incoming: &[SyntheticSourceBar],
+        replace_range_micros: Option<(i64, i64)>,
+    ) -> Result<(SyntheticSourceMergeStats, Option<usize>), SyntheticBarError> {
+        validate_source(incoming)?;
+        if let Some((start, end)) = replace_range_micros
+            && start > end
+        {
+            return Err(SyntheticBarError::InvalidOptions);
+        }
+        let range = replace_range_micros.filter(|&(start, end)| start < end);
+        let old_len = self.source.len();
+        let (range_start_idx, range_end_idx) = match range {
+            Some((start, end)) => (
+                self.source
+                    .partition_point(|bar| bar.timestamp_micros < start),
+                self.source
+                    .partition_point(|bar| bar.timestamp_micros < end),
+            ),
+            None => (0, 0),
+        };
+        let has_range_rows = range_start_idx < range_end_idx;
+        if incoming.is_empty() && !has_range_rows {
+            return Ok((
+                SyntheticSourceMergeStats {
+                    changed: false,
+                    source_rows: old_len,
+                    derived_bars: self.bars.len(),
+                    ..Default::default()
+                },
+                None,
+            ));
+        }
+
+        // Pure tail fast path (append or replace-last with zero deletions) preserves the O(1)
+        // checkpointed streaming path.
+        let last_ts = self.source.last().map(|bar| bar.timestamp_micros);
+        let tail_only =
+            !incoming.is_empty() && last_ts.is_none_or(|last| incoming[0].timestamp_micros >= last);
+        let range_deletes_none = !has_range_rows
+            || (tail_only
+                && range_end_idx == old_len
+                && range_start_idx + 1 == range_end_idx
+                && last_ts == Some(incoming[0].timestamp_micros));
+        if tail_only && range_deletes_none {
+            let replaces_last = last_ts == Some(incoming[0].timestamp_micros);
+            let resulting_len = old_len + incoming.len() - usize::from(replaces_last);
+            if resulting_len > MAX_SYNTHETIC_SOURCE_BARS {
+                return Err(SyntheticBarError::SourceCapacity);
+            }
+            let mut candidate = self.clone();
+            let mut first_bar: Option<usize> = None;
+            for &bar in incoming {
+                if let Some(from) = candidate.update_source(bar)? {
+                    first_bar = Some(first_bar.map_or(from, |cur| cur.min(from)));
+                }
+            }
+            *self = candidate;
+            let updated = usize::from(replaces_last);
+            let inserted = incoming.len() - updated;
+            return Ok((
+                SyntheticSourceMergeStats {
+                    changed: true,
+                    inserted,
+                    updated,
+                    deleted: 0,
+                    source_rows: self.source.len(),
+                    derived_bars: self.bars.len(),
+                    full_rebuild: false,
+                    revision: 0,
+                },
+                first_bar,
+            ));
+        }
+
+        // General O(n + k) two-pointer merge + atomic full rebuild from clean state so recursive
+        // state (Wilder ATR in RenkoAtr, wick extremes, Line Break history, Kagi shoulders/waists,
+        // and Point & Figure columns) matches a clean rebuild bit-for-bit.
+        let mut merged = Vec::with_capacity(old_len + incoming.len());
+        let mut old_idx = 0usize;
+        let mut new_idx = 0usize;
+        let mut inserted = 0usize;
+        let mut updated = 0usize;
+        let mut deleted = 0usize;
+        while old_idx < old_len || new_idx < incoming.len() {
+            let take_new = old_idx == old_len
+                || (new_idx < incoming.len()
+                    && incoming[new_idx].timestamp_micros <= self.source[old_idx].timestamp_micros);
+            if take_new {
+                let replaces = old_idx < old_len
+                    && incoming[new_idx].timestamp_micros == self.source[old_idx].timestamp_micros;
+                merged.push(incoming[new_idx]);
+                if replaces {
+                    updated += 1;
+                    old_idx += 1;
+                } else {
+                    inserted += 1;
+                }
+                new_idx += 1;
+            } else {
+                let existing = self.source[old_idx];
+                if range.is_some_and(|(start, end)| {
+                    existing.timestamp_micros >= start && existing.timestamp_micros < end
+                }) {
+                    deleted += 1;
+                    old_idx += 1;
+                    continue;
+                }
+                merged.push(existing);
+                old_idx += 1;
+            }
+        }
+        if merged.len() > MAX_SYNTHETIC_SOURCE_BARS {
+            return Err(SyntheticBarError::SourceCapacity);
+        }
+        let mut candidate = Self::new(self.options)?;
+        candidate.source = merged;
+        candidate.rebuild()?;
+        *self = candidate;
+        Ok((
+            SyntheticSourceMergeStats {
+                changed: inserted > 0 || updated > 0 || deleted > 0,
+                inserted,
+                updated,
+                deleted,
+                source_rows: self.source.len(),
+                derived_bars: self.bars.len(),
+                full_rebuild: true,
+                revision: 0,
+            },
+            Some(0),
+        ))
     }
 
     /// Append a newer source row or replace the newest one. Returns the first bar index whose
@@ -751,7 +904,9 @@ impl crate::ChartEngine {
             .get_mut(&id)
             .ok_or(SyntheticBarError::UnknownSeries(id))?
             .set_source(source)?;
-        self.refresh_synthetic_bar_projection(id)
+        self.refresh_synthetic_bar_projection(id)?;
+        self.bump_data_revision();
+        Ok(())
     }
 
     /// Append or replace the newest source row. Outside replay only the bars the tip row formed
@@ -770,9 +925,58 @@ impl crate::ChartEngine {
             return Ok(());
         };
         if self.replay_clock_micros().is_none() && self.sequence_points().is_some() {
-            return self.refresh_synthetic_bar_projection_from(id, from);
+            self.refresh_synthetic_bar_projection_from(id, from)?;
+        } else {
+            self.refresh_synthetic_bar_projection(id)?;
         }
+        self.bump_data_revision();
+        Ok(())
+    }
+
+    /// Merge ascending source rows (prepend, historical correction, or half-open `[start, end)`
+    /// microsecond interval replacement/deletion) into a synthetic series and refresh its derived
+    /// sequence projection and dependent studies atomically.
+    pub fn merge_synthetic_bar_source(
+        &mut self,
+        id: crate::SeriesId,
+        incoming: &[SyntheticSourceBar],
+        replace_range_micros: Option<(i64, i64)>,
+    ) -> Result<SyntheticSourceMergeStats, SyntheticBarError> {
+        let (mut stats, first_bar) = self
+            .synthetic_series
+            .get_mut(&id)
+            .ok_or(SyntheticBarError::UnknownSeries(id))?
+            .merge_source(incoming, replace_range_micros)?;
+        if stats.changed {
+            if !stats.full_rebuild
+                && self.replay_clock_micros().is_none()
+                && self.sequence_points().is_some()
+            {
+                if let Some(from) = first_bar {
+                    self.refresh_synthetic_bar_projection_from(id, from)?;
+                }
+            } else {
+                self.refresh_synthetic_bar_projection(id)?;
+            }
+            self.bump_data_revision();
+        }
+        stats.revision = self.data_revision();
+        Ok(stats)
+    }
+
+    pub(crate) fn refresh_synthetic_bar_projection_public(
+        &mut self,
+        id: crate::SeriesId,
+    ) -> Result<(), SyntheticBarError> {
         self.refresh_synthetic_bar_projection(id)
+    }
+
+    pub(crate) fn refresh_synthetic_bar_projection_from_public(
+        &mut self,
+        id: crate::SeriesId,
+        from: usize,
+    ) -> Result<(), SyntheticBarError> {
+        self.refresh_synthetic_bar_projection_from(id, from)
     }
 
     pub fn synthetic_bars(&self, id: crate::SeriesId) -> Option<&[SyntheticBar]> {

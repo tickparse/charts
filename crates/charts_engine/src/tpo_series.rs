@@ -102,6 +102,7 @@ pub(crate) struct TpoSessionProfile {
 #[derive(Default)]
 pub(crate) struct TpoCache {
     generation: Option<u64>,
+    time_cutoff: Option<i64>,
     /// Leading sessions current for `generation`.
     valid: usize,
     sessions: Vec<TpoSessionProfile>,
@@ -123,21 +124,24 @@ impl TpoCache {
         }
     }
 
-    fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         self.generation = None;
+        self.time_cutoff = None;
         self.valid = 0;
     }
 
     fn refresh(
         &mut self,
         generation: u64,
+        time_cutoff: Option<i64>,
         times: &[i64],
         values: [&[f64]; 4],
         boundaries: &[ResampleBoundary],
         rules: &TpoRules,
     ) {
-        if self.generation != Some(generation) {
+        if self.generation != Some(generation) || self.time_cutoff != time_cutoff {
             self.generation = Some(generation);
+            self.time_cutoff = time_cutoff;
             self.valid = 0;
         }
         let groups = tpo_session_groups(boundaries).count();
@@ -313,6 +317,7 @@ impl ChartEngine {
         let (times, values) = self.data.series_data(id)?;
         state.cache.borrow_mut().refresh(
             generation,
+            self.data.time_cutoff(),
             times,
             values,
             &state.boundaries,

@@ -296,7 +296,7 @@ pub use synthetic_bars::{
     DEFAULT_LINE_BREAK_LINES, DEFAULT_POINT_AND_FIGURE_REVERSAL_BOXES, KagiLine, KagiReversalMode,
     MAX_LINE_BREAK_LINES, MAX_SYNTHETIC_BARS, MAX_SYNTHETIC_SOURCE_BARS, SyntheticBar,
     SyntheticBarAggregator, SyntheticBarError, SyntheticBarOptions, SyntheticPriceSource,
-    SyntheticSourceBar,
+    SyntheticSourceBar, SyntheticSourceMergeStats,
 };
 pub use trading::{
     AccountId, ExecutionId, ExecutionKind, ExecutionMarkerShape, HostEventHit, HostEventMarker,
@@ -321,7 +321,7 @@ pub use charts_core::format::time_formatter::{
 };
 pub use charts_core::language::ChartLanguage;
 use charts_core::model::data_layer::{
-    DataLayer, DataLayerMemoryUsage, MergedTimeMapping, SeriesId, SeriesIdError,
+    DataLayer, DataLayerMemoryUsage, EvictionSummary, MergedTimeMapping, SeriesId, SeriesIdError,
 };
 pub use charts_core::model::data_validation::{HistoryRange, validate_history_range};
 use charts_core::model::data_validation::{
@@ -403,10 +403,24 @@ impl HistoryMergeDiagnostics {
     }
 }
 
+/// Eviction bounds recorded when a series drops oldest rows under `max_points` retention
+/// or coupled OHLCV retention alignment.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SeriesEvictionReport {
+    pub revision: u64,
+    pub evicted: usize,
+    pub evicted_start_time: Option<i64>,
+    pub evicted_end_time: Option<i64>,
+    pub retained_start_time: Option<i64>,
+    pub retained_end_time: Option<i64>,
+    pub total_rows: usize,
+}
+
 /// Summary returned by [`ChartEngine::merge_series_history`] and
 /// [`ChartEngine::merge_series_history_styled`].
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct HistoryMergeResult {
+    pub revision: u64,
     pub changed: bool,
     pub changed_start_time: Option<i64>,
     pub changed_end_time: Option<i64>,
@@ -415,9 +429,66 @@ pub struct HistoryMergeResult {
     pub deleted: usize,
     pub whitespace: usize,
     pub evicted: usize,
+    pub evicted_start_time: Option<i64>,
+    pub evicted_end_time: Option<i64>,
+    pub retained_start_time: Option<i64>,
+    pub retained_end_time: Option<i64>,
     pub total_rows: usize,
     pub reindex_count: usize,
     pub diagnostics: Option<HistoryMergeDiagnostics>,
+}
+
+/// How a patch inside [`ChartEngine::commit_series_patches`] modifies its target series.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SeriesPatchMode {
+    /// Bulk merge: prepend, timestamp upsert, explicit whitespace, and optional `[start, end)` deletion.
+    #[default]
+    Merge,
+    /// Full replacement of the target series' canonical data.
+    Replace,
+}
+
+/// One validated source-series patch submitted to [`ChartEngine::commit_series_patches`].
+pub struct SeriesDataPatch<'a> {
+    pub series_id: SeriesId,
+    pub mode: SeriesPatchMode,
+    pub times: &'a [f64],
+    pub open: &'a [f64],
+    pub high: &'a [f64],
+    pub low: &'a [f64],
+    pub close: &'a [f64],
+    pub colors: Option<[Option<Vec<u32>>; 3]>,
+    pub replace_range: Option<(f64, f64)>,
+}
+
+/// Per-series outcome reported inside [`DataCommitResult`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SeriesCommitResult {
+    pub series_id: SeriesId,
+    pub changed: bool,
+    pub changed_start_time: Option<i64>,
+    pub changed_end_time: Option<i64>,
+    pub inserted: usize,
+    pub updated: usize,
+    pub deleted: usize,
+    pub whitespace: usize,
+    pub evicted: usize,
+    pub evicted_start_time: Option<i64>,
+    pub evicted_end_time: Option<i64>,
+    pub retained_start_time: Option<i64>,
+    pub retained_end_time: Option<i64>,
+    pub total_rows: usize,
+    pub diagnostics: Option<HistoryMergeDiagnostics>,
+}
+
+/// Coherent multi-series commit outcome returned by [`ChartEngine::commit_series_patches`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DataCommitResult {
+    pub revision: u64,
+    pub changed: bool,
+    pub reindex_count: usize,
+    pub series: Vec<SeriesCommitResult>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1350,6 +1421,11 @@ pub struct SeriesEntry {
     /// `None` (the default) is unbounded — a series grows for as long as the host appends to it.
     /// See [`ChartEngine::set_series_max_points`] for the eviction schedule.
     pub max_points: Option<usize>,
+    /// Persisted oldest-retained UTC timestamp floor established once a capped series evicts,
+    /// keeping coupled OHLCV series aligned across hysteresis gaps and subsequent commits.
+    pub(crate) retention_floor: Option<i64>,
+    /// Most recent retention eviction report for this series so host adapters can reconcile caches.
+    pub(crate) last_eviction: Option<SeriesEvictionReport>,
     /// Rows at or after this UTC-seconds time keep their data but are not drawn. A host uses it
     /// to hand the tail of a series to another presentation (candles before a live footprint).
     pub render_before_time: Option<i64>,
@@ -1450,6 +1526,8 @@ impl SeriesEntry {
             tpo: (kind == SeriesKind::Tpo).then(tpo_series::TpoSeriesState::default_state),
             native_primitives: Vec::new(),
             max_points: None,
+            retention_floor: None,
+            last_eviction: None,
             render_before_time: None,
         }
     }
@@ -2340,6 +2418,8 @@ pub struct ChartEngine {
     drawing_sync_revision: u64,
     /// Committed drawing-semantic revision (see `drawing_revision`). Runtime-only.
     drawing_revision: u64,
+    /// Monotonic market-data commit revision, published once per coherent data transaction.
+    data_revision: u64,
     /// The drawing whose dedicated host editor currently owns text input (drawings.rs).
     /// Frame construction keeps committed glyphs for the transparent overlay-caret model and
     /// keeps an empty trend label's measured middle gap while its editor is open.
@@ -2568,6 +2648,7 @@ impl ChartEngine {
             drawing_sync_source: String::new(),
             drawing_sync_revision: 0,
             drawing_revision: 0,
+            data_revision: 0,
             editing_drawing: None,
             drawing_text_edit: None,
             hovered_text: None,
@@ -4704,22 +4785,612 @@ impl ChartEngine {
         if accepted == 0 {
             return 0;
         }
-        let trimmed = self.enforce_series_cap(id);
-        self.sync_time_points();
-        self.update_indicators_after_change(
+        let mut evictions = self.enforce_series_cap_with_coupled(id, true);
+        let trimmed = evictions.iter().any(|&(sid, _)| sid == id);
+        let mut changes = vec![(
             id,
             IndicatorChange {
                 from: if trimmed { 0 } else { from },
                 previous_generation,
                 full_replace: trimmed,
             },
-        );
+        )];
+        for &(sid, _) in &evictions {
+            if sid != id {
+                changes.push((
+                    sid,
+                    IndicatorChange {
+                        from: 0,
+                        previous_generation: 0,
+                        full_replace: true,
+                    },
+                ));
+            }
+        }
+        self.propagate_series_changes(&changes);
+        let revision = self.bump_data_revision();
+        for (sid, summary) in evictions.drain(..) {
+            self.record_series_eviction(sid, revision, summary);
+        }
         accepted
+    }
+
+    /// Monotonic market-data commit revision, published once per coherent data transaction.
+    pub fn data_revision(&self) -> u64 {
+        self.data_revision
+    }
+
+    pub(crate) fn bump_data_revision(&mut self) -> u64 {
+        self.data_revision = self.data_revision.wrapping_add(1).max(1);
+        self.data_revision
+    }
+
+    /// Most recent retention eviction report for `id`, or `None` if no rows have been evicted.
+    pub fn series_last_eviction(&self, id: SeriesId) -> Option<SeriesEvictionReport> {
+        self.series_entry(id)?.last_eviction
+    }
+
+    fn record_series_eviction(&mut self, id: SeriesId, revision: u64, summary: EvictionSummary) {
+        if summary.evicted == 0 {
+            return;
+        }
+        if let Some(series) = self.series_entry_mut(id) {
+            series.last_eviction = Some(SeriesEvictionReport {
+                revision,
+                evicted: summary.evicted,
+                evicted_start_time: summary.evicted_start_time,
+                evicted_end_time: summary.evicted_end_time,
+                retained_start_time: summary.retained_start_time,
+                retained_end_time: summary.retained_end_time,
+                total_rows: summary.total_rows,
+            });
+        }
     }
 
     /// Lifetime count of shared-timeline reindex passes executed by the engine's data layer.
     pub fn data_reindex_count(&self) -> u64 {
         self.data.reindex_count()
+    }
+
+    /// Commit one or more related series patches (for example, price OHLC, volume, auxiliary
+    /// overlays, or synthetic-bar sources) as a single atomic, coherent transaction.
+    ///
+    /// All patches are validated and sanitized before any series is mutated; a malformed patch
+    /// rejects the entire commit without partial writes or revision change. Accepted mutations
+    /// merge with at most one shared-timeline reindex, align coupled OHLCV retention floors,
+    /// recompute affected studies, higher-timeframe buckets, volume profiles, Heikin Ashi,
+    /// resampled bars, and synthetic projections once against the final state, and publish one
+    /// monotonic [`Self::data_revision`].
+    pub fn commit_series_patches(
+        &mut self,
+        patches: &[SeriesDataPatch<'_>],
+    ) -> Result<DataCommitResult, ValidationError> {
+        if patches.is_empty() {
+            return Ok(DataCommitResult {
+                revision: self.data_revision,
+                changed: false,
+                reindex_count: 0,
+                series: Vec::new(),
+            });
+        }
+
+        enum PreparedPatch {
+            Regular {
+                series_id: SeriesId,
+                mode: SeriesPatchMode,
+                sanitized: SanitizedOhlc,
+                colors: Option<[Vec<u32>; 3]>,
+                replace_range: Option<HistoryRange>,
+                diagnostics: Option<HistoryMergeDiagnostics>,
+            },
+            Synthetic {
+                series_id: SeriesId,
+                candidate: SyntheticBarAggregator,
+                stats: SyntheticSourceMergeStats,
+                first_bar: Option<usize>,
+                changed_start_time: Option<i64>,
+                changed_end_time: Option<i64>,
+                retained_start_time: Option<i64>,
+                retained_end_time: Option<i64>,
+                diagnostics: Option<HistoryMergeDiagnostics>,
+            },
+        }
+
+        // Phase 1: Pure validation & staging — zero state mutation on any error.
+        let mut seen_ids = std::collections::HashSet::with_capacity(patches.len());
+        let mut prepared = Vec::with_capacity(patches.len());
+        for patch in patches {
+            let id = patch.series_id;
+            if !seen_ids.insert(id) {
+                return Err(ValidationError::DuplicateSeries(id));
+            }
+            self.validate_series_id(id).map_err(|error| match error {
+                SeriesIdError::Unknown(id) => ValidationError::UnknownSeries(id),
+                SeriesIdError::Stale(id) => ValidationError::StaleSeries(id),
+            })?;
+            let is_synthetic = self.synthetic_series.contains_key(&id);
+            if !is_synthetic && self.is_source_owned_series(id) {
+                return Err(ValidationError::UnsupportedSeriesData(id));
+            }
+            let range = patch
+                .replace_range
+                .map(|(start, end)| validate_history_range(start, end))
+                .transpose()?;
+            let input_len = patch.times.len();
+            let (sanitized, colors) = if let Some(color_channels) = patch.colors.clone() {
+                let styled = sanitize_ohlc_styled(
+                    patch.times,
+                    patch.open,
+                    patch.high,
+                    patch.low,
+                    patch.close,
+                    color_channels,
+                )?;
+                (styled.data, Some(styled.colors))
+            } else {
+                (
+                    sanitize_ohlc(patch.times, patch.open, patch.high, patch.low, patch.close)?,
+                    None,
+                )
+            };
+            if sanitized.report.dropped_invalid > 0 {
+                return Err(ValidationError::InvalidRows {
+                    series: id,
+                    dropped: sanitized.report.dropped_invalid,
+                });
+            }
+            let diagnostics = HistoryMergeDiagnostics::from_report(&sanitized.report);
+            if is_synthetic {
+                let mut source = Vec::with_capacity(sanitized.times.len());
+                for row in 0..sanitized.times.len() {
+                    let Some(timestamp_micros) = sanitized.times[row].checked_mul(1_000_000) else {
+                        return Err(ValidationError::InvalidTimestamp {
+                            index: row,
+                            error: charts_core::model::data_validation::TimestampError {
+                                category:
+                                    charts_core::model::data_validation::TimestampErrorCategory::OutOfRange,
+                                likely_unit: None,
+                            },
+                        });
+                    };
+                    let (o, h, l, c) = (
+                        sanitized.open[row],
+                        sanitized.high[row],
+                        sanitized.low[row],
+                        sanitized.close[row],
+                    );
+                    if !o.is_finite()
+                        || !h.is_finite()
+                        || !l.is_finite()
+                        || !c.is_finite()
+                        || h < o.max(c)
+                        || l > o.min(c)
+                        || h < l
+                    {
+                        return Err(ValidationError::InvalidRows {
+                            series: id,
+                            dropped: 1,
+                        });
+                    }
+                    source.push(SyntheticSourceBar {
+                        timestamp_micros,
+                        open: o,
+                        high: h,
+                        low: l,
+                        close: c,
+                    });
+                }
+                let mut candidate = self
+                    .synthetic_series
+                    .get(&id)
+                    .expect("synthetic series exists")
+                    .clone();
+                let (stats, first_bar) = match patch.mode {
+                    SeriesPatchMode::Replace => {
+                        candidate
+                            .set_source(source)
+                            .map_err(|_| ValidationError::InvalidRows {
+                                series: id,
+                                dropped: input_len.max(1),
+                            })?;
+                        (
+                            SyntheticSourceMergeStats {
+                                changed: true,
+                                inserted: candidate.source().len(),
+                                updated: 0,
+                                deleted: 0,
+                                source_rows: candidate.source().len(),
+                                derived_bars: candidate.bars().len(),
+                                full_rebuild: true,
+                                revision: 0,
+                            },
+                            Some(0),
+                        )
+                    }
+                    SeriesPatchMode::Merge => {
+                        let range_micros = match range {
+                            Some(r) => {
+                                let (Some(start), Some(end)) =
+                                    (r.start.checked_mul(1_000_000), r.end.checked_mul(1_000_000))
+                                else {
+                                    return Err(ValidationError::InvalidRangeBound {
+                                        bound: "start",
+                                        error: charts_core::model::data_validation::TimestampError {
+                                            category: charts_core::model::data_validation::TimestampErrorCategory::OutOfRange,
+                                            likely_unit: None,
+                                        },
+                                    });
+                                };
+                                Some((start, end))
+                            }
+                            None => None,
+                        };
+                        candidate.merge_source(&source, range_micros).map_err(|_| {
+                            ValidationError::InvalidRows {
+                                series: id,
+                                dropped: input_len.max(1),
+                            }
+                        })?
+                    }
+                };
+                let changed_start_time = sanitized.times.first().copied();
+                let changed_end_time = sanitized.times.last().copied();
+                let retained_start_time = candidate
+                    .source()
+                    .first()
+                    .map(|b| b.timestamp_micros.div_euclid(1_000_000));
+                let retained_end_time = candidate
+                    .source()
+                    .last()
+                    .map(|b| b.timestamp_micros.div_euclid(1_000_000));
+                prepared.push(PreparedPatch::Synthetic {
+                    series_id: id,
+                    candidate,
+                    stats,
+                    first_bar,
+                    changed_start_time,
+                    changed_end_time,
+                    retained_start_time,
+                    retained_end_time,
+                    diagnostics,
+                });
+            } else {
+                prepared.push(PreparedPatch::Regular {
+                    series_id: id,
+                    mode: patch.mode,
+                    sanitized,
+                    colors,
+                    replace_range: range,
+                    diagnostics,
+                });
+            }
+        }
+
+        // Phase 2: Apply all validated regular mutations inside one deferred DataLayer pass.
+        let reindex_before = self.data.reindex_count();
+        let mut results: Vec<SeriesCommitResult> = Vec::with_capacity(prepared.len());
+        let mut indicator_changes: Vec<(SeriesId, IndicatorChange)> = Vec::new();
+        let mut replaced_series: Vec<SeriesId> = Vec::new();
+        let mut synthetic_to_install: Vec<(
+            SeriesId,
+            SyntheticBarAggregator,
+            SyntheticSourceMergeStats,
+            Option<usize>,
+        )> = Vec::new();
+        let mut any_timeline_rebuilt = false;
+        let mut any_changed = false;
+
+        for item in prepared {
+            match item {
+                PreparedPatch::Regular {
+                    series_id,
+                    mode,
+                    sanitized,
+                    colors,
+                    replace_range,
+                    diagnostics,
+                } => {
+                    let previous_generation = self.data.series_generation(series_id).unwrap_or(0);
+                    match mode {
+                        SeriesPatchMode::Replace => {
+                            let whitespace = (0..sanitized.times.len())
+                                .filter(|&row| {
+                                    charts_core::model::data_validation::is_whitespace_values([
+                                        sanitized.open[row],
+                                        sanitized.high[row],
+                                        sanitized.low[row],
+                                        sanitized.close[row],
+                                    ])
+                                })
+                                .count();
+                            let inserted = sanitized.times.len();
+                            let changed_start = sanitized.times.first().copied();
+                            let changed_end = sanitized.times.last().copied();
+                            self.install_series_columns_deferred(
+                                series_id,
+                                sanitized.times,
+                                sanitized.open,
+                                sanitized.high,
+                                sanitized.low,
+                                sanitized.close,
+                            );
+                            if let Some([body, wick, border]) = colors {
+                                let _ = self.data.set_point_colors(
+                                    series_id,
+                                    [Some(body), Some(wick), Some(border)],
+                                );
+                            }
+                            if let Some(entry) = self.series_entry_mut(series_id) {
+                                entry.retention_floor = None;
+                            }
+                            let eviction = self.enforce_series_cap_deferred(series_id);
+                            let (retained_start_time, retained_end_time) = self
+                                .data
+                                .series_canonical_bounds(series_id)
+                                .map_or((None, None), |(s, e)| (Some(s), Some(e)));
+                            let total_rows = self.data.series_canonical_len(series_id).unwrap_or(0);
+                            any_timeline_rebuilt = true;
+                            any_changed = true;
+                            self.invalidate_frame_series(series_id);
+                            replaced_series.push(series_id);
+                            indicator_changes.push((
+                                series_id,
+                                IndicatorChange {
+                                    from: 0,
+                                    previous_generation,
+                                    full_replace: true,
+                                },
+                            ));
+                            results.push(SeriesCommitResult {
+                                series_id,
+                                changed: true,
+                                changed_start_time: changed_start,
+                                changed_end_time: changed_end,
+                                inserted,
+                                updated: 0,
+                                deleted: 0,
+                                whitespace,
+                                evicted: eviction.map_or(0, |e| e.evicted),
+                                evicted_start_time: eviction.and_then(|e| e.evicted_start_time),
+                                evicted_end_time: eviction.and_then(|e| e.evicted_end_time),
+                                retained_start_time,
+                                retained_end_time,
+                                total_rows,
+                                diagnostics,
+                            });
+                        }
+                        SeriesPatchMode::Merge => {
+                            let retention = self.series_max_points(series_id).map(|max_points| {
+                                let margin = (max_points / CAP_TRIM_MARGIN_DIVISOR).min(max_points);
+                                (max_points, max_points - margin)
+                            });
+                            let color_slices = colors.as_ref().map(|channels| {
+                                [
+                                    channels[0].as_slice(),
+                                    channels[1].as_slice(),
+                                    channels[2].as_slice(),
+                                ]
+                            });
+                            let Some(stats) = self.data.merge_history_deferred(
+                                series_id,
+                                &sanitized.times,
+                                [
+                                    &sanitized.open,
+                                    &sanitized.high,
+                                    &sanitized.low,
+                                    &sanitized.close,
+                                ],
+                                color_slices,
+                                replace_range.map(|range| (range.start, range.end)),
+                                retention,
+                                !any_timeline_rebuilt,
+                            ) else {
+                                return Err(ValidationError::StaleSeries(series_id));
+                            };
+                            if stats.changed {
+                                any_changed = true;
+                                self.invalidate_frame_series(series_id);
+                                if stats.evicted > 0 {
+                                    self.trim_feature_rows_front(series_id, stats.total_rows);
+                                }
+                                if stats.timeline_rebuilt {
+                                    any_timeline_rebuilt = true;
+                                }
+                                indicator_changes.push((
+                                    series_id,
+                                    IndicatorChange {
+                                        from: if stats.evicted > 0 || stats.timeline_rebuilt {
+                                            0
+                                        } else {
+                                            stats.first_affected_row
+                                        },
+                                        previous_generation,
+                                        full_replace: stats.evicted > 0 || stats.timeline_rebuilt,
+                                    },
+                                ));
+                            }
+                            results.push(SeriesCommitResult {
+                                series_id,
+                                changed: stats.changed,
+                                changed_start_time: stats.changed_start_time,
+                                changed_end_time: stats.changed_end_time,
+                                inserted: stats.inserted,
+                                updated: stats.updated,
+                                deleted: stats.deleted,
+                                whitespace: stats.whitespace,
+                                evicted: stats.evicted,
+                                evicted_start_time: stats.evicted_start_time,
+                                evicted_end_time: stats.evicted_end_time,
+                                retained_start_time: stats.retained_start_time,
+                                retained_end_time: stats.retained_end_time,
+                                total_rows: stats.total_rows,
+                                diagnostics,
+                            });
+                        }
+                    }
+                }
+                PreparedPatch::Synthetic {
+                    series_id,
+                    candidate,
+                    stats,
+                    first_bar,
+                    changed_start_time,
+                    changed_end_time,
+                    retained_start_time,
+                    retained_end_time,
+                    diagnostics,
+                } => {
+                    if stats.changed {
+                        any_changed = true;
+                    }
+                    results.push(SeriesCommitResult {
+                        series_id,
+                        changed: stats.changed,
+                        changed_start_time: stats.changed.then_some(changed_start_time).flatten(),
+                        changed_end_time: stats.changed.then_some(changed_end_time).flatten(),
+                        inserted: stats.inserted,
+                        updated: stats.updated,
+                        deleted: stats.deleted,
+                        whitespace: 0,
+                        evicted: 0,
+                        evicted_start_time: None,
+                        evicted_end_time: None,
+                        retained_start_time,
+                        retained_end_time,
+                        total_rows: stats.source_rows,
+                        diagnostics,
+                    });
+                    synthetic_to_install.push((series_id, candidate, stats, first_bar));
+                }
+            }
+        }
+
+        // Align coupled OHLCV retention floors before the single shared-timeline reindex.
+        let coupled_evictions = self.align_coupled_retention_floor_for_results(&results, false);
+        for (partner_id, summary) in coupled_evictions {
+            any_changed = true;
+            any_timeline_rebuilt = true;
+            self.invalidate_frame_series(partner_id);
+            if let Some(existing) = results.iter_mut().find(|r| r.series_id == partner_id) {
+                existing.changed = true;
+                existing.evicted += summary.evicted;
+                existing.evicted_start_time =
+                    match (existing.evicted_start_time, summary.evicted_start_time) {
+                        (Some(a), Some(b)) => Some(a.min(b)),
+                        (a, b) => a.or(b),
+                    };
+                existing.evicted_end_time =
+                    match (existing.evicted_end_time, summary.evicted_end_time) {
+                        (Some(a), Some(b)) => Some(a.max(b)),
+                        (a, b) => a.or(b),
+                    };
+                existing.retained_start_time = summary.retained_start_time;
+                existing.retained_end_time = summary.retained_end_time;
+                existing.total_rows = summary.total_rows;
+            } else {
+                results.push(SeriesCommitResult {
+                    series_id: partner_id,
+                    changed: true,
+                    changed_start_time: summary.evicted_start_time,
+                    changed_end_time: summary.evicted_end_time,
+                    evicted: summary.evicted,
+                    evicted_start_time: summary.evicted_start_time,
+                    evicted_end_time: summary.evicted_end_time,
+                    retained_start_time: summary.retained_start_time,
+                    retained_end_time: summary.retained_end_time,
+                    total_rows: summary.total_rows,
+                    ..Default::default()
+                });
+            }
+            if let Some((_, change)) = indicator_changes
+                .iter_mut()
+                .find(|(id, _)| *id == partner_id)
+            {
+                change.from = 0;
+                change.full_replace = true;
+            } else {
+                indicator_changes.push((
+                    partner_id,
+                    IndicatorChange {
+                        from: 0,
+                        previous_generation: 0,
+                        full_replace: true,
+                    },
+                ));
+            }
+        }
+
+        // Refresh affected resampled targets deferred BEFORE the single shared-timeline reindex
+        // so both source series and derived resampled targets reindex together in at most one pass.
+        let changed_sources: Vec<SeriesId> = indicator_changes.iter().map(|&(id, _)| id).collect();
+        let (resampled_changes, resampled_need_reindex) =
+            self.refresh_resampled_dependents_deferred(&changed_sources);
+        any_timeline_rebuilt |= resampled_need_reindex;
+
+        if any_timeline_rebuilt {
+            self.data.finish_deferred_reindex();
+        }
+
+        // Phase 3: Recompute all dependents once against the final coherent state.
+        indicator_changes.extend(resampled_changes);
+        if !indicator_changes.is_empty() {
+            self.propagate_series_changes_no_resample(&indicator_changes);
+            if resampled_need_reindex {
+                self.invalidate_frame_scene();
+            }
+        }
+        for (series_id, candidate, stats, first_bar) in synthetic_to_install {
+            self.synthetic_series.insert(series_id, candidate);
+            if stats.changed {
+                if !stats.full_rebuild
+                    && self.replay_clock_micros().is_none()
+                    && self.sequence_points().is_some()
+                {
+                    if let Some(from) = first_bar {
+                        let _ = self.refresh_synthetic_bar_projection_from_public(series_id, from);
+                    }
+                } else {
+                    let _ = self.refresh_synthetic_bar_projection_public(series_id);
+                }
+            }
+        }
+        for id in replaced_series {
+            self.restart_selection_anchor_snapshot_after_replacement(id);
+        }
+        if any_timeline_rebuilt {
+            self.invalidate_frame_all();
+        }
+
+        // Publish one coherent revision before returning to callers/observers.
+        let revision = if any_changed {
+            self.bump_data_revision()
+        } else {
+            self.data_revision
+        };
+        for item in &results {
+            if item.evicted > 0 {
+                self.record_series_eviction(
+                    item.series_id,
+                    revision,
+                    EvictionSummary {
+                        evicted: item.evicted,
+                        evicted_start_time: item.evicted_start_time,
+                        evicted_end_time: item.evicted_end_time,
+                        retained_start_time: item.retained_start_time,
+                        retained_end_time: item.retained_end_time,
+                        total_rows: item.total_rows,
+                    },
+                );
+            }
+        }
+
+        let reindex_count = self.data.reindex_count().saturating_sub(reindex_before) as usize;
+        Ok(DataCommitResult {
+            revision,
+            changed: any_changed,
+            reindex_count,
+            series: results,
+        })
     }
 
     /// Bulk historical merge for parallel UTC-seconds OHLC columns with an optional half-open
@@ -4799,15 +5470,19 @@ impl ChartEngine {
             return Err(ValidationError::UnsupportedSeriesData(id));
         }
         let diagnostics = HistoryMergeDiagnostics::from_report(&sanitized.report);
-        let existing_rows = self
+        let existing_rows = self.data.series_canonical_len(id).unwrap_or(0);
+        let (existing_start, existing_end) = self
             .data
-            .series_data(id)
-            .map_or(0, |(existing_times, _)| existing_times.len());
+            .series_canonical_bounds(id)
+            .map_or((None, None), |(s, e)| (Some(s), Some(e)));
         // If a non-empty batch had every row rejected for invalid/out-of-range values, leave
         // chart state (and any replace_range) completely untouched.
         if input_len > 0 && sanitized.report.accepted == 0 && sanitized.report.dropped_invalid > 0 {
             return Ok(HistoryMergeResult {
+                revision: self.data_revision,
                 changed: false,
+                retained_start_time: existing_start,
+                retained_end_time: existing_end,
                 total_rows: existing_rows,
                 diagnostics,
                 ..Default::default()
@@ -4827,7 +5502,7 @@ impl ChartEngine {
         });
         let previous_generation = self.data.series_generation(id).unwrap_or(0);
         let reindex_before = self.data.reindex_count();
-        let Some(stats) = self.data.merge_history(
+        let Some(mut stats) = self.data.merge_history_deferred(
             id,
             &sanitized.times,
             [
@@ -4839,35 +5514,135 @@ impl ChartEngine {
             color_slices,
             replace_range.map(|range| (range.start, range.end)),
             retention,
+            true,
         ) else {
             return Err(ValidationError::StaleSeries(id));
         };
 
-        if stats.changed {
-            self.invalidate_frame_series(id);
-            if stats.evicted > 0 {
-                self.trim_feature_rows_front(id, stats.total_rows);
-            }
-            self.sync_time_points();
-            self.update_indicators_after_change(
-                id,
-                IndicatorChange {
-                    from: if stats.evicted > 0 || stats.timeline_rebuilt {
-                        0
-                    } else {
-                        stats.first_affected_row
+        let mut need_reindex = stats.changed && stats.timeline_rebuilt;
+        let seed_result = [SeriesCommitResult {
+            series_id: id,
+            changed: stats.changed,
+            evicted: stats.evicted,
+            retained_start_time: stats.retained_start_time,
+            retained_end_time: stats.retained_end_time,
+            total_rows: stats.total_rows,
+            ..Default::default()
+        }];
+        let coupled_evictions = self.align_coupled_retention_floor_for_results(&seed_result, false);
+        let mut extra_changes: Vec<(SeriesId, IndicatorChange)> = Vec::new();
+        for &(partner_id, summary) in &coupled_evictions {
+            need_reindex = true;
+            self.invalidate_frame_series(partner_id);
+            if partner_id == id {
+                stats.changed = true;
+                stats.timeline_rebuilt = true;
+                stats.evicted += summary.evicted;
+                stats.evicted_start_time =
+                    match (stats.evicted_start_time, summary.evicted_start_time) {
+                        (Some(a), Some(b)) => Some(a.min(b)),
+                        (a, b) => a.or(b),
+                    };
+                stats.evicted_end_time = match (stats.evicted_end_time, summary.evicted_end_time) {
+                    (Some(a), Some(b)) => Some(a.max(b)),
+                    (a, b) => a.or(b),
+                };
+                stats.retained_start_time = summary.retained_start_time;
+                stats.retained_end_time = summary.retained_end_time;
+                stats.total_rows = summary.total_rows;
+            } else {
+                extra_changes.push((
+                    partner_id,
+                    IndicatorChange {
+                        from: 0,
+                        previous_generation: 0,
+                        full_replace: true,
                     },
-                    previous_generation,
-                    full_replace: stats.evicted > 0 || stats.timeline_rebuilt,
+                ));
+            }
+        }
+
+        let any_changed = stats.changed || !extra_changes.is_empty();
+        let mut resampled_changes = Vec::new();
+        let mut resampled_need_reindex = false;
+        if any_changed {
+            let mut changed_sources = Vec::with_capacity(1 + extra_changes.len());
+            if stats.changed {
+                changed_sources.push(id);
+            }
+            for &(sid, _) in &extra_changes {
+                changed_sources.push(sid);
+            }
+            let (r_changes, r_reindex) =
+                self.refresh_resampled_dependents_deferred(&changed_sources);
+            resampled_changes = r_changes;
+            resampled_need_reindex = r_reindex;
+            need_reindex |= resampled_need_reindex;
+        }
+
+        if need_reindex {
+            self.data.finish_deferred_reindex();
+        }
+
+        if any_changed {
+            let mut changes = Vec::with_capacity(1 + extra_changes.len() + resampled_changes.len());
+            if stats.changed {
+                self.invalidate_frame_series(id);
+                if stats.evicted > 0 {
+                    self.trim_feature_rows_front(id, stats.total_rows);
+                }
+                changes.push((
+                    id,
+                    IndicatorChange {
+                        from: if stats.evicted > 0 || stats.timeline_rebuilt {
+                            0
+                        } else {
+                            stats.first_affected_row
+                        },
+                        previous_generation,
+                        full_replace: stats.evicted > 0 || stats.timeline_rebuilt,
+                    },
+                ));
+            }
+            changes.extend(extra_changes);
+            changes.extend(resampled_changes);
+            self.propagate_series_changes_no_resample(&changes);
+            if resampled_need_reindex {
+                self.invalidate_frame_scene();
+            }
+            if need_reindex {
+                self.invalidate_frame_all();
+            }
+        }
+
+        let revision = if any_changed {
+            self.bump_data_revision()
+        } else {
+            self.data_revision
+        };
+        if stats.evicted > 0 {
+            self.record_series_eviction(
+                id,
+                revision,
+                EvictionSummary {
+                    evicted: stats.evicted,
+                    evicted_start_time: stats.evicted_start_time,
+                    evicted_end_time: stats.evicted_end_time,
+                    retained_start_time: stats.retained_start_time,
+                    retained_end_time: stats.retained_end_time,
+                    total_rows: stats.total_rows,
                 },
             );
-            if stats.timeline_rebuilt {
-                self.invalidate_frame_all();
+        }
+        for (partner_id, summary) in coupled_evictions {
+            if partner_id != id {
+                self.record_series_eviction(partner_id, revision, summary);
             }
         }
 
         let reindex_count = self.data.reindex_count().saturating_sub(reindex_before) as usize;
         Ok(HistoryMergeResult {
+            revision,
             changed: stats.changed,
             changed_start_time: stats.changed_start_time,
             changed_end_time: stats.changed_end_time,
@@ -4876,6 +5651,10 @@ impl ChartEngine {
             deleted: stats.deleted,
             whitespace: stats.whitespace,
             evicted: stats.evicted,
+            evicted_start_time: stats.evicted_start_time,
+            evicted_end_time: stats.evicted_end_time,
+            retained_start_time: stats.retained_start_time,
+            retained_end_time: stats.retained_end_time,
             total_rows: stats.total_rows,
             reindex_count,
             diagnostics,
@@ -4921,16 +5700,33 @@ impl ChartEngine {
             return 0;
         };
         let accepted = times.len();
-        let trimmed = self.enforce_series_cap(id);
-        self.sync_time_points();
-        self.update_indicators_after_change(
+        let evictions = self.enforce_series_cap_with_coupled(id, true);
+        let trimmed = evictions.iter().any(|&(sid, _)| sid == id);
+        let mut changes = vec![(
             id,
             IndicatorChange {
-                from,
+                from: if trimmed { 0 } else { from },
                 previous_generation,
                 full_replace: trimmed,
             },
-        );
+        )];
+        for &(sid, _) in &evictions {
+            if sid != id {
+                changes.push((
+                    sid,
+                    IndicatorChange {
+                        from: 0,
+                        previous_generation: 0,
+                        full_replace: true,
+                    },
+                ));
+            }
+        }
+        self.propagate_series_changes(&changes);
+        let revision = self.bump_data_revision();
+        for (sid, summary) in evictions {
+            self.record_series_eviction(sid, revision, summary);
+        }
         accepted
     }
 
@@ -4974,27 +5770,33 @@ impl ChartEngine {
         self.data.update_styled(id, time, values, colors);
         // Retention (`max_points`): usually a no-op flag check, and an O(total) trim once every
         // `margin` appends. Runs before `sync_time_points` so the scale sees the final row set.
-        if self.enforce_series_cap(id) {
-            self.sync_time_points();
-            self.update_indicators_after_change(
-                id,
-                IndicatorChange {
-                    from: 0,
-                    previous_generation,
-                    full_replace: true,
-                },
-            );
-            return true;
-        }
-        self.sync_time_points();
-        self.update_indicators_after_change(
+        let evictions = self.enforce_series_cap_with_coupled(id, true);
+        let trimmed = evictions.iter().any(|&(sid, _)| sid == id);
+        let mut changes = vec![(
             id,
             IndicatorChange {
-                from,
+                from: if trimmed { 0 } else { from },
                 previous_generation,
-                full_replace: false,
+                full_replace: trimmed,
             },
-        );
+        )];
+        for &(sid, _) in &evictions {
+            if sid != id {
+                changes.push((
+                    sid,
+                    IndicatorChange {
+                        from: 0,
+                        previous_generation: 0,
+                        full_replace: true,
+                    },
+                ));
+            }
+        }
+        self.propagate_series_changes(&changes);
+        let revision = self.bump_data_revision();
+        for (sid, summary) in evictions {
+            self.record_series_eviction(sid, revision, summary);
+        }
         true
     }
 
@@ -5172,12 +5974,38 @@ impl ChartEngine {
             .data
             .set_point_colors(id, [Some(body), Some(wick), Some(border)]);
         debug_assert!(installed, "sanitized channels are aligned by construction");
+        if let Some(entry) = self.series_entry_mut(id) {
+            entry.retention_floor = None;
+        }
         // Retention (`max_points`): trim after the colors land so the eviction shifts rows and
         // color channels together.
-        self.enforce_series_cap(id);
-        self.sync_time_points();
-        self.recompute_indicators_for(id);
+        let evictions = self.enforce_series_cap_with_coupled(id, true);
+        let mut changes = vec![(
+            id,
+            IndicatorChange {
+                from: 0,
+                previous_generation: 0,
+                full_replace: true,
+            },
+        )];
+        for &(sid, _) in &evictions {
+            if sid != id {
+                changes.push((
+                    sid,
+                    IndicatorChange {
+                        from: 0,
+                        previous_generation: 0,
+                        full_replace: true,
+                    },
+                ));
+            }
+        }
+        self.propagate_series_changes(&changes);
         self.restart_selection_anchor_snapshot_after_replacement(id);
+        let revision = self.bump_data_revision();
+        for (sid, summary) in evictions {
+            self.record_series_eviction(sid, revision, summary);
+        }
         Ok(report)
     }
 
@@ -5212,12 +6040,38 @@ impl ChartEngine {
             sanitized.low,
             sanitized.close,
         );
+        if let Some(entry) = self.series_entry_mut(id) {
+            entry.retention_floor = None;
+        }
         // Retention (`max_points`): a full install can exceed the ceiling; trim before the scale
         // and the indicators index the rows. The report still describes the caller's input.
-        self.enforce_series_cap(id);
-        self.sync_time_points();
-        self.recompute_indicators_for(id);
+        let evictions = self.enforce_series_cap_with_coupled(id, true);
+        let mut changes = vec![(
+            id,
+            IndicatorChange {
+                from: 0,
+                previous_generation: 0,
+                full_replace: true,
+            },
+        )];
+        for &(sid, _) in &evictions {
+            if sid != id {
+                changes.push((
+                    sid,
+                    IndicatorChange {
+                        from: 0,
+                        previous_generation: 0,
+                        full_replace: true,
+                    },
+                ));
+            }
+        }
+        self.propagate_series_changes(&changes);
         self.restart_selection_anchor_snapshot_after_replacement(id);
+        let revision = self.bump_data_revision();
+        for (sid, summary) in evictions {
+            self.record_series_eviction(sid, revision, summary);
+        }
         Ok(report)
     }
 
@@ -5251,12 +6105,38 @@ impl ChartEngine {
         if !self.install_series_columns(id, times, open, high, low, close) {
             return false;
         }
+        if let Some(entry) = self.series_entry_mut(id) {
+            entry.retention_floor = None;
+        }
         // A full install can land more rows than the retention ceiling allows; trim before the
         // scale and the indicators see the row set, so nothing downstream indexes evicted rows.
-        self.enforce_series_cap(id);
-        self.sync_time_points();
-        self.recompute_indicators_for(id);
+        let evictions = self.enforce_series_cap_with_coupled(id, true);
+        let mut changes = vec![(
+            id,
+            IndicatorChange {
+                from: 0,
+                previous_generation: 0,
+                full_replace: true,
+            },
+        )];
+        for &(sid, _) in &evictions {
+            if sid != id {
+                changes.push((
+                    sid,
+                    IndicatorChange {
+                        from: 0,
+                        previous_generation: 0,
+                        full_replace: true,
+                    },
+                ));
+            }
+        }
+        self.propagate_series_changes(&changes);
         self.restart_selection_anchor_snapshot_after_replacement(id);
+        let revision = self.bump_data_revision();
+        for (sid, summary) in evictions {
+            self.record_series_eviction(sid, revision, summary);
+        }
         true
     }
 
@@ -5266,12 +6146,19 @@ impl ChartEngine {
         })
     }
 
-    /// Source-owned series may only be mutated through their canonical footprint/trade or
-    /// synthetic-bar ingestion API. Generic OHLC writes would desynchronize the visible
-    /// projection from the state that owns replay, sequence identity, and incremental updates.
+    fn is_indicator_output(&self, id: SeriesId) -> bool {
+        self.indicators
+            .iter()
+            .any(|binding| binding.outputs.contains(&id))
+    }
+
+    /// Source-owned series may only be mutated through their canonical footprint/trade,
+    /// synthetic-bar, resampling, or indicator producer. Generic OHLC writes would desynchronize
+    /// the derived series from the state that owns replay, sequence identity, and recomputation.
     fn is_source_owned_series(&self, id: SeriesId) -> bool {
         self.is_footprint_series(id)
             || self.synthetic_series.contains_key(&id)
+            || self.is_indicator_output(id)
             || self
                 .resampled_series
                 .values()
@@ -5616,6 +6503,29 @@ impl ChartEngine {
         }
     }
 
+    fn install_series_columns_deferred(
+        &mut self,
+        id: SeriesId,
+        times: Vec<i64>,
+        open: Vec<f64>,
+        high: Vec<f64>,
+        low: Vec<f64>,
+        close: Vec<f64>,
+    ) -> bool {
+        let scalar = self
+            .series_entry(id)
+            .is_some_and(|series| series.kind.stores_scalar_values())
+            && open == high
+            && open == low
+            && open == close;
+        if scalar {
+            self.data.set_single_data_deferred(id, times, close)
+        } else {
+            self.data
+                .set_data_deferred(id, times, open, high, low, close)
+        }
+    }
+
     /// Set a series' retention ceiling: at most `max_points` rows, oldest evicted first. `None`
     /// restores the default unbounded behavior. Applied immediately to the series' current rows.
     ///
@@ -5643,9 +6553,29 @@ impl ChartEngine {
             return false;
         };
         entry.max_points = max_points;
-        if self.enforce_series_cap(id) {
-            self.sync_time_points();
-            self.recompute_indicators_for(id);
+        if max_points.is_none() {
+            entry.retention_floor = None;
+        }
+        let evictions = self.enforce_series_cap_with_coupled(id, true);
+        if !evictions.is_empty() {
+            let changes: Vec<(SeriesId, IndicatorChange)> = evictions
+                .iter()
+                .map(|&(sid, _)| {
+                    (
+                        sid,
+                        IndicatorChange {
+                            from: 0,
+                            previous_generation: 0,
+                            full_replace: true,
+                        },
+                    )
+                })
+                .collect();
+            self.propagate_series_changes(&changes);
+            let revision = self.bump_data_revision();
+            for (sid, summary) in evictions {
+                self.record_series_eviction(sid, revision, summary);
+            }
         }
         true
     }
@@ -5655,33 +6585,176 @@ impl ChartEngine {
         self.series_entry(id).and_then(|series| series.max_points)
     }
 
+    /// Evict oldest canonical rows if `id` is over its ceiling, without rebuilding the shared
+    /// timeline yet. Returns `Some(EvictionSummary)` only when rows were actually evicted.
+    fn enforce_series_cap_deferred(&mut self, id: SeriesId) -> Option<EvictionSummary> {
+        let max_points = self.series_max_points(id)?;
+        let rows = self.data.series_canonical_len(id).unwrap_or(0);
+        if rows <= max_points {
+            return None;
+        }
+        let margin = (max_points / CAP_TRIM_MARGIN_DIVISOR).min(max_points);
+        let keep = max_points - margin;
+        let summary = self.data.trim_front_with_bounds(id, keep, false)?;
+        if summary.evicted == 0 {
+            return None;
+        }
+        self.trim_feature_rows_front(id, summary.total_rows);
+        self.trim_footprint_rows_front(id, summary.total_rows);
+        self.update_series_retention_floor(id, summary.retained_start_time);
+        Some(summary)
+    }
+
+    fn update_series_retention_floor(&mut self, id: SeriesId, retained_start: Option<i64>) {
+        if self.series_max_points(id).is_none() {
+            return;
+        }
+        if let Some(entry) = self.series_entry_mut(id) {
+            entry.retention_floor = match (entry.retention_floor, retained_start) {
+                (Some(prev), Some(next)) => Some(prev.max(next)),
+                (prev, next) => prev.or(next),
+            };
+        }
+    }
+
+    /// Evict oldest canonical rows if `id` is over its ceiling and align any coupled OHLCV
+    /// partner registered via [`Self::set_series_volume_source`] to the same retention floor.
+    fn enforce_series_cap_with_coupled(
+        &mut self,
+        id: SeriesId,
+        reindex: bool,
+    ) -> Vec<(SeriesId, EvictionSummary)> {
+        let mut evictions = Vec::new();
+        let self_summary = self.enforce_series_cap_deferred(id);
+        let seed = [SeriesCommitResult {
+            series_id: id,
+            evicted: self_summary.map_or(0, |s| s.evicted),
+            retained_start_time: self_summary
+                .and_then(|s| s.retained_start_time)
+                .or_else(|| self.data.series_canonical_bounds(id).map(|(s, _)| s)),
+            retained_end_time: self_summary
+                .and_then(|s| s.retained_end_time)
+                .or_else(|| self.data.series_canonical_bounds(id).map(|(_, e)| e)),
+            total_rows: self_summary
+                .map(|s| s.total_rows)
+                .unwrap_or_else(|| self.data.series_canonical_len(id).unwrap_or(0)),
+            ..Default::default()
+        }];
+        if let Some(summary) = self_summary {
+            evictions.push((id, summary));
+        }
+        let coupled = self.align_coupled_retention_floor_for_results(&seed, false);
+        for (partner_id, summary) in coupled {
+            if let Some((_, existing)) = evictions.iter_mut().find(|(sid, _)| *sid == partner_id) {
+                existing.evicted += summary.evicted;
+                existing.evicted_start_time =
+                    match (existing.evicted_start_time, summary.evicted_start_time) {
+                        (Some(a), Some(b)) => Some(a.min(b)),
+                        (a, b) => a.or(b),
+                    };
+                existing.evicted_end_time =
+                    match (existing.evicted_end_time, summary.evicted_end_time) {
+                        (Some(a), Some(b)) => Some(a.max(b)),
+                        (a, b) => a.or(b),
+                    };
+                existing.retained_start_time = summary.retained_start_time;
+                existing.retained_end_time = summary.retained_end_time;
+                existing.total_rows = summary.total_rows;
+            } else {
+                evictions.push((partner_id, summary));
+            }
+        }
+        if reindex && !evictions.is_empty() {
+            self.data.finish_deferred_reindex();
+        }
+        evictions
+    }
+
+    /// Align coupled OHLCV pairs (`series_volume_sources`) whenever either side evicted rows,
+    /// holds a persisted eviction floor while capped, or is at its `max_points` ceiling, keeping
+    /// retained timestamp floors synchronized across hysteresis gaps and subsequent commits.
+    fn align_coupled_retention_floor_for_results(
+        &mut self,
+        results: &[SeriesCommitResult],
+        reindex: bool,
+    ) -> Vec<(SeriesId, EvictionSummary)> {
+        if results.is_empty() {
+            return Vec::new();
+        }
+        for result in results {
+            if result.evicted > 0 {
+                self.update_series_retention_floor(result.series_id, result.retained_start_time);
+            }
+        }
+        if self.series_volume_sources.is_empty() {
+            return Vec::new();
+        }
+        let pairs = self.series_volume_sources.clone();
+        let mut aligned = Vec::new();
+        for (price_id, volume_id) in pairs {
+            let touched = results
+                .iter()
+                .any(|r| r.series_id == price_id || r.series_id == volume_id);
+            if !touched {
+                continue;
+            }
+            let floor_for = |sid: SeriesId| -> Option<i64> {
+                let evicted_now = results
+                    .iter()
+                    .find(|r| r.series_id == sid)
+                    .is_some_and(|r| r.evicted > 0);
+                let at_capacity = self.series_max_points(sid).is_some_and(|cap| {
+                    self.data
+                        .series_canonical_len(sid)
+                        .is_some_and(|len| len >= cap)
+                });
+                let persisted = self
+                    .series_entry(sid)
+                    .filter(|s| s.max_points.is_some())
+                    .and_then(|s| s.retention_floor);
+                let current = if evicted_now || at_capacity {
+                    self.data
+                        .series_canonical_bounds(sid)
+                        .map(|(start, _)| start)
+                } else {
+                    None
+                };
+                match (persisted, current) {
+                    (Some(a), Some(b)) => Some(a.max(b)),
+                    (a, b) => a.or(b),
+                }
+            };
+            let floor = match (floor_for(price_id), floor_for(volume_id)) {
+                (Some(a), Some(b)) => Some(a.max(b)),
+                (a, b) => a.or(b),
+            };
+            let Some(min_time) = floor else {
+                continue;
+            };
+            for sid in [price_id, volume_id] {
+                let has_older = self
+                    .data
+                    .series_canonical_bounds(sid)
+                    .is_some_and(|(start, _)| start < min_time);
+                if has_older
+                    && let Some(summary) = self.data.trim_before_with_bounds(sid, min_time, reindex)
+                    && summary.evicted > 0
+                {
+                    self.trim_feature_rows_front(sid, summary.total_rows);
+                    self.trim_footprint_rows_front(sid, summary.total_rows);
+                    self.update_series_retention_floor(sid, summary.retained_start_time);
+                    aligned.push((sid, summary));
+                }
+            }
+        }
+        aligned
+    }
+
     /// Evict oldest rows if the series is over its ceiling. Returns whether anything was dropped,
     /// so callers can skip the follow-up scale/indicator sync in the overwhelmingly common case
     /// where nothing needed evicting.
     fn enforce_series_cap(&mut self, id: SeriesId) -> bool {
-        let Some(max_points) = self
-            .series
-            .iter()
-            .find(|s| s.id == id)
-            .and_then(|s| s.max_points)
-        else {
-            return false;
-        };
-        let rows = self
-            .data
-            .series_data(id)
-            .map_or(0, |(times, _)| times.len());
-        if rows <= max_points {
-            return false;
-        }
-        // Trim past the ceiling by the hysteresis margin so the next `margin` appends are free.
-        // A cap of 0 means "hold nothing"; guard the divisor rather than special-casing it.
-        let margin = (max_points / CAP_TRIM_MARGIN_DIVISOR).min(max_points);
-        let keep = max_points - margin;
-        self.data.trim_front(id, keep);
-        self.trim_feature_rows_front(id, keep);
-        self.trim_footprint_rows_front(id, keep);
-        true
+        !self.enforce_series_cap_with_coupled(id, true).is_empty()
     }
 
     /// Fit the horizontal scale to the current union of series timestamps.

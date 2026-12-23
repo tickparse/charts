@@ -4,9 +4,65 @@
 use super::inner_render::measure_text_ctx;
 use super::*;
 use charts_engine::{
-    ChartEngine, IndicatorInputSource, IndicatorKind, IndicatorOutputStyle, SyntheticBarOptions,
-    SyntheticSourceBar,
+    ChartEngine, IndicatorInputSource, IndicatorKind, IndicatorOutputStyle, SeriesDataPatch,
+    SeriesPatchMode, SyntheticBarOptions, SyntheticSourceBar,
 };
+
+#[derive(serde::Deserialize)]
+struct CommitPatchMeta {
+    series_id: u32,
+    #[serde(default)]
+    mode: SeriesPatchMode,
+    start: usize,
+    len: usize,
+    #[serde(default)]
+    range_start: Option<f64>,
+    #[serde(default)]
+    range_end: Option<f64>,
+    #[serde(default)]
+    body_start: Option<usize>,
+    #[serde(default)]
+    wick_start: Option<usize>,
+    #[serde(default)]
+    border_start: Option<usize>,
+}
+
+fn map_validation_err_js(error: charts_core::model::data_validation::ValidationError) -> JsValue {
+    let code = match &error {
+        charts_core::model::data_validation::ValidationError::UnknownSeries(_)
+        | charts_core::model::data_validation::ValidationError::StaleSeries(_) => "stale_handle",
+        charts_core::model::data_validation::ValidationError::UnsupportedSeriesData(_) => {
+            "unsupported_operation"
+        }
+        charts_core::model::data_validation::ValidationError::InvalidRangeBound { .. }
+        | charts_core::model::data_validation::ValidationError::ReversedRange { .. }
+        | charts_core::model::data_validation::ValidationError::DuplicateSeries(_) => {
+            "invalid_options"
+        }
+        charts_core::model::data_validation::ValidationError::InvalidTimestamp { .. }
+        | charts_core::model::data_validation::ValidationError::LengthMismatch { .. }
+        | charts_core::model::data_validation::ValidationError::ColorLengthMismatch { .. }
+        | charts_core::model::data_validation::ValidationError::InvalidRows { .. } => {
+            "invalid_data"
+        }
+    };
+    let message = error.to_string();
+    let diagnostics = rejected_validation_diagnostics_json(error);
+    let payload = serde_json::json!({
+        "code": code,
+        "message": message,
+        "diagnostics": serde_json::from_str::<serde_json::Value>(&diagnostics).ok(),
+    });
+    JsValue::from_str(&payload.to_string())
+}
+
+fn json_err_js(code: &str, message: impl std::fmt::Display) -> JsValue {
+    let payload = serde_json::json!({
+        "code": code,
+        "message": message.to_string(),
+    });
+    JsValue::from_str(&payload.to_string())
+}
 
 impl ChartInner {
     pub fn configure_synthetic_bar_series(&mut self, id: u32, options_json: &str) -> String {
@@ -89,6 +145,80 @@ impl ChartInner {
                 },
             )
             .map_or_else(|error| error.to_string(), |()| String::new())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn merge_synthetic_bar_source_typed(
+        &mut self,
+        id: u32,
+        times: &Float64Array,
+        open: &Float64Array,
+        high: &Float64Array,
+        low: &Float64Array,
+        close: &Float64Array,
+        range_start: Option<f64>,
+        range_end: Option<f64>,
+    ) -> Result<String, JsValue> {
+        let replace_range_micros = match (range_start, range_end) {
+            (None, None) => None,
+            (Some(start), Some(end)) => {
+                let range = charts_core::model::data_validation::validate_history_range(start, end)
+                    .map_err(map_validation_err_js)?;
+                let (Some(start_us), Some(end_us)) = (
+                    range.start.checked_mul(1_000_000),
+                    range.end.checked_mul(1_000_000),
+                ) else {
+                    return Err(json_err_js(
+                        "invalid_options",
+                        "replace_range timestamp is outside microsecond range",
+                    ));
+                };
+                Some((start_us, end_us))
+            }
+            _ => {
+                return Err(json_err_js(
+                    "invalid_options",
+                    "replace_range requires both start and end timestamps",
+                ));
+            }
+        };
+        let sanitized = charts_core::model::data_validation::sanitize_ohlc_owned(
+            times.to_vec(),
+            open.to_vec(),
+            high.to_vec(),
+            low.to_vec(),
+            close.to_vec(),
+        )
+        .map_err(map_validation_err_js)?;
+        if sanitized.report.accepted == 0 && sanitized.report.dropped_invalid > 0 {
+            return Err(json_err_js(
+                "invalid_data",
+                "synthetic source contains no valid rows",
+            ));
+        }
+        let mut source = Vec::with_capacity(sanitized.times.len());
+        for index in 0..sanitized.times.len() {
+            let Some(timestamp_micros) = sanitized.times[index].checked_mul(1_000_000) else {
+                return Err(json_err_js(
+                    "invalid_data",
+                    format!(
+                        "synthetic source timestamp at index {index} is outside microsecond range"
+                    ),
+                ));
+            };
+            source.push(SyntheticSourceBar {
+                timestamp_micros,
+                open: sanitized.open[index],
+                high: sanitized.high[index],
+                low: sanitized.low[index],
+                close: sanitized.close[index],
+            });
+        }
+        let stats = self
+            .engine
+            .merge_synthetic_bar_source(id as SeriesId, &source, replace_range_micros)
+            .map_err(|error| json_err_js("invalid_data", error))?;
+        Ok(serde_json::to_string(&stats).unwrap_or_else(|_| "{}".to_string()))
     }
 
     /// The displayed derived bar at a logical index as JSON, or an empty string when the series
@@ -473,6 +603,132 @@ impl ChartInner {
         diagnostics
     }
 
+    pub fn data_revision(&self) -> f64 {
+        self.engine.data_revision() as f64
+    }
+
+    pub fn series_last_eviction_json(&self, id: u32) -> String {
+        match self.engine.series_last_eviction(id as SeriesId) {
+            Some(report) => serde_json::to_string(&report).unwrap_or_else(|_| "null".to_string()),
+            None => "null".to_string(),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn commit_series_patches_typed(
+        &mut self,
+        meta_json: &str,
+        times: &Float64Array,
+        open: &Float64Array,
+        high: &Float64Array,
+        low: &Float64Array,
+        close: &Float64Array,
+        body_colors: Option<js_sys::Uint32Array>,
+        wick_colors: Option<js_sys::Uint32Array>,
+        border_colors: Option<js_sys::Uint32Array>,
+    ) -> Result<String, JsValue> {
+        let metas: Vec<CommitPatchMeta> = serde_json::from_str(meta_json).map_err(|error| {
+            json_err_js(
+                "invalid_options",
+                format!("invalid commit metadata: {error}"),
+            )
+        })?;
+        let times_vec = times.to_vec();
+        let open_vec = open.to_vec();
+        let high_vec = high.to_vec();
+        let low_vec = low.to_vec();
+        let close_vec = close.to_vec();
+        if open_vec.len() != times_vec.len()
+            || high_vec.len() != times_vec.len()
+            || low_vec.len() != times_vec.len()
+            || close_vec.len() != times_vec.len()
+        {
+            return Err(json_err_js(
+                "invalid_data",
+                "commit typed arrays must share identical concatenated length",
+            ));
+        }
+        let body_vec = body_colors.map(|c| c.to_vec());
+        let wick_vec = wick_colors.map(|c| c.to_vec());
+        let border_vec = border_colors.map(|c| c.to_vec());
+
+        let mut patches = Vec::with_capacity(metas.len());
+        for meta in &metas {
+            let Some(end) = meta.start.checked_add(meta.len) else {
+                return Err(json_err_js("invalid_data", "commit patch slice overflow"));
+            };
+            if end > times_vec.len() {
+                return Err(json_err_js(
+                    "invalid_data",
+                    "commit patch slice exceeds typed column length",
+                ));
+            }
+            let replace_range = match (meta.range_start, meta.range_end) {
+                (None, None) => None,
+                (Some(start), Some(end)) => Some((start, end)),
+                _ => {
+                    return Err(json_err_js(
+                        "invalid_options",
+                        "replace_range requires both start and end timestamps",
+                    ));
+                }
+            };
+            let slice_colors = |offset: Option<usize>,
+                                buf: &Option<Vec<u32>>,
+                                name: &str|
+             -> Result<Option<Vec<u32>>, JsValue> {
+                let Some(start) = offset else {
+                    return Ok(None);
+                };
+                let Some(vec) = buf.as_ref() else {
+                    return Err(json_err_js(
+                        "invalid_data",
+                        format!("missing {name} color buffer for commit patch"),
+                    ));
+                };
+                let Some(color_end) = start.checked_add(meta.len) else {
+                    return Err(json_err_js("invalid_data", "color slice overflow"));
+                };
+                if color_end > vec.len() {
+                    return Err(json_err_js(
+                        "invalid_data",
+                        format!("{name} color slice exceeds buffer length"),
+                    ));
+                }
+                Ok(Some(vec[start..color_end].to_vec()))
+            };
+            let has_colors = meta.body_start.is_some()
+                || meta.wick_start.is_some()
+                || meta.border_start.is_some();
+            let colors = if has_colors {
+                Some([
+                    slice_colors(meta.body_start, &body_vec, "body")?,
+                    slice_colors(meta.wick_start, &wick_vec, "wick")?,
+                    slice_colors(meta.border_start, &border_vec, "border")?,
+                ])
+            } else {
+                None
+            };
+            patches.push(SeriesDataPatch {
+                series_id: meta.series_id as SeriesId,
+                mode: meta.mode,
+                times: &times_vec[meta.start..end],
+                open: &open_vec[meta.start..end],
+                high: &high_vec[meta.start..end],
+                low: &low_vec[meta.start..end],
+                close: &close_vec[meta.start..end],
+                colors,
+                replace_range,
+            });
+        }
+
+        let result = self
+            .engine
+            .commit_series_patches(&patches)
+            .map_err(map_validation_err_js)?;
+        Ok(serde_json::to_string(&result).unwrap_or_else(|_| "{}".to_string()))
+    }
+
     /// Bulk historical merge (E01): prepend, timestamp upsert, explicit whitespace, and optional
     /// half-open `[range_start, range_end)` interval replacement including deletion.
     ///
@@ -494,48 +750,14 @@ impl ChartInner {
         range_start: Option<f64>,
         range_end: Option<f64>,
     ) -> Result<String, JsValue> {
-        let map_validation_err = |error: charts_core::model::data_validation::ValidationError| {
-            let code = match &error {
-                charts_core::model::data_validation::ValidationError::UnknownSeries(_)
-                | charts_core::model::data_validation::ValidationError::StaleSeries(_) => {
-                    "stale_handle"
-                }
-                charts_core::model::data_validation::ValidationError::UnsupportedSeriesData(_) => {
-                    "unsupported_operation"
-                }
-                charts_core::model::data_validation::ValidationError::InvalidRangeBound {
-                    ..
-                }
-                | charts_core::model::data_validation::ValidationError::ReversedRange { .. } => {
-                    "invalid_options"
-                }
-                charts_core::model::data_validation::ValidationError::InvalidTimestamp {
-                    ..
-                }
-                | charts_core::model::data_validation::ValidationError::LengthMismatch { .. }
-                | charts_core::model::data_validation::ValidationError::ColorLengthMismatch {
-                    ..
-                } => "invalid_data",
-            };
-            let message = error.to_string();
-            let diagnostics = rejected_validation_diagnostics_json(error);
-            let payload = serde_json::json!({
-                "code": code,
-                "message": message,
-                "diagnostics": serde_json::from_str::<serde_json::Value>(&diagnostics).ok(),
-            });
-            JsValue::from_str(&payload.to_string())
-        };
-
         let replace_range = match (range_start, range_end) {
             (None, None) => None,
             (Some(start), Some(end)) => Some((start, end)),
             _ => {
-                let payload = serde_json::json!({
-                    "code": "invalid_options",
-                    "message": "replace_range requires both start and end timestamps",
-                });
-                return Err(JsValue::from_str(&payload.to_string()));
+                return Err(json_err_js(
+                    "invalid_options",
+                    "replace_range requires both start and end timestamps",
+                ));
             }
         };
 
@@ -563,7 +785,7 @@ impl ChartInner {
                     colors,
                     replace_range,
                 )
-                .map_err(map_validation_err)?
+                .map_err(map_validation_err_js)?
         } else {
             self.engine
                 .merge_series_history(
@@ -575,7 +797,7 @@ impl ChartInner {
                     &close_vec,
                     replace_range,
                 )
-                .map_err(map_validation_err)?
+                .map_err(map_validation_err_js)?
         };
 
         Ok(serde_json::to_string(&result).unwrap_or_else(|_| "{}".to_string()))

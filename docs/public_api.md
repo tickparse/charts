@@ -26,8 +26,12 @@ The supported root surface is:
 - built-in series, indicators, drawing kinds, options, themes, data ingestion (including bulk
   historical merge/prepend/interval-replacement via `series.merge_history` /
   `series.merge_history_typed` and camelCase aliases `mergeHistory` / `mergeHistoryTyped`,
-  returning structured changed bounds, counts, reindex telemetry, and diagnostics), interactions,
-  subscriptions, screenshots, and lifecycle operations declared by those handles;
+  atomic multi-series coherent commits via `chart.commit_data` / `chart.commitData`, monotonic
+  `chart.data_revision()` / `chart.dataRevision()`, `chart.subscribe_data_committed` /
+  `chart.unsubscribe_data_committed`, and retention eviction bounds via `series.last_eviction()` /
+  `series.lastEviction()` plus structured changed/eviction/retained bounds, counts, reindex
+  telemetry, and diagnostics), interactions, subscriptions, screenshots, and lifecycle operations
+  declared by those handles;
 - Long Position and Short Position drawings through the canonical `drawing_kind` values
   `"long_position"` and `"short_position"`; each stores three editable anchors in entry, target,
   stop order, paints target/entry/stop information, projects all three prices onto the owning Y-axis,
@@ -53,8 +57,8 @@ The supported root surface is:
   optional wicks), Line Break (configurable line count), Kagi (absolute or percent reversal with
   yang/yin shoulder/waist switching), and Point & Figure (configurable box and reversal count,
   close or high/low source) transforms through `configure_synthetic_bar_series`,
-  `set_synthetic_bar_source[_typed]`, `update_synthetic_bar_source`, and the derived-bar query
-  `synthetic_bar_at`; the transform definition round-trips in chart-state V3 `price_transforms`
+  `set_synthetic_bar_source[_typed]`, `update_synthetic_bar_source`,
+  `merge_synthetic_bar_source[_typed]`, and the derived-bar query `synthetic_bar_at`; the transform definition round-trips in chart-state V3 `price_transforms`
   while synthetic source/history remains host-owned;
 - engine-owned bar replay through `replay_select_start`, `replay_cancel_selection`,
   `replay_select_time`, `replay_play`, `replay_pause`, `replay_toggle_play`,
