@@ -3656,6 +3656,15 @@ function pack_footprint_trades(trades: readonly footprint_trade[]): footprint_tr
   return columns;
 }
 
+// NaN is the WASM wire value for clearing a clock. Only an explicit null may request it.
+function encode_replay_clock(clock: number | null): number {
+  if (clock === null) return Number.NaN;
+  if (!Number.isSafeInteger(clock)) {
+    throw new ChartError("invalid_data", "replay clock must be an integer microsecond timestamp or null");
+  }
+  return clock;
+}
+
 function throw_footprint_error(result: string): never {
   let message = result;
   try {
@@ -5694,7 +5703,7 @@ export class chart_impl implements chart_api {
   }
 
   set_replay_clock_micros(clock_micros: number | null): replay_clock_stats {
-    const result = this.wasm.set_replay_clock_micros(clock_micros ?? Number.NaN);
+    const result = this.wasm.set_replay_clock_micros(encode_replay_clock(clock_micros));
     try {
       const parsed = JSON.parse(result) as Record<string, unknown>;
       if (typeof parsed.error === "string") throw_footprint_error(result);
@@ -5724,7 +5733,11 @@ export class chart_impl implements chart_api {
     return this.replay_command("speed", steps_per_second);
   }
   set_replay_step(step: replay_step): replay_state {
-    return this.replay_command("step", step.kind === "bar" ? Number.NaN : step.micros);
+    if (step?.kind === "bar") return this.replay_command("step");
+    if (step?.kind !== "interval" || !Number.isSafeInteger(step.micros)) {
+      throw new ChartError("invalid_options", "expected a bar step or an integer microsecond interval");
+    }
+    return this.replay_command("step", step.micros);
   }
   replay_jump_to_realtime(): replay_state { return this.replay_command("jump_to_realtime"); }
   replay_exit(): replay_state { return this.replay_command("exit"); }
@@ -5754,7 +5767,7 @@ export class chart_impl implements chart_api {
 
   private resolve_owned_series_id(series: series_api | number, context: string): number {
     if (typeof series === "number") {
-      if (!Number.isInteger(series) || series < 0) {
+      if (!Number.isInteger(series) || series < 0 || series > 0xffff_ffff) {
         throw new ChartError("invalid_handle", `${context} requires a valid series handle or id`);
       }
       return series;
@@ -6203,9 +6216,12 @@ export class chart_impl implements chart_api {
     stream_id: number,
     clock_micros: number | null,
   ): replay_seek_stats {
+    if (!Number.isInteger(stream_id) || stream_id < 0 || stream_id > 0xffff_ffff) {
+      throw new ChartError("invalid_handle", "expected a valid trade stream id");
+    }
     const result = this.wasm.set_trade_stream_replay_clock_micros(
       stream_id,
-      clock_micros ?? Number.NaN,
+      encode_replay_clock(clock_micros),
     );
     try {
       const parsed = JSON.parse(result) as Record<string, unknown>;

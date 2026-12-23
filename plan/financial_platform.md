@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-23. Start at **E06.2** for SDK rejection and state integrity checks.
+Updated 2026-12-23. Start at **E06.3** for source removal and replay cancellation.
 
 ### Maintainer decisions recorded
 
@@ -128,7 +128,7 @@ For each affected projection, use the same forward, rewind, repeat and live-exit
 | Batch | Status | Deliverable and verification |
 | --- | --- | --- |
 | E06.1 | Complete | `financial_capabilities()` reports `build_variant()`, native study names and synthetic transform tags from the loaded engine. Verified both installed entries, pre-init errors, schemas and transform creation. |
-| E06.2 | Pending | Check structured errors and unchanged chart state for rejected operations through the public SDK. |
+| E06.2 | Complete | Reject malformed replay clocks and steps and prevent oversized series and replay stream IDs from wrapping. Verified nine SDK errors against exported state, raw and visible rows, clocks, revision and events. |
 | E06.3 | Pending | Verify source removal and replay cancellation. Check stale handles, listeners and callbacks. |
 | E06.4 | Pending | Destroy during startup and repeat creation and disposal. Separate live allocations, GPU resources and reserved WASM memory. |
 | E06.5 | Pending | Exercise Canvas2D and fallback with resize, high DPI and touch. Report the actual backend and measurements. |
