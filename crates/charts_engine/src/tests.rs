@@ -13033,3 +13033,384 @@ fn e04_4_price_dependent_tick_tables_both_directions_and_boundary_ties() {
     assert!(cleared["price_format"].get("tick_table").is_none());
     assert_eq!(chart.series_step_price(0, 3.00, 1, None), Some(3.05));
 }
+
+#[test]
+fn e04_5_snapping_repeated_dragging_and_label_export_drift() {
+    // 1. Repeated drawing dragging + keyboard nudging across all E04 tick regimes:
+    //    0.01, 0.05, 0.25, 1/32, 1/64, 0.00000001, negative prices, and US Options tick table.
+    struct Regime<'a> {
+        name: &'a str,
+        pf_json: &'a str,
+        low: f64,
+        high: f64,
+        start: f64,
+        steps: usize,
+        expected_peak: f64,
+    }
+    let regimes = [
+        Regime {
+            name: "cent_0_01",
+            pf_json: r#"{"type":"price","precision":2,"min_move":0.01}"#,
+            low: 99.85,
+            high: 100.25,
+            start: 100.00,
+            steps: 10,
+            expected_peak: 100.10,
+        },
+        Regime {
+            name: "nickel_0_05",
+            pf_json: r#"{"type":"price","precision":2,"min_move":0.05}"#,
+            low: 99.50,
+            high: 101.00,
+            start: 100.05,
+            steps: 10,
+            expected_peak: 100.55,
+        },
+        Regime {
+            name: "quarter_0_25",
+            pf_json: r#"{"type":"price","precision":2,"min_move":0.25}"#,
+            low: 4998.0,
+            high: 5005.0,
+            start: 5000.25,
+            steps: 8,
+            expected_peak: 5002.25,
+        },
+        Regime {
+            name: "treasury_1_32_quote",
+            pf_json: r#"{"type":"fractional","denominator":32,"style":"quote"}"#,
+            low: 117.75,
+            high: 118.75,
+            start: 118.0 + 1.0 / 32.0,
+            steps: 8,
+            expected_peak: 118.0 + 9.0 / 32.0,
+        },
+        Regime {
+            name: "treasury_1_64_slash",
+            pf_json: r#"{"type":"fractional","denominator":64,"style":"slash"}"#,
+            low: 110.25,
+            high: 110.875,
+            start: 110.0 + 33.0 / 64.0,
+            steps: 8,
+            expected_peak: 110.0 + 41.0 / 64.0,
+        },
+        Regime {
+            name: "satoshi_1e_8",
+            pf_json: r#"{"type":"price","precision":8,"min_move":0.00000001}"#,
+            low: 0.00000010,
+            high: 0.00000045,
+            start: 0.00000020,
+            steps: 10,
+            expected_peak: 0.00000030,
+        },
+        Regime {
+            name: "negative_prices",
+            pf_json: r#"{"type":"price","precision":2,"min_move":0.05}"#,
+            low: -10.50,
+            high: -9.00,
+            start: -10.05,
+            steps: 10,
+            expected_peak: -9.55,
+        },
+        Regime {
+            name: "us_options_tick_table",
+            pf_json: r#"{"type":"price","precision":2,"tick_table":[
+                {"min_price":0.0,"min_move":0.05,"precision":2},
+                {"min_price":3.0,"min_move":0.10,"precision":2}
+            ]}"#,
+            low: 2.70,
+            high: 3.50,
+            start: 2.90,
+            steps: 4,
+            expected_peak: 3.20,
+        },
+    ];
+
+    for regime in &regimes {
+        let mut chart = ChartEngine::new(900.0, 420.0, 1.0);
+        let raw_close0 = regime.low + (regime.high - regime.low) * 0.371234567;
+        let raw_close1 = regime.low + (regime.high - regime.low) * 0.628765433;
+        chart
+            .set_series_data(
+                0,
+                &[1_700_000_000.0, 1_700_000_060.0, 1_700_000_120.0],
+                &[regime.low, raw_close0, raw_close1],
+                &[regime.high, regime.high, regime.high],
+                &[regime.low, regime.low, regime.low],
+                &[raw_close0, raw_close1, regime.start],
+            )
+            .unwrap();
+        chart
+            .series_apply_price_format_checked(0, regime.pf_json)
+            .expect(regime.name);
+
+        let id = chart
+            .add_drawing(
+                DrawingKind::HorizontalLine,
+                0,
+                vec![DrawingPoint {
+                    logical: 1.0,
+                    price: regime.start,
+                }],
+                None,
+            )
+            .expect(regime.name);
+        chart.set_selected_drawing(Some(id));
+
+        chart.time_scale.set_width(780.0);
+        chart.fit_content();
+        chart.build_frame();
+        let _ = chart.build_axis_frame(
+            100.0,
+            |s, _| s.len() as f64 * 7.0,
+            |s, _| s.len() as f64 * 6.0,
+        );
+
+        // Repeat 10 full up-and-back nudge cycles (covering tier transitions in both directions).
+        for _ in 0..10 {
+            for _ in 0..regime.steps {
+                assert!(
+                    chart.nudge_selected_drawing(0.0, -1.0, None),
+                    "{} nudge up",
+                    regime.name
+                );
+            }
+            assert_eq!(
+                chart.drawing(id).unwrap().points[0].price.to_bits(),
+                regime.expected_peak.to_bits(),
+                "{} peak drift",
+                regime.name
+            );
+            for _ in 0..regime.steps {
+                assert!(
+                    chart.nudge_selected_drawing(0.0, 1.0, None),
+                    "{} nudge down",
+                    regime.name
+                );
+            }
+            assert_eq!(
+                chart.drawing(id).unwrap().points[0].price.to_bits(),
+                regime.start.to_bits(),
+                "{} return drift",
+                regime.name
+            );
+        }
+
+        // Real pointer drag to peak and back to start 15 times — verify zero drift.
+        let y_start = chart.series_price_to_coordinate(0, regime.start).unwrap();
+        let y_peak = chart
+            .series_price_to_coordinate(0, regime.expected_peak)
+            .unwrap();
+        let drag_x = chart.pane_left + 140.0;
+        for _ in 0..15 {
+            assert!(
+                chart.drawing_drag_start_at(drag_x, y_start),
+                "{} drag start",
+                regime.name
+            );
+            chart.drawing_drag_to(drag_x, y_peak, DrawingModifiers::default());
+            chart.drawing_drag_end();
+            assert_eq!(
+                chart.drawing(id).unwrap().points[0].price.to_bits(),
+                regime.expected_peak.to_bits(),
+                "{} pointer drag peak",
+                regime.name
+            );
+            assert!(
+                chart.drawing_drag_start_at(drag_x, y_peak),
+                "{} drag back start",
+                regime.name
+            );
+            chart.drawing_drag_to(drag_x, y_start, DrawingModifiers::default());
+            chart.drawing_drag_end();
+            assert_eq!(
+                chart.drawing(id).unwrap().points[0].price.to_bits(),
+                regime.start.to_bits(),
+                "{} pointer drag return",
+                regime.name
+            );
+        }
+
+        // Compare rendered horizontal-line axis label vs consumer label vs parsed label vs export JSON.
+        chart.build_frame();
+        let axis = chart.build_axis_frame(
+            100.0,
+            |s, _| s.len() as f64 * 7.0,
+            |s, _| s.len() as f64 * 6.0,
+        );
+        let exported: serde_json::Value =
+            serde_json::from_str(&chart.export_state_json().unwrap()).unwrap();
+        let exported_price = exported["drawings"][0]["anchors"][0]["price"]
+            .as_f64()
+            .unwrap();
+        assert_eq!(
+            exported_price.to_bits(),
+            regime.start.to_bits(),
+            "{} exported drawing price",
+            regime.name
+        );
+        let shared = chart
+            .series_format_price_label(0, exported_price, None)
+            .unwrap();
+        assert_eq!(shared.price.to_bits(), exported_price.to_bits());
+        assert_eq!(
+            chart.series_parse_price(0, &shared.text).unwrap().to_bits(),
+            exported_price.to_bits(),
+            "{} round-trip parse",
+            regime.name
+        );
+        assert!(
+            axis.labels.iter().any(|l| l.text == shared.text),
+            "{}: rendered axis labels {:?} missing {}",
+            regime.name,
+            axis.labels
+                .iter()
+                .map(|l| l.text.as_str())
+                .collect::<Vec<_>>(),
+            shared.text
+        );
+        // Raw feed values survived untouched.
+        assert_eq!(
+            chart.series_data(0)[0].close.to_bits(),
+            raw_close0.to_bits()
+        );
+        assert_eq!(
+            chart.series_data(0)[1].close.to_bits(),
+            raw_close1.to_bits()
+        );
+    }
+
+    // 2. Trading keyboard stepping & pointer dragging: zero float drift on 0.05 tick_size and
+    //    exact cross-tier stepping/snapping on US Options tick table ($0.05 below $3, $0.10 >= $3).
+    let mut chart = ChartEngine::new(900.0, 420.0, 1.0);
+    chart
+        .set_series_data(
+            0,
+            &[1_700_000_000.0, 1_700_000_060.0],
+            &[2.70, 3.00],
+            &[3.50, 3.50],
+            &[2.60, 2.60],
+            &[2.95, 3.10],
+        )
+        .unwrap();
+    chart
+        .series_apply_price_format_checked(
+            0,
+            r#"{"type":"price","precision":2,"tick_table":[
+                {"min_price":0.0,"min_move":0.05,"precision":2},
+                {"min_price":3.0,"min_move":0.10,"precision":2}
+            ]}"#,
+        )
+        .unwrap();
+    let order_id = OrderId::new("opt-ord-1").unwrap();
+    let make_order = |price: f64| WorkingOrder {
+        id: order_id.clone(),
+        account_id: None,
+        pane_index: 0,
+        price_scale: TradingPriceScale::Right,
+        side: OrderSide::Buy,
+        kind: OrderKind::Limit,
+        role: OrderRole::TakeProfit,
+        status: OrderStatus::Working,
+        price,
+        stop_price: None,
+        quantity: 10.0,
+        filled_quantity: 0.0,
+        position_id: None,
+        parent_order_id: None,
+        bracket_id: None,
+        oco_group_id: None,
+        revision: 1,
+        annotations: vec![],
+        trailing_trigger_price: None,
+        break_even_trigger_price: None,
+    };
+    chart
+        .set_trading_snapshot(TradingSnapshot {
+            instrument: InstrumentMetadata::default(),
+            positions: vec![],
+            orders: vec![make_order(2.90)],
+            executions: vec![],
+            round_trips: vec![],
+        })
+        .unwrap();
+    chart.time_scale.set_width(780.0);
+    chart.fit_content();
+    chart.build_frame();
+
+    // Keyboard stepping across the $3.00 tier boundary 10 times: 2.90 -> 2.95 -> 3.00 -> 3.10 -> 3.20 -> back.
+    assert!(chart.trading_keyboard_start_order(&order_id));
+    for _ in 0..10 {
+        for expected in [2.95_f64, 3.00, 3.10, 3.20] {
+            assert!(chart.trading_keyboard_adjust(1));
+            assert_eq!(
+                chart.trading_preview().unwrap().price.to_bits(),
+                expected.to_bits()
+            );
+        }
+        for expected in [3.10_f64, 3.00, 2.95, 2.90] {
+            assert!(chart.trading_keyboard_adjust(-1));
+            assert_eq!(
+                chart.trading_preview().unwrap().price.to_bits(),
+                expected.to_bits()
+            );
+        }
+    }
+    // Step up to 3.10, commit, and verify rendered axis label matches exported intent price.
+    assert!(chart.trading_keyboard_adjust(3));
+    let intent = chart.trading_keyboard_commit().unwrap();
+    assert_eq!(intent.price, Some(3.10));
+    assert!(chart.resolve_trading_intent(intent.sequence, true));
+
+    chart.build_frame();
+    let axis = chart.build_axis_frame(
+        100.0,
+        |s, _| s.len() as f64 * 7.0,
+        |s, _| s.len() as f64 * 6.0,
+    );
+    let label = chart.series_format_price_label(0, 3.10, None).unwrap();
+    assert_eq!(label.text, "3.10");
+    assert!(axis.labels.iter().any(|l| l.text == "3.10"));
+    assert_eq!(chart.series_parse_price(0, "3.10"), Some(3.10));
+
+    // Fixed instrument.tick_size = 0.05: 60 ticks up and 60 ticks down has zero IEEE-754 drift.
+    chart
+        .set_trading_snapshot(TradingSnapshot {
+            instrument: InstrumentMetadata {
+                tick_size: Some(0.05),
+                ..InstrumentMetadata::default()
+            },
+            positions: vec![],
+            orders: vec![make_order(2.90)],
+            executions: vec![],
+            round_trips: vec![],
+        })
+        .unwrap();
+    assert!(chart.trading_keyboard_start_order(&order_id));
+    for _ in 0..60 {
+        assert!(chart.trading_keyboard_adjust(1));
+    }
+    assert_eq!(
+        chart.trading_preview().unwrap().price.to_bits(),
+        5.90_f64.to_bits()
+    );
+    for _ in 0..60 {
+        assert!(chart.trading_keyboard_adjust(-1));
+    }
+    assert_eq!(
+        chart.trading_preview().unwrap().price.to_bits(),
+        2.90_f64.to_bits()
+    );
+    chart.cancel_trading_drag();
+
+    // 3. Alert create chip snaps onto the active tick table without label/value drift.
+    chart.set_alert_create_button_visible(true);
+    let y_above = chart.series_price_to_coordinate(0, 3.06).unwrap();
+    chart.set_crosshair_at(chart.pane_left + 120.0, y_above);
+    let chip = chart.alert_create_chip().unwrap();
+    assert_eq!(chip.price.to_bits(), 3.10_f64.to_bits());
+    let alert_lbl = chart
+        .series_format_price_label(0, chip.price, None)
+        .unwrap();
+    assert_eq!(alert_lbl.text, "3.10");
+    assert_eq!(chart.series_parse_price(0, &alert_lbl.text), Some(3.10));
+}

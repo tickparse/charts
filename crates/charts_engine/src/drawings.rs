@@ -3455,6 +3455,36 @@ impl ChartEngine {
         if snapped.is_finite() { snapped } else { price }
     }
 
+    pub(crate) fn step_position_price(
+        &self,
+        pane_index: usize,
+        price_scale: DrawingPriceScale,
+        price: f64,
+        delta_ticks: i128,
+    ) -> Option<f64> {
+        if !price.is_finite() {
+            return None;
+        }
+        let target = match price_scale {
+            DrawingPriceScale::Right => crate::PriceScaleTarget::Right,
+            DrawingPriceScale::Left => crate::PriceScaleTarget::Left,
+            DrawingPriceScale::Overlay => crate::PriceScaleTarget::Overlay,
+        };
+        if self.trading_state.instrument.tick_size.is_none()
+            && let Some(series) = self.scale_formatter_source(pane_index, target)
+        {
+            let stepped = series.price_format.step_price_with_rounding(
+                price,
+                delta_ticks,
+                series.price_format.rounding,
+            );
+            return stepped.is_finite().then_some(stepped);
+        }
+        let (increment, rounding) = self.position_price_increment(pane_index, price_scale)?;
+        let stepped = increment.step_price(price, delta_ticks, rounding);
+        stepped.is_finite().then_some(stepped)
+    }
+
     /// Anchors land on the crosshair's time slot under `x` (unless the magnet already chose a
     /// bar) and on the instrument/scale price tick, so drawings step bar by bar horizontally and
     /// tick by tick vertically.
@@ -7508,23 +7538,54 @@ impl ChartEngine {
             let spacing = self.time_scale.bar_spacing().max(f64::EPSILON);
             dx_css.signum() * (dx_css.abs() / spacing).round().max(1.0) * spacing
         };
-        // Prices land on ticks, so a vertical nudge steps at least one tick: a step shorter than
-        // a tick's height would snap straight back to where it started.
+        // Prices land on ticks, so a vertical nudge steps at least one tick in the nudge's
+        // direction (respecting tick-table tier transitions and inverted scales): a step shorter
+        // than the directional tick height would snap straight back to where it started.
         let dy_css = if dy_css == 0.0 {
             0.0
         } else {
             let reference = anchor.unwrap_or(0);
             let tick_px = drawing.points.get(reference).and_then(|point| {
-                let tick = self.position_price_tick(drawing.pane_index, drawing.price_scale)?;
-                let above = DrawingPoint {
-                    price: point.price + tick,
-                    ..*point
-                };
                 let (_, y0) =
                     self.drawing_to_px_for(drawing.pane_index, drawing.price_scale, *point)?;
-                let (_, y1) =
-                    self.drawing_to_px_for(drawing.pane_index, drawing.price_scale, above)?;
-                Some((y1 - y0).abs())
+                let up_price = self.step_position_price(
+                    drawing.pane_index,
+                    drawing.price_scale,
+                    point.price,
+                    1,
+                )?;
+                let down_price = self.step_position_price(
+                    drawing.pane_index,
+                    drawing.price_scale,
+                    point.price,
+                    -1,
+                )?;
+                let (_, y_up) = self.drawing_to_px_for(
+                    drawing.pane_index,
+                    drawing.price_scale,
+                    DrawingPoint {
+                        price: up_price,
+                        ..*point
+                    },
+                )?;
+                let (_, y_down) = self.drawing_to_px_for(
+                    drawing.pane_index,
+                    drawing.price_scale,
+                    DrawingPoint {
+                        price: down_price,
+                        ..*point
+                    },
+                )?;
+                let dy_up = y_up - y0;
+                let dy_down = y_down - y0;
+                let target_dy = if dy_up * dy_css > 0.0 {
+                    dy_up.abs()
+                } else if dy_down * dy_css > 0.0 {
+                    dy_down.abs()
+                } else {
+                    dy_up.abs().max(dy_down.abs())
+                };
+                Some(target_dy)
             });
             match tick_px {
                 Some(tick_px) if tick_px > dy_css.abs() => dy_css.signum() * tick_px,

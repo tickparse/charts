@@ -657,4 +657,170 @@ test.describe("E04.1 price formatters trace and raw feed survival", () => {
     expect(report.clearedStep).toBe(3.05);
     expect(report.rawAfter).toEqual(report.raw);
   });
+
+  test("E04.5 snapping, repeated dragging, and label-vs-export drift parity", async ({ page }) => {
+    await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d&forceFallbackAdapter=1");
+    await wait_for_chart(page);
+
+    // 1. Setup US Options tick table ($0.05 below $3.00, $0.10 at/above $3.00) and horizontal line at 2.90.
+    const setup = await page.evaluate(() => {
+      const chart = window.__chart;
+      const main = window.__main;
+      const raw = [
+        { time: 1_700_000_000, open: 2.75, high: 3.55, low: 2.65, close: 2.91234567 },
+        { time: 1_700_000_060, open: 2.91234567, high: 3.6, low: 2.7, close: 3.18765432 },
+        { time: 1_700_000_120, open: 3.18765432, high: 3.6, low: 2.7, close: 3.0 },
+      ];
+      main.set_data(raw);
+      main.apply_options({
+        price_format: {
+          type: "price",
+          precision: 2,
+          tick_table: [
+            { min_price: 0, min_move: 0.05, precision: 2 },
+            { min_price: 3, min_move: 0.1, precision: 2 },
+          ],
+        },
+      });
+      chart.time_scale().fit_content();
+      window.__e045_raw = raw;
+      window.__e045_hline = chart.add_drawing("horizontal_line", [{ logical: 1, price: 2.9 }]);
+      const rect = document.querySelector("#chart_container canvas:last-of-type").getBoundingClientRect();
+      return {
+        x: rect.left + 160,
+        yStart: rect.top + main.price_to_coordinate(2.9),
+        yPeak: rect.top + main.price_to_coordinate(3.2),
+      };
+    });
+
+    // Click to select the horizontal line, then drive real ArrowUp/ArrowDown nudges across $3.00 (5 cycles).
+    await page.mouse.click(setup.x, setup.yStart);
+    const nudgePeaks = [];
+    const nudgeReturns = [];
+    for (let cycle = 0; cycle < 5; cycle += 1) {
+      for (let s = 0; s < 4; s += 1) await page.keyboard.press("ArrowUp");
+      nudgePeaks.push(await page.evaluate(() => window.__e045_hline.points()[0].price));
+      for (let s = 0; s < 4; s += 1) await page.keyboard.press("ArrowDown");
+      nudgeReturns.push(await page.evaluate(() => window.__e045_hline.points()[0].price));
+    }
+
+    // Drive real pointer drags from 2.90 up to 3.20 and back to 2.90 repeated 5x.
+    const dragPeaks = [];
+    const dragReturns = [];
+    for (let cycle = 0; cycle < 5; cycle += 1) {
+      await page.mouse.move(setup.x, setup.yStart);
+      await page.mouse.down();
+      await page.mouse.move(setup.x, setup.yPeak, { steps: 4 });
+      await page.mouse.up();
+      dragPeaks.push(await page.evaluate(() => window.__e045_hline.points()[0].price));
+
+      await page.mouse.move(setup.x, setup.yPeak);
+      await page.mouse.down();
+      await page.mouse.move(setup.x, setup.yStart, { steps: 4 });
+      await page.mouse.up();
+      dragReturns.push(await page.evaluate(() => window.__e045_hline.points()[0].price));
+    }
+
+    // 2. Trading order real pointer drag across the $3.00 tick-table boundary.
+    const tradeSetup = await page.evaluate(() => {
+      const chart = window.__chart;
+      const main = window.__main;
+      window.__e045_intents = [];
+      chart.trading().subscribe_intents((intent) => window.__e045_intents.push(intent));
+      chart.trading().apply_snapshot({
+        instrument: {},
+        positions: [],
+        orders: [
+          {
+            id: "e045-ord",
+            side: "buy",
+            kind: "limit",
+            role: "take_profit",
+            status: "working",
+            price: 2.9,
+            quantity: 5,
+            revision: 1,
+          },
+        ],
+        executions: [],
+        round_trips: [],
+      });
+      const rect = document.querySelector("#chart_container canvas:last-of-type").getBoundingClientRect();
+      const yFromCss = main.price_to_coordinate(2.9);
+      const width = Math.round(chart.time_scale().width());
+      let dragXCss = null;
+      for (let x = width - 4; x > 20; x -= 2) {
+        const hit = chart.trading().hit_at(x, yFromCss);
+        if (hit?.id === "e045-ord" && hit.kind === "order_line") {
+          dragXCss = x;
+          break;
+        }
+      }
+      return {
+        x: dragXCss == null ? null : rect.left + dragXCss,
+        yFrom: rect.top + yFromCss,
+        yAbove: rect.top + main.price_to_coordinate(3.11),
+      };
+    });
+    expect(tradeSetup.x).not.toBeNull();
+    await page.mouse.move(tradeSetup.x, tradeSetup.yFrom);
+    await page.mouse.down();
+    await page.mouse.move(tradeSetup.x, tradeSetup.yAbove, { steps: 5 });
+    await page.mouse.up();
+
+    const report = await page.evaluate(() => {
+      const chart = window.__chart;
+      const main = window.__main;
+      const exportedState = chart.export_state();
+      const exportedPrice = exportedState.drawings.find((d) => d.id === window.__e045_hline.id)?.anchors?.[0]?.price ?? null;
+      const sharedLabel = main.format_price_label(exportedPrice);
+      const parsedBack = sharedLabel ? main.parse_price(sharedLabel.text) : null;
+
+      const intent = window.__e045_intents[0] ?? null;
+      const orderPrice = chart.trading().state().orders.find((o) => o.id === "e045-ord")?.price ?? null;
+      const orderLabel = orderPrice != null ? main.format_price_label(orderPrice) : null;
+      const orderParsed = orderLabel ? main.parse_price(orderLabel.text) : null;
+
+      // Fractional 1/64 quote 64-tick up/down stepping without drift.
+      main.apply_options({ price_format: { type: "fractional", denominator: 64, style: "quote" } });
+      let frac = 110 + 33 / 64;
+      for (let i = 0; i < 64; i += 1) frac = main.step_price(frac, 1);
+      for (let i = 0; i < 64; i += 1) frac = main.step_price(frac, -1);
+      const fracLabel = main.format_price_label(frac);
+      const fracParsed = fracLabel ? main.parse_price(fracLabel.text) : null;
+
+      return {
+        exportedPrice,
+        sharedLabel,
+        parsedBack,
+        intentPrice: intent?.price ?? null,
+        orderPrice,
+        orderLabel,
+        orderParsed,
+        frac,
+        fracLabel,
+        fracParsed,
+        raw: window.__e045_raw,
+        rawAfter: main.data(),
+      };
+    });
+
+    expect(nudgePeaks.every((p) => p === 3.2)).toBe(true);
+    expect(nudgeReturns.every((p) => p === 2.9)).toBe(true);
+    expect(dragPeaks.every((p) => p === 3.2)).toBe(true);
+    expect(dragReturns.every((p) => p === 2.9)).toBe(true);
+    expect(report.exportedPrice).toBe(2.9);
+    expect(report.sharedLabel).toEqual({ price: 2.9, text: "2.90" });
+    expect(report.parsedBack).toBe(2.9);
+
+    expect(report.intentPrice).toBe(3.1);
+    expect(report.orderPrice).toBe(3.1);
+    expect(report.orderLabel).toEqual({ price: 3.1, text: "3.10" });
+    expect(report.orderParsed).toBe(3.1);
+
+    expect(report.frac).toBe(110 + 33 / 64);
+    expect(report.fracLabel).toEqual({ price: 110 + 33 / 64, text: "110'165" });
+    expect(report.fracParsed).toBe(110 + 33 / 64);
+    expect(report.rawAfter).toEqual(report.raw);
+  });
 });

@@ -1174,7 +1174,9 @@ then the chart-level `localization.priceFormatter` (clearable via `undefined` in
 `None` in Rust), then (for scale-level trading/drawing fallback) host instrument precision on the
 tick grid, then the built-in default `PriceFormatter`. Built-in decimal formatting,
 `series_quantize_price` (`series.quantize_price` / `quantizePrice`), `series_step_price`
-(`series.step_price` / `stepPrice`), drawing/trading/alert tick snapping, and log-scale API range
+(`series.step_price` / `stepPrice`), drawing/trading/alert tick snapping, directional drawing
+nudging (`nudge_selected_drawing`), drift-free trading keyboard stepping
+(`trading_keyboard_adjust`), and log-scale API range
 rounding share `charts_core::format::tick::PriceIncrement` (exact reduced rational
 `numerator / denominator`, denominator up to `10^15`), `TickRounding` (`half_away_from_zero`,
 `half_up`, `half_down`, `half_to_even`, `floor`, `ceil`, `trunc`), and bounded price-dependent

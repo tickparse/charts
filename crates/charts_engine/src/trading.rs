@@ -1431,19 +1431,71 @@ impl ChartEngine {
         true
     }
 
-    fn snap_trading_price(&self, price: f64) -> f64 {
-        let Some(tick) = self
+    fn trading_scale_target(price_scale: TradingPriceScale) -> crate::PriceScaleTarget {
+        match price_scale {
+            TradingPriceScale::Right => crate::PriceScaleTarget::Right,
+            TradingPriceScale::Left => crate::PriceScaleTarget::Left,
+            TradingPriceScale::Overlay => crate::PriceScaleTarget::Overlay,
+        }
+    }
+
+    fn snap_trading_price_on(
+        &self,
+        pane_index: usize,
+        price_scale: TradingPriceScale,
+        price: f64,
+    ) -> f64 {
+        let series_format = self
+            .scale_formatter_source(pane_index, Self::trading_scale_target(price_scale))
+            .map(|series| &series.price_format);
+        let rounding = series_format.map_or(
+            charts_core::format::tick::TickRounding::HalfAwayFromZero,
+            |pf| pf.rounding,
+        );
+        if let Some(tick) = self
             .trading_state
             .instrument
             .tick_size
             .and_then(charts_core::format::tick::PriceIncrement::from_decimal)
-        else {
-            return price;
-        };
-        tick.quantize(
-            price,
+        {
+            return tick.quantize(price, rounding);
+        }
+        if let Some(pf) = series_format
+            && !pf.is_reference_default()
+        {
+            return pf.quantize_price(price);
+        }
+        price
+    }
+
+    fn step_trading_price_on(
+        &self,
+        pane_index: usize,
+        price_scale: TradingPriceScale,
+        price: f64,
+        ticks: i32,
+    ) -> f64 {
+        let series_format = self
+            .scale_formatter_source(pane_index, Self::trading_scale_target(price_scale))
+            .map(|series| &series.price_format);
+        let rounding = series_format.map_or(
             charts_core::format::tick::TickRounding::HalfAwayFromZero,
-        )
+            |pf| pf.rounding,
+        );
+        if let Some(tick) = self
+            .trading_state
+            .instrument
+            .tick_size
+            .and_then(charts_core::format::tick::PriceIncrement::from_decimal)
+        {
+            return tick.step_price(price, i128::from(ticks), rounding);
+        }
+        if let Some(pf) = series_format
+            && !pf.is_reference_default()
+        {
+            return pf.step_price_with_rounding(price, i128::from(ticks), pf.rounding);
+        }
+        price + f64::from(ticks)
     }
 
     fn trading_price_tick_index(&self, price: f64) -> Option<i64> {
@@ -1852,19 +1904,27 @@ impl ChartEngine {
         true
     }
 
-    /// Move the active keyboard preview by exact instrument ticks.
+    /// Move the active keyboard preview by exact instrument or series-format ticks without
+    /// accumulating floating-point drift (including across price-dependent tick-table boundaries).
     pub fn trading_keyboard_adjust(&mut self, ticks: i32) -> bool {
         if ticks == 0 {
             return false;
         }
-        let tick = self.trading_state.instrument.tick_size.unwrap_or(1.0);
-        let Some(preview) = self.trading_state.interaction.dragging_preview_mut() else {
+        let Some((pane_index, price_scale, current_price)) = self
+            .trading_state
+            .interaction
+            .preview()
+            .map(|p| (p.pane_index, p.price_scale, p.price))
+        else {
             return false;
         };
-        let price = preview.price + f64::from(ticks) * tick;
+        let price = self.step_trading_price_on(pane_index, price_scale, current_price, ticks);
         if !price.is_finite() || price <= 0.0 {
             return false;
         }
+        let Some(preview) = self.trading_state.interaction.dragging_preview_mut() else {
+            return false;
+        };
         preview.price = price;
         // Keyboard users have no separate TP/SL buttons to aim at, so a new protection created
         // from an entry takes its role from the side of the entry it moves to: toward profit is a
@@ -1987,7 +2047,7 @@ impl ChartEngine {
         else {
             return false;
         };
-        let price = self.snap_trading_price(price);
+        let price = self.snap_trading_price_on(preview.pane_index, preview.price_scale, price);
         if !price.is_finite() || price <= 0.0 || preview.price == price {
             return false;
         }
@@ -2111,9 +2171,14 @@ impl ChartEngine {
             )
         };
 
-        let entry_price = self.snap_trading_price(points[0]);
-        let take_profit_price = self.snap_trading_price(points[1]);
-        let stop_loss_price = self.snap_trading_price(points[2]);
+        let trading_scale = match price_scale {
+            DrawingPriceScale::Right => TradingPriceScale::Right,
+            DrawingPriceScale::Left => TradingPriceScale::Left,
+            DrawingPriceScale::Overlay => TradingPriceScale::Overlay,
+        };
+        let entry_price = self.snap_trading_price_on(pane_index, trading_scale, points[0]);
+        let take_profit_price = self.snap_trading_price_on(pane_index, trading_scale, points[1]);
+        let stop_loss_price = self.snap_trading_price_on(pane_index, trading_scale, points[2]);
         let side = match kind {
             DrawingKind::LongPosition
                 if take_profit_price > entry_price && stop_loss_price < entry_price =>
@@ -2132,11 +2197,7 @@ impl ChartEngine {
             }
             _ => unreachable!(),
         };
-        let price_scale = match price_scale {
-            DrawingPriceScale::Right => TradingPriceScale::Right,
-            DrawingPriceScale::Left => TradingPriceScale::Left,
-            DrawingPriceScale::Overlay => TradingPriceScale::Overlay,
-        };
+        let price_scale = trading_scale;
         let sequence = self.trading_state.next_sequence();
         self.trading_state.push_intent(TradingIntent {
             sequence,
