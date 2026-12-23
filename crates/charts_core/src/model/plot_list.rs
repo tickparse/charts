@@ -307,6 +307,12 @@ impl PlotList {
         self.min_max_cache.clear();
     }
 
+    /// Clear cached per-chunk min/max summaries after in-place value corrections that preserve
+    /// the plot's logical indices.
+    pub fn invalidate_min_max_cache(&mut self) {
+        self.min_max_cache.clear();
+    }
+
     /// Streaming append/replace of the last row (the `update()` hot path).
     pub fn upsert_last(&mut self, index: TimePointIndex) {
         match self.last_index() {

@@ -210,6 +210,43 @@ impl TimeScaleCore {
         }
     }
 
+    /// Atomically update `points_len`, `base_index`, and an offset compensation delta before
+    /// clamping, shifting `snap_origin` in lockstep so the visible timestamp retains its exact
+    /// painted sub-pixel coordinate across historical merges, prepends, and deletions.
+    pub fn update_timeline(
+        &mut self,
+        points_len: usize,
+        base_index: Option<TimePointIndex>,
+        right_offset_delta: f64,
+    ) {
+        let before = (
+            self.points_len,
+            self.base_index,
+            self.bar_spacing,
+            self.right_offset,
+            self.snap_origin,
+        );
+        self.points_len = points_len;
+        self.base_index = base_index;
+        if right_offset_delta.is_finite() && right_offset_delta != 0.0 {
+            self.right_offset += right_offset_delta;
+            self.snap_origin += right_offset_delta;
+        }
+        self.correct_offset();
+        self.do_fix_left_edge();
+        if before
+            != (
+                self.points_len,
+                self.base_index,
+                self.bar_spacing,
+                self.right_offset,
+                self.snap_origin,
+            )
+        {
+            self.changed();
+        }
+    }
+
     fn first_index(&self) -> Option<TimePointIndex> {
         if self.points_len == 0 { None } else { Some(0) }
     }

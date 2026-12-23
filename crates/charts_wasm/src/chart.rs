@@ -2723,6 +2723,38 @@ impl Chart {
             .update_series_bars_typed(id, times, open, high, low, close)
     }
 
+    /// Bulk historical merge for typed columns and optional per-row colors / half-open
+    /// `[range_start, range_end)` interval replacement including deletion.
+    #[allow(clippy::too_many_arguments)]
+    pub fn merge_series_history_typed(
+        &mut self,
+        id: u32,
+        times: &Float64Array,
+        open: &Float64Array,
+        high: &Float64Array,
+        low: &Float64Array,
+        close: &Float64Array,
+        body_colors: Option<js_sys::Uint32Array>,
+        wick_colors: Option<js_sys::Uint32Array>,
+        border_colors: Option<js_sys::Uint32Array>,
+        range_start: Option<f64>,
+        range_end: Option<f64>,
+    ) -> Result<String, JsValue> {
+        self.inner.borrow_mut().merge_series_history_typed(
+            id,
+            times,
+            open,
+            high,
+            low,
+            close,
+            body_colors,
+            wick_colors,
+            border_colors,
+            range_start,
+            range_end,
+        )
+    }
+
     /// Bind a `SharedArrayBuffer` ring as a series' data source. `bytes` and `cursor_view` must be
     /// views over the same buffer (the façade builds both); `layout_json` is the public
     /// `ring_source_layout`. Replaces any ring already bound to this series. Returns `""` on

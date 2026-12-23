@@ -8468,3 +8468,553 @@ fn engine_live_updates_with_every_kind_attached_do_bounded_work_and_match_a_fres
         "an output series was rewritten beyond its tail: {work:?}"
     );
 }
+
+#[test]
+fn e01_bulk_history_prepend_upsert_whitespace_deletion_and_validation() {
+    let mut engine = ChartEngine::new(800.0, 400.0, 1.0);
+    let series = engine.add_series(SeriesKind::Candlestick);
+
+    // Seed 5 bars at t = 100, 160, 220, 280, 340.
+    let seed_t = [100.0, 160.0, 220.0, 280.0, 340.0];
+    let seed_o = [10.0, 11.0, 12.0, 13.0, 14.0];
+    let seed_h = [12.0, 13.0, 14.0, 15.0, 16.0];
+    let seed_l = [9.0, 10.0, 11.0, 12.0, 13.0];
+    let seed_c = [11.0, 12.0, 13.0, 14.0, 15.0];
+    engine
+        .set_series_data(series, &seed_t, &seed_o, &seed_h, &seed_l, &seed_c)
+        .unwrap();
+
+    // 1. Tail append + replace-last keeps the O(1) fast path (reindex_count == 0).
+    let tail = engine
+        .merge_series_history(
+            series,
+            &[340.0, 400.0],
+            &[14.5, 15.0],
+            &[16.5, 17.0],
+            &[13.5, 14.0],
+            &[15.5, 16.0],
+            None,
+        )
+        .unwrap();
+    assert!(tail.changed);
+    assert_eq!(tail.reindex_count, 0);
+    assert_eq!(tail.inserted, 1);
+    assert_eq!(tail.updated, 1);
+    assert_eq!(tail.deleted, 0);
+    assert_eq!(tail.changed_start_time, Some(340));
+    assert_eq!(tail.changed_end_time, Some(400));
+    assert_eq!(tail.total_rows, 6);
+    assert!(tail.diagnostics.is_none());
+
+    // 2. Half-open interval replacement [160, 340):
+    //    - 160 omitted inside [160, 340) -> DELETED
+    //    - 220 explicit all-NaN -> WHITESPACE kept
+    //    - 280 duplicated twice in batch -> last-wins UPDATED
+    //    - 340 is at the exclusive upper bound -> OMITTED outside [160, 340) -> PRESERVED
+    //    - 40 prepended before 100 -> INSERTED
+    let merge = engine
+        .merge_series_history(
+            series,
+            &[280.0, 40.0, 220.0, 280.0],
+            &[99.0, 8.0, f64::NAN, 13.25],
+            &[100.0, 9.0, f64::NAN, 15.75],
+            &[98.0, 7.0, f64::NAN, 12.75],
+            &[99.5, 8.5, f64::NAN, 14.25],
+            Some((160.0, 340.0)),
+        )
+        .unwrap();
+    assert!(merge.changed);
+    assert_eq!(merge.reindex_count, 1);
+    assert_eq!(merge.inserted, 1);
+    assert_eq!(merge.updated, 2);
+    assert_eq!(merge.deleted, 1);
+    assert_eq!(merge.whitespace, 1);
+    assert_eq!(merge.changed_start_time, Some(40));
+    assert_eq!(merge.changed_end_time, Some(280));
+    assert_eq!(merge.total_rows, 6);
+    let diag = merge
+        .diagnostics
+        .expect("reordered + duplicate diagnostics");
+    assert_eq!(diag.status, "accepted_with_diagnostics");
+    assert!(diag.reordered);
+    assert_eq!(diag.deduplicated, 1);
+
+    let (times, cols) = engine.data.series_data(series).unwrap();
+    assert_eq!(times, &[40, 100, 220, 280, 340, 400]);
+    assert!(cols[3][2].is_nan(), "220 must remain explicit whitespace");
+    assert_eq!(cols[3][3], 14.25, "last-wins duplicate at 280");
+    assert_eq!(cols[3][4], 15.5, "340 at exclusive end must stay intact");
+
+    // 3. In-place value correction (no inserts or deletes) skips reindex (reindex_count == 0)
+    //    and invalidates autoscale min/max caches.
+    let before_frame = engine.build_frame();
+    let _ = before_frame;
+    let fix = engine
+        .merge_series_history(series, &[100.0], &[10.0], &[500.0], &[1.0], &[250.0], None)
+        .unwrap();
+    assert!(fix.changed);
+    assert_eq!(fix.reindex_count, 0);
+    assert_eq!(fix.inserted, 0);
+    assert_eq!(fix.updated, 1);
+    assert_eq!(fix.deleted, 0);
+    let mm = engine
+        .data
+        .min_max_on_range_cached(series, 0, 5, &[PlotValueIndex::High, PlotValueIndex::Low])
+        .unwrap();
+    assert_eq!(mm.max, 500.0);
+    assert_eq!(mm.min, 1.0);
+
+    // 4. Atomic rejections leave series state completely intact.
+    let snapshot_times = engine.data.series_data(series).unwrap().0.to_vec();
+    let snapshot_close = engine.data.series_data(series).unwrap().1[3].to_vec();
+
+    // Length mismatch
+    assert!(matches!(
+        engine.merge_series_history(
+            series,
+            &[100.0, 200.0],
+            &[1.0],
+            &[1.0],
+            &[1.0],
+            &[1.0],
+            None
+        ),
+        Err(charts_core::model::data_validation::ValidationError::LengthMismatch { .. })
+    ));
+    // Reversed replace_range
+    assert!(matches!(
+        engine.merge_series_history(series, &[], &[], &[], &[], &[], Some((300.0, 200.0))),
+        Err(charts_core::model::data_validation::ValidationError::ReversedRange { .. })
+    ));
+    // Millisecond timestamp in replace_range
+    assert!(matches!(
+        engine.merge_series_history(
+            series,
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            Some((1_700_000_000_000.0, 1_700_000_060_000.0)),
+        ),
+        Err(charts_core::model::data_validation::ValidationError::InvalidRangeBound { .. })
+    ));
+    // All-invalid values batch must not even execute replace_range deletion
+    let rejected = engine
+        .merge_series_history(
+            series,
+            &[280.0],
+            &[f64::INFINITY],
+            &[10.0],
+            &[9.0],
+            &[10.0],
+            Some((40.0, 500.0)),
+        )
+        .unwrap();
+    assert!(!rejected.changed);
+    assert_eq!(rejected.deleted, 0);
+    assert_eq!(rejected.diagnostics.unwrap().status, "rejected");
+
+    let (after_times, after_cols) = engine.data.series_data(series).unwrap();
+    assert_eq!(after_times, snapshot_times.as_slice());
+    for (&a, &b) in after_cols[3].iter().zip(&snapshot_close) {
+        assert!((a.is_nan() && b.is_nan()) || a == b);
+    }
+}
+
+#[test]
+fn e01_bulk_history_50k_prepend_5k_correction_deletion_matches_clean_reload() {
+    const INITIAL: usize = 50_000;
+    const PREPEND: usize = 5_000;
+    const BASE_TIME: i64 = 1_700_000_000;
+    const STEP: i64 = 60;
+
+    let make_bar = |idx: i64| {
+        let base = 100.0 + (idx as f64 * 0.013).sin() * 15.0 + idx as f64 * 0.001;
+        (base, base + 1.5, base - 1.5, base + 0.4)
+    };
+
+    let mut incremental = ChartEngine::new(1000.0, 500.0, 1.0);
+    let series = incremental.add_series(SeriesKind::Candlestick);
+    let ema = incremental.add_indicator_kind(series, IndicatorKind::Ema { period: 20 }, None)[0];
+
+    // Load initial 50,000 rows: indices 5_000..55_000.
+    let mut t0 = Vec::with_capacity(INITIAL);
+    let mut o0 = Vec::with_capacity(INITIAL);
+    let mut h0 = Vec::with_capacity(INITIAL);
+    let mut l0 = Vec::with_capacity(INITIAL);
+    let mut c0 = Vec::with_capacity(INITIAL);
+    for i in PREPEND..(PREPEND + INITIAL) {
+        let (o, h, l, c) = make_bar(i as i64);
+        t0.push((BASE_TIME + i as i64 * STEP) as f64);
+        o0.push(o);
+        h0.push(h);
+        l0.push(l);
+        c0.push(c);
+    }
+    incremental
+        .set_series_data(series, &t0, &o0, &h0, &l0, &c0)
+        .unwrap();
+
+    // Prepend 5,000 older rows (0..5_000) plus 100 overlapping rows (5_000..5_100) with duplicates.
+    let mut pt = Vec::with_capacity(PREPEND + 120);
+    let mut po = Vec::with_capacity(PREPEND + 120);
+    let mut ph = Vec::with_capacity(PREPEND + 120);
+    let mut pl = Vec::with_capacity(PREPEND + 120);
+    let mut pc = Vec::with_capacity(PREPEND + 120);
+    for i in 0..(PREPEND + 100) {
+        let (o, h, l, c) = make_bar(i as i64);
+        let boost = if i >= PREPEND { 0.25 } else { 0.0 };
+        pt.push((BASE_TIME + i as i64 * STEP) as f64);
+        po.push(o + boost);
+        ph.push(h + boost);
+        pl.push(l + boost);
+        pc.push(c + boost);
+    }
+    // Add 20 overlapping duplicates that win last-wins.
+    for i in PREPEND..(PREPEND + 20) {
+        let (o, h, l, c) = make_bar(i as i64);
+        pt.push((BASE_TIME + i as i64 * STEP) as f64);
+        po.push(o + 1.0);
+        ph.push(h + 1.0);
+        pl.push(l + 1.0);
+        pc.push(c + 1.0);
+    }
+
+    let prepend_res = incremental
+        .merge_series_history(series, &pt, &po, &ph, &pl, &pc, None)
+        .unwrap();
+    assert_eq!(prepend_res.reindex_count, 1);
+    assert_eq!(prepend_res.inserted, PREPEND);
+    assert_eq!(prepend_res.updated, 100);
+    assert_eq!(prepend_res.deleted, 0);
+    assert_eq!(prepend_res.total_rows, INITIAL + PREPEND);
+    assert_eq!(prepend_res.diagnostics.as_ref().unwrap().deduplicated, 20);
+
+    // Interior correction (in-place value update -> 0 reindexes).
+    let corr_time = (BASE_TIME + 25_000 * STEP) as f64;
+    let corr_res = incremental
+        .merge_series_history(
+            series,
+            &[corr_time],
+            &[250.0],
+            &[260.0],
+            &[240.0],
+            &[255.0],
+            None,
+        )
+        .unwrap();
+    assert_eq!(corr_res.reindex_count, 0);
+    assert_eq!(corr_res.inserted, 0);
+    assert_eq!(corr_res.updated, 1);
+
+    // Half-open interval removal of 250 bars [30_000..30_250) -> 1 reindex.
+    let del_start = (BASE_TIME + 30_000 * STEP) as f64;
+    let del_end = (BASE_TIME + 30_250 * STEP) as f64;
+    let del_res = incremental
+        .merge_series_history(series, &[], &[], &[], &[], &[], Some((del_start, del_end)))
+        .unwrap();
+    assert_eq!(del_res.reindex_count, 1);
+    assert_eq!(del_res.deleted, 250);
+    assert_eq!(del_res.total_rows, INITIAL + PREPEND - 250);
+
+    // Invalid batch must fail atomically and not mutate rows.
+    assert!(
+        incremental
+            .merge_series_history(
+                series,
+                &[1_700_000_000_000.0],
+                &[1.0],
+                &[1.0],
+                &[1.0],
+                &[1.0],
+                None
+            )
+            .is_err()
+    );
+
+    // Compare final series + EMA(20) + memory against a clean sorted reload.
+    let (actual_times, actual_cols) = incremental.data.series_data(series).unwrap();
+    let expected_times_f64: Vec<f64> = actual_times.iter().map(|&t| t as f64).collect();
+    let mut clean = ChartEngine::new(1000.0, 500.0, 1.0);
+    let clean_series = clean.add_series(SeriesKind::Candlestick);
+    let clean_ema =
+        clean.add_indicator_kind(clean_series, IndicatorKind::Ema { period: 20 }, None)[0];
+    clean
+        .set_series_data(
+            clean_series,
+            &expected_times_f64,
+            actual_cols[0],
+            actual_cols[1],
+            actual_cols[2],
+            actual_cols[3],
+        )
+        .unwrap();
+
+    // Verify exact data parity + indicator parity + bounded memory parity.
+    assert_eq!(
+        incremental.data.series_data(series).unwrap().0,
+        clean.data.series_data(clean_series).unwrap().0
+    );
+    for col in 0..4 {
+        assert_eq!(
+            incremental.data.series_data(series).unwrap().1[col],
+            clean.data.series_data(clean_series).unwrap().1[col]
+        );
+    }
+    let (inc_ema_t, inc_ema_v) = incremental.data.series_data(ema).unwrap();
+    let (cln_ema_t, cln_ema_v) = clean.data.series_data(clean_ema).unwrap();
+    assert_eq!(inc_ema_t, cln_ema_t);
+    for (&a, &b) in inc_ema_v[3].iter().zip(cln_ema_v[3]) {
+        assert!((a - b).abs() < 1e-11, "EMA mismatch: {a} vs {b}");
+    }
+    assert_eq!(
+        incremental.memory_usage().data.logical_payload_bytes(),
+        clean.memory_usage().data.logical_payload_bytes()
+    );
+}
+
+#[test]
+fn e01_bulk_history_split_timeline_with_missing_bars_reindexes_once_and_matches_clean() {
+    let mut engine = ChartEngine::new(800.0, 400.0, 1.0);
+    let s1 = engine.add_series(SeriesKind::Candlestick);
+    let s2 = engine.add_series(SeriesKind::Line);
+
+    // Split timeline: s1 has even timestamps with gaps; s2 has odd + some shared timestamps.
+    let s1_t: Vec<f64> = (100..500)
+        .filter(|i| i % 2 == 0 && i % 10 != 0)
+        .map(|i| i as f64 * 60.0)
+        .collect();
+    let s1_v: Vec<f64> = s1_t.iter().map(|t| 100.0 + t * 0.001).collect();
+    engine
+        .set_series_data(s1, &s1_t, &s1_v, &s1_v, &s1_v, &s1_v)
+        .unwrap();
+
+    let s2_t: Vec<f64> = (120..600)
+        .filter(|i| i % 3 == 0)
+        .map(|i| i as f64 * 60.0)
+        .collect();
+    let s2_v: Vec<f64> = s2_t.iter().map(|t| 50.0 + t * 0.0005).collect();
+    engine
+        .set_series_data(s2, &s2_t, &s2_v, &s2_v, &s2_v, &s2_v)
+        .unwrap();
+
+    // Bulk historical merge on s1: prepend older bars, fill missing gaps, delete [200..260),
+    // and insert bars before s2's tail -> must still reindex only ONCE.
+    let batch_t: Vec<f64> = (0..100)
+        .chain((200..260).filter(|i| i % 4 == 0))
+        .chain(500..560)
+        .map(|i| i as f64 * 60.0)
+        .collect();
+    let batch_v: Vec<f64> = batch_t.iter().map(|t| 110.0 + t * 0.001).collect();
+    let res = engine
+        .merge_series_history(
+            s1,
+            &batch_t,
+            &batch_v,
+            &batch_v,
+            &batch_v,
+            &batch_v,
+            Some((200.0 * 60.0, 260.0 * 60.0)),
+        )
+        .unwrap();
+    assert_eq!(res.reindex_count, 1);
+    assert!(res.inserted > 0 && res.deleted > 0);
+
+    // Also verify update_series_bars_sanitized into s1 strictly before merged max reindexes ONCE.
+    let reindex_before = engine.data_reindex_count();
+    let mid_times: Vec<i64> = (561..590).map(|i| i * 60).collect();
+    let mid_vals = vec![120.0; mid_times.len()];
+    engine.update_series_bars_sanitized(
+        s1,
+        mid_times,
+        mid_vals.clone(),
+        mid_vals.clone(),
+        mid_vals.clone(),
+        mid_vals,
+    );
+    assert_eq!(
+        engine.data_reindex_count() - reindex_before,
+        1,
+        "split-timeline update_typed batch before merged max must reindex once, not per row"
+    );
+
+    // Verify exact parity against clean reload of both series.
+    let (s1_final_t, s1_final_c) = engine.data.series_data(s1).unwrap();
+    let (s2_final_t, s2_final_c) = engine.data.series_data(s2).unwrap();
+    let mut clean = ChartEngine::new(800.0, 400.0, 1.0);
+    let cs1 = clean.add_series(SeriesKind::Candlestick);
+    let cs2 = clean.add_series(SeriesKind::Line);
+    let s1_tf: Vec<f64> = s1_final_t.iter().map(|&t| t as f64).collect();
+    let s2_tf: Vec<f64> = s2_final_t.iter().map(|&t| t as f64).collect();
+    clean
+        .set_series_data(
+            cs1,
+            &s1_tf,
+            s1_final_c[0],
+            s1_final_c[1],
+            s1_final_c[2],
+            s1_final_c[3],
+        )
+        .unwrap();
+    clean
+        .set_series_data(
+            cs2,
+            &s2_tf,
+            s2_final_c[0],
+            s2_final_c[1],
+            s2_final_c[2],
+            s2_final_c[3],
+        )
+        .unwrap();
+    assert_eq!(engine.data.merged_times(), clean.data.merged_times());
+    assert_eq!(
+        engine.data.plot(s1).indices().collect::<Vec<_>>(),
+        clean.data.plot(cs1).indices().collect::<Vec<_>>()
+    );
+    assert_eq!(
+        engine.data.plot(s2).indices().collect::<Vec<_>>(),
+        clean.data.plot(cs2).indices().collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn e01_bulk_history_preserves_viewport_pixel_offset_follow_latest_drawings_selection_and_crosshair()
+{
+    for dpr in [1.0, 1.25] {
+        let mut engine = ChartEngine::new(800.0, 400.0, dpr);
+        engine.time_scale.set_width(800.0);
+        let series = 0;
+        let base = 1_700_000_000i64;
+        let step = 60i64;
+        let count = 400usize;
+        let times: Vec<f64> = (100..(100 + count))
+            .map(|i| (base + i as i64 * step) as f64)
+            .collect();
+        let closes: Vec<f64> = (0..count).map(|i| 100.0 + i as f64 * 0.25).collect();
+        engine
+            .set_series_data(series, &times, &closes, &closes, &closes, &closes)
+            .unwrap();
+        let _ = engine.build_frame();
+        engine.set_bar_spacing(10.0);
+
+        // Scroll back to read older data (bar at time index 150, fractional offset).
+        engine.time_scale.set_right_offset(-310.35);
+        let _ = engine.build_frame();
+
+        let anchor_time = base + 150 * step;
+        let anchor_idx_before = engine.time_to_index(anchor_time as f64, false).unwrap();
+        let anchor_x_before = engine.time_scale.index_to_coordinate(anchor_idx_before);
+
+        // Anchor a trendline drawing, series selection, and crosshair to known timestamps.
+        let draw_t1 = base + 145 * step;
+        let draw_t2 = base + 165 * step;
+        let d_id = engine
+            .add_drawing(
+                DrawingKind::TrendLine,
+                0,
+                vec![
+                    DrawingPoint {
+                        logical: engine.time_to_index(draw_t1 as f64, false).unwrap() as f64,
+                        price: 112.0,
+                    },
+                    DrawingPoint {
+                        logical: engine.time_to_index(draw_t2 as f64, false).unwrap() as f64,
+                        price: 118.0,
+                    },
+                ],
+                None,
+            )
+            .unwrap();
+        assert!(engine.set_selected_series_group(series, &[series]));
+        let selected_before = engine.selection_anchor_identities().to_vec();
+        assert!(!selected_before.is_empty());
+
+        let crosshair_time = base + 155 * step;
+        assert!(engine.set_crosshair_position(115.0, crosshair_time as f64, series));
+
+        // Combined bulk merge: prepend 100 older bars (0..100), delete 20 bars AFTER visible
+        // window [350..370), and append 5 new bars (500..505).
+        let batch_t: Vec<f64> = (0..100)
+            .chain(500..505)
+            .map(|i| (base + i as i64 * step) as f64)
+            .collect();
+        let batch_v = vec![95.0; batch_t.len()];
+        let res = engine
+            .merge_series_history(
+                series,
+                &batch_t,
+                &batch_v,
+                &batch_v,
+                &batch_v,
+                &batch_v,
+                Some(((base + 350 * step) as f64, (base + 370 * step) as f64)),
+            )
+            .unwrap();
+        assert_eq!(res.reindex_count, 1);
+
+        // 1. Visible timestamp AND exact sub-pixel coordinate preserved.
+        let anchor_idx_after = engine.time_to_index(anchor_time as f64, false).unwrap();
+        assert_eq!(anchor_idx_after, anchor_idx_before + 100);
+        let anchor_x_after = engine.time_scale.index_to_coordinate(anchor_idx_after);
+        assert!(
+            (anchor_x_after - anchor_x_before).abs() < 1e-6,
+            "dpr={dpr}: visible timestamp moved from {anchor_x_before} to {anchor_x_after}"
+        );
+
+        // 2. Drawing anchors rebased to the exact underlying timestamps.
+        let drawing = engine.drawing(d_id).unwrap();
+        assert_eq!(
+            engine.data.merged_times()[drawing.points[0].logical.round() as usize],
+            draw_t1
+        );
+        assert_eq!(
+            engine.data.merged_times()[drawing.points[1].logical.round() as usize],
+            draw_t2
+        );
+
+        // 3. Selection anchors retain surviving timestamps and prune deleted ones.
+        let selected_after = engine.selection_anchor_identities();
+        assert!(
+            selected_after
+                .iter()
+                .all(|&t| !(base + 350 * step..base + 370 * step).contains(&t))
+        );
+        assert!(
+            selected_before
+                .iter()
+                .filter(|&&t| !(base + 350 * step..base + 370 * step).contains(&t))
+                .all(|t| selected_after.contains(t))
+        );
+
+        // 4. Crosshair stays anchored to the exact underlying bar.
+        let (cx, _) = engine.crosshair.expect("crosshair remains active");
+        let crosshair_idx_after = engine.time_scale.coordinate_to_index(cx);
+        assert_eq!(
+            engine.data.merged_times()[crosshair_idx_after as usize],
+            crosshair_time
+        );
+
+        // 5. Follow-latest mode: scroll to live edge and append new bars -> latest stays visible.
+        engine.time_scale.set_right_offset(0.0);
+        let live_tail_t = [(base + 505 * step) as f64, (base + 506 * step) as f64];
+        let live_tail_v = [130.0, 131.0];
+        let tail_res = engine
+            .merge_series_history(
+                series,
+                &live_tail_t,
+                &live_tail_v,
+                &live_tail_v,
+                &live_tail_v,
+                &live_tail_v,
+                None,
+            )
+            .unwrap();
+        assert_eq!(tail_res.reindex_count, 0);
+        let visible_after_live = engine.time_scale.visible_strict_range().unwrap();
+        assert!(
+            visible_after_live.contains(engine.time_scale.base_index()),
+            "follow-latest mode must keep the newest bar visible"
+        );
+    }
+}

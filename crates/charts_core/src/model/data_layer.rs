@@ -296,6 +296,8 @@ pub struct DataLayer {
     /// Inclusive whole-second visibility boundary supplied by the chart replay clock. Canonical
     /// rows remain retained; merged indices and public/derived views expose only this prefix.
     time_cutoff: Option<i64>,
+    /// Lifetime count of shared-timeline reindex passes executed by [`Self::reindex_all`].
+    reindex_count: u64,
 }
 
 /// Piecewise-linear old-to-new logical-index mapping through timestamps present in both unions.
@@ -304,6 +306,7 @@ pub struct DataLayer {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MergedTimeMapping {
     common_indices: Vec<(usize, usize)>,
+    has_common: bool,
 }
 
 impl MergedTimeMapping {
@@ -336,14 +339,23 @@ impl MergedTimeMapping {
                 }
             }
         }
-        if common_indices.is_empty()
+        let has_common = !common_indices.is_empty();
+        if !has_common
             || common_indices
                 .iter()
                 .all(|&(old_index, new_index)| old_index == new_index)
         {
             common_indices.clear();
         }
-        Self { common_indices }
+        Self {
+            common_indices,
+            has_common,
+        }
+    }
+
+    /// True when the old and new timelines shared at least one timestamp.
+    pub fn has_common(&self) -> bool {
+        self.has_common
     }
 
     pub fn map_logical(&self, logical: f64) -> f64 {
@@ -371,6 +383,42 @@ impl MergedTimeMapping {
         let fraction = (logical - old_left as f64) / (old_right - old_left) as f64;
         new_left as f64 + fraction * (new_right - new_left) as f64
     }
+
+    /// Return the first surviving common old logical index in `start..=end`, if one exists.
+    /// Used to anchor the viewport to an exact surviving visible timestamp across interior
+    /// insertions or deletions that touch the visible edge.
+    pub fn first_common_in(&self, start: usize, end: usize) -> Option<usize> {
+        if self.common_indices.is_empty() || start > end {
+            return None;
+        }
+        let upper = self
+            .common_indices
+            .partition_point(|&(old_index, _)| old_index < start);
+        let &(right_old, right_new) = self.common_indices.get(upper)?;
+        if upper > 0 {
+            let (left_old, left_new) = self.common_indices[upper - 1];
+            if right_old - left_old == right_new - left_new {
+                return Some(start);
+            }
+        }
+        (right_old <= end).then_some(right_old)
+    }
+}
+
+/// Summary of one [`DataLayer::merge_history`] operation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DataLayerMergeStats {
+    pub changed: bool,
+    pub first_affected_row: usize,
+    pub changed_start_time: Option<i64>,
+    pub changed_end_time: Option<i64>,
+    pub inserted: usize,
+    pub updated: usize,
+    pub deleted: usize,
+    pub whitespace: usize,
+    pub evicted: usize,
+    pub total_rows: usize,
+    pub timeline_changed: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -635,6 +683,11 @@ impl DataLayer {
     /// Monotonic identity for the complete merged timestamp sequence.
     pub fn time_points_generation(&self) -> u64 {
         self.time_points_generation
+    }
+
+    /// Lifetime count of shared-timeline reindex passes executed by this data layer.
+    pub fn reindex_count(&self) -> u64 {
+        self.reindex_count
     }
 
     /// Plot data for a live series. Unknown/stale ids safely read as an empty plot; callers that
@@ -1202,10 +1255,15 @@ impl DataLayer {
         debug_assert!(values.iter().all(|column| column.len() == times.len()));
 
         let affected = lower_bound(&self.series[slot].times, |&time| time < times[0]);
-        if self.series[slot]
-            .times
-            .last()
-            .is_none_or(|&last| times[0] >= last)
+        if self.time_cutoff.is_none()
+            && self.series[slot]
+                .times
+                .last()
+                .is_none_or(|&last| times[0] >= last)
+            && self
+                .merged_times
+                .last()
+                .is_none_or(|&merged_last| times[0] >= merged_last)
         {
             for row in 0..times.len() {
                 self.update_styled_impl(
@@ -1317,10 +1375,15 @@ impl DataLayer {
         debug_assert!(times.windows(2).all(|window| window[0] < window[1]));
 
         let affected = lower_bound(&self.series[slot].times, |&time| time < times[0]);
-        if self.series[slot]
-            .times
-            .last()
-            .is_none_or(|&last| times[0] >= last)
+        if self.time_cutoff.is_none()
+            && self.series[slot]
+                .times
+                .last()
+                .is_none_or(|&last| times[0] >= last)
+            && self
+                .merged_times
+                .last()
+                .is_none_or(|&merged_last| times[0] >= merged_last)
         {
             for (&time, &value) in times.iter().zip(values) {
                 self.update_styled_impl(id, time, [value; 4], [None; POINT_COLOR_CHANNELS], false);
@@ -1398,6 +1461,334 @@ impl DataLayer {
             .wrapping_add(new_time_points.saturating_sub(1) as u64);
         self.reindex_all();
         Some(affected)
+    }
+
+    /// Merge an ascending, unique batch into a series with optional half-open `[start, end)`
+    /// interval replacement (deleting omitted existing rows inside `[start, end)`), optional
+    /// per-row color channels, and optional retention `(max_points, keep_on_overflow)`.
+    ///
+    /// Tail-only appends/replace-last without deletion or eviction keep the O(1)-per-row fast path
+    /// with zero shared-timeline reindex. In-place value corrections without insertions or
+    /// deletions skip `rebuild_merged` and `reindex_all`. Historical prepends, interior inserts,
+    /// interval deletions, and split-timeline merges run one O(n + k) merge and at most one
+    /// shared-timeline reindex.
+    #[allow(clippy::too_many_arguments)]
+    pub fn merge_history(
+        &mut self,
+        id: SeriesId,
+        times: &[i64],
+        values: [&[f64]; 4],
+        colors: Option<[&[u32]; POINT_COLOR_CHANNELS]>,
+        replace_range: Option<(i64, i64)>,
+        retention: Option<(usize, usize)>,
+    ) -> Option<DataLayerMergeStats> {
+        let slot = self.materialize_time_alias(id)?;
+        debug_assert!(times.windows(2).all(|window| window[0] < window[1]));
+        debug_assert!(values.iter().all(|column| column.len() == times.len()));
+        if let Some(channels) = colors {
+            debug_assert!(
+                channels
+                    .iter()
+                    .all(|channel| channel.is_empty() || channel.len() == times.len())
+            );
+        }
+
+        let range = replace_range.filter(|&(start, end)| start < end);
+        let old_len = self.series[slot].times.len();
+        let (range_start_idx, range_end_idx) = match range {
+            Some((start, end)) => {
+                let s = &self.series[slot].times;
+                (lower_bound(s, |&t| t < start), lower_bound(s, |&t| t < end))
+            }
+            None => (0, 0),
+        };
+        let has_range_rows = range_start_idx < range_end_idx;
+
+        if times.is_empty() && !has_range_rows {
+            return Some(DataLayerMergeStats {
+                total_rows: old_len,
+                ..Default::default()
+            });
+        }
+
+        let whitespace = (0..times.len())
+            .filter(|&row| {
+                super::data_validation::is_whitespace_values([
+                    values[0][row],
+                    values[1][row],
+                    values[2][row],
+                    values[3][row],
+                ])
+            })
+            .count();
+
+        // Check if the O(1)-per-row tail fast path applies:
+        // - no replay cutoff active
+        // - non-empty batch starting at or after both this series' last time and the merged max
+        // - no existing row inside `replace_range` will be deleted
+        // - resulting row count will not exceed retention cap
+        let series_last = self.series[slot].times.last().copied();
+        let tail_only = self.time_cutoff.is_none()
+            && !times.is_empty()
+            && series_last.is_none_or(|last| times[0] >= last)
+            && self
+                .merged_times
+                .last()
+                .is_none_or(|&merged_last| times[0] >= merged_last);
+        let range_deletes_none = !has_range_rows
+            || (tail_only
+                && range_end_idx == old_len
+                && range_start_idx + 1 == range_end_idx
+                && series_last == Some(times[0]));
+        if tail_only && range_deletes_none {
+            let replaces_last = series_last == Some(times[0]);
+            let resulting_len = old_len + times.len() - usize::from(replaces_last);
+            let within_cap = retention.is_none_or(|(cap, _)| resulting_len <= cap);
+            if within_cap {
+                let affected = lower_bound(&self.series[slot].times, |&t| t < times[0]);
+                if let Some(channels) = colors {
+                    let s = &mut self.series[slot];
+                    for (channel_idx, incoming) in channels.iter().enumerate() {
+                        if !incoming.is_empty() && s.point_colors[channel_idx].is_empty() {
+                            s.point_colors[channel_idx] = vec![POINT_COLOR_ABSENT; old_len];
+                        }
+                    }
+                }
+                for row in 0..times.len() {
+                    let row_colors = colors.map_or([None; POINT_COLOR_CHANNELS], |channels| {
+                        std::array::from_fn(|channel_idx| {
+                            let channel = channels[channel_idx];
+                            if channel.is_empty() {
+                                None
+                            } else {
+                                let c = channel[row];
+                                (c != POINT_COLOR_ABSENT).then_some(c)
+                            }
+                        })
+                    });
+                    self.update_styled_impl(
+                        id,
+                        times[row],
+                        [
+                            values[0][row],
+                            values[1][row],
+                            values[2][row],
+                            values[3][row],
+                        ],
+                        row_colors,
+                        false,
+                    );
+                }
+                let series = &mut self.series[slot];
+                series.rebuild_lod_range(affected..series.values.len());
+                let updated = usize::from(replaces_last);
+                let inserted = times.len() - updated;
+                return Some(DataLayerMergeStats {
+                    changed: true,
+                    first_affected_row: affected,
+                    changed_start_time: times.first().copied(),
+                    changed_end_time: times.last().copied(),
+                    inserted,
+                    updated,
+                    deleted: 0,
+                    whitespace,
+                    evicted: 0,
+                    total_rows: series.times.len(),
+                    timeline_changed: inserted > 0,
+                });
+            }
+        }
+
+        // General O(n + k) two-pointer merge with half-open interval deletion and optional
+        // retention eviction before the single merged-timeline rebuild/reindex pass.
+        let old = &self.series[slot];
+        let keep_single = matches!(old.values, SeriesValues::Single(_))
+            && values[0] == values[1]
+            && values[0] == values[2]
+            && values[0] == values[3];
+        let old_values = old.values.columns();
+        let capacity = old.times.len() + times.len();
+        let mut merged_times = Vec::with_capacity(capacity);
+        let mut merged_single = if keep_single {
+            Vec::with_capacity(capacity)
+        } else {
+            Vec::new()
+        };
+        let mut merged_ohlc: [Vec<f64>; 4] = if keep_single {
+            std::array::from_fn(|_| Vec::new())
+        } else {
+            std::array::from_fn(|_| Vec::with_capacity(capacity))
+        };
+        let keep_color_channel: [bool; POINT_COLOR_CHANNELS] = std::array::from_fn(|channel_idx| {
+            !old.point_colors[channel_idx].is_empty()
+                || colors.is_some_and(|channels| !channels[channel_idx].is_empty())
+        });
+        let mut merged_colors: [Vec<u32>; POINT_COLOR_CHANNELS] =
+            std::array::from_fn(|channel_idx| {
+                if keep_color_channel[channel_idx] {
+                    Vec::with_capacity(capacity)
+                } else {
+                    Vec::new()
+                }
+            });
+
+        let mut old_row = 0usize;
+        let mut new_row = 0usize;
+        let mut inserted = 0usize;
+        let mut updated = 0usize;
+        let mut deleted = 0usize;
+        let mut first_affected_row = usize::MAX;
+        let mut last_affected_row = 0usize;
+        let mut changed_start: Option<i64> = None;
+        let mut changed_end: Option<i64> = None;
+
+        let record_time = |t: i64, start: &mut Option<i64>, end: &mut Option<i64>| {
+            *start = Some(start.map_or(t, |cur| cur.min(t)));
+            *end = Some(end.map_or(t, |cur| cur.max(t)));
+        };
+
+        while old_row < old.times.len() || new_row < times.len() {
+            let take_new = old_row == old.times.len()
+                || (new_row < times.len() && times[new_row] <= old.times[old_row]);
+            if take_new {
+                let replaces = old_row < old.times.len() && times[new_row] == old.times[old_row];
+                let out_idx = merged_times.len();
+                let t = times[new_row];
+                first_affected_row = first_affected_row.min(out_idx);
+                last_affected_row = out_idx;
+                record_time(t, &mut changed_start, &mut changed_end);
+                merged_times.push(t);
+                if keep_single {
+                    merged_single.push(values[3][new_row]);
+                } else {
+                    for (column, source) in merged_ohlc.iter_mut().zip(values) {
+                        column.push(source[new_row]);
+                    }
+                }
+                for channel_idx in 0..POINT_COLOR_CHANNELS {
+                    if keep_color_channel[channel_idx] {
+                        let color = colors
+                            .and_then(|channels| channels[channel_idx].get(new_row).copied())
+                            .unwrap_or(POINT_COLOR_ABSENT);
+                        merged_colors[channel_idx].push(color);
+                    }
+                }
+                if replaces {
+                    updated += 1;
+                    old_row += 1;
+                } else {
+                    inserted += 1;
+                }
+                new_row += 1;
+            } else {
+                let t = old.times[old_row];
+                if range.is_some_and(|(start, end)| t >= start && t < end) {
+                    first_affected_row = first_affected_row.min(merged_times.len());
+                    record_time(t, &mut changed_start, &mut changed_end);
+                    deleted += 1;
+                    old_row += 1;
+                    continue;
+                }
+                merged_times.push(t);
+                if keep_single {
+                    merged_single.push(old_values[3][old_row]);
+                } else {
+                    for (column, source) in merged_ohlc.iter_mut().zip(old_values) {
+                        column.push(source[old_row]);
+                    }
+                }
+                for channel_idx in 0..POINT_COLOR_CHANNELS {
+                    if keep_color_channel[channel_idx] {
+                        let color = old.point_colors[channel_idx]
+                            .get(old_row)
+                            .copied()
+                            .unwrap_or(POINT_COLOR_ABSENT);
+                        merged_colors[channel_idx].push(color);
+                    }
+                }
+                old_row += 1;
+            }
+        }
+
+        let mut evicted = 0usize;
+        if let Some((max_points, keep)) = retention
+            && merged_times.len() > max_points
+        {
+            let keep = keep.min(max_points);
+            let drop = merged_times.len() - keep;
+            if let Some(&first_evicted) = merged_times.first() {
+                record_time(first_evicted, &mut changed_start, &mut changed_end);
+            }
+            if let Some(&last_evicted) = merged_times.get(drop - 1) {
+                record_time(last_evicted, &mut changed_start, &mut changed_end);
+            }
+            merged_times.drain(..drop);
+            if keep_single {
+                merged_single.drain(..drop);
+            } else {
+                for column in &mut merged_ohlc {
+                    column.drain(..drop);
+                }
+            }
+            for channel in &mut merged_colors {
+                if !channel.is_empty() {
+                    channel.drain(..drop);
+                }
+            }
+            evicted = drop;
+            first_affected_row = 0;
+        }
+
+        let changed = inserted > 0 || updated > 0 || deleted > 0 || evicted > 0;
+        if !changed {
+            return Some(DataLayerMergeStats {
+                total_rows: old_len,
+                ..Default::default()
+            });
+        }
+
+        let timeline_changed = inserted > 0 || deleted > 0 || evicted > 0;
+        let total_rows = merged_times.len();
+        let series = &mut self.series[slot];
+        series.times = merged_times;
+        series.values = if keep_single {
+            SeriesValues::Single(merged_single)
+        } else {
+            SeriesValues::Ohlc(merged_ohlc)
+        };
+        series.point_colors = merged_colors;
+        if timeline_changed {
+            series.rebuild_lod();
+        } else if first_affected_row <= last_affected_row && last_affected_row < total_rows {
+            series.rebuild_lod_range(first_affected_row..last_affected_row + 1);
+            series.plot.invalidate_min_max_cache();
+        }
+        series.generation = series
+            .generation
+            .wrapping_add((inserted + updated + deleted + evicted).max(1) as u64);
+
+        if timeline_changed {
+            self.rebuild_merged();
+            self.reindex_all();
+        }
+
+        Some(DataLayerMergeStats {
+            changed: true,
+            first_affected_row: if first_affected_row == usize::MAX {
+                total_rows
+            } else {
+                first_affected_row.min(total_rows)
+            },
+            changed_start_time: changed_start,
+            changed_end_time: changed_end,
+            inserted,
+            updated,
+            deleted,
+            whitespace,
+            evicted,
+            total_rows,
+            timeline_changed,
+        })
     }
 
     /// Remove the last `count` rows of a series (reference `popSeriesData`, data-layer.ts:338-383):
@@ -1550,6 +1941,7 @@ impl DataLayer {
     }
 
     fn reindex_all(&mut self) {
+        self.reindex_count = self.reindex_count.wrapping_add(1);
         // Reindex owned timelines first. Aliased outputs copy a range from their ultimate owned
         // source, so they retain no mapping allocation when that source is dense.
         let merged = &self.merged_times;

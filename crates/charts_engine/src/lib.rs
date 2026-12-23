@@ -323,9 +323,10 @@ pub use charts_core::language::ChartLanguage;
 use charts_core::model::data_layer::{
     DataLayer, DataLayerMemoryUsage, MergedTimeMapping, SeriesId, SeriesIdError,
 };
+pub use charts_core::model::data_validation::{HistoryRange, validate_history_range};
 use charts_core::model::data_validation::{
-    ValidationError, ValidationReport, sanitize_ohlc, sanitize_ohlc_styled, sanitize_point,
-    validate_timestamp,
+    SanitizedOhlc, ValidationError, ValidationReport, sanitize_ohlc, sanitize_ohlc_styled,
+    sanitize_point, validate_timestamp,
 };
 use charts_core::model::magnet::CrosshairMode;
 use charts_core::model::plot_list::{MismatchDirection, PlotValueIndex};
@@ -359,6 +360,65 @@ pub(crate) type SequenceProjectionColumns = (
     Vec<f64>,
     Vec<f64>,
 );
+
+/// Structured ingestion diagnostics attached to a [`HistoryMergeResult`] when any row was
+/// repaired, deduplicated, reordered, dropped, or carried an OHLC semantic anomaly.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct HistoryMergeDiagnostics {
+    pub status: String,
+    pub accepted: usize,
+    pub dropped_invalid: usize,
+    pub dropped_non_finite: usize,
+    pub dropped_out_of_range: usize,
+    pub deduplicated: usize,
+    pub reordered: bool,
+    pub semantic_anomalies: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+impl HistoryMergeDiagnostics {
+    pub fn from_report(report: &ValidationReport) -> Option<Self> {
+        if report.is_clean() {
+            return None;
+        }
+        let rejected = report.accepted == 0 && report.dropped_invalid > 0;
+        Some(Self {
+            status: if rejected {
+                "rejected".to_string()
+            } else {
+                "accepted_with_diagnostics".to_string()
+            },
+            accepted: report.accepted,
+            dropped_invalid: report.dropped_invalid,
+            dropped_non_finite: report.dropped_non_finite,
+            dropped_out_of_range: report.dropped_out_of_range,
+            deduplicated: report.dropped_duplicate,
+            reordered: report.reordered,
+            semantic_anomalies: report.semantic_anomalies,
+            reason: rejected.then(|| {
+                "all supplied rows contained non-finite or out-of-range values".to_string()
+            }),
+        })
+    }
+}
+
+/// Summary returned by [`ChartEngine::merge_series_history`] and
+/// [`ChartEngine::merge_series_history_styled`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct HistoryMergeResult {
+    pub changed: bool,
+    pub changed_start_time: Option<i64>,
+    pub changed_end_time: Option<i64>,
+    pub inserted: usize,
+    pub updated: usize,
+    pub deleted: usize,
+    pub whitespace: usize,
+    pub evicted: usize,
+    pub total_rows: usize,
+    pub reindex_count: usize,
+    pub diagnostics: Option<HistoryMergeDiagnostics>,
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EngineMemoryUsage {
@@ -4657,6 +4717,171 @@ impl ChartEngine {
         accepted
     }
 
+    /// Lifetime count of shared-timeline reindex passes executed by the engine's data layer.
+    pub fn data_reindex_count(&self) -> u64 {
+        self.data.reindex_count()
+    }
+
+    /// Bulk historical merge for parallel UTC-seconds OHLC columns with an optional half-open
+    /// `[start, end)` replacement interval. Supports prepending older history, timestamp upserts,
+    /// interior corrections, explicit whitespace (`NaN` rows), and interval deletion while
+    /// preserving the existing tail append/replace-last fast path and reindexing the shared
+    /// timeline at most once per transaction.
+    #[allow(clippy::too_many_arguments)]
+    pub fn merge_series_history(
+        &mut self,
+        id: SeriesId,
+        times: &[f64],
+        open: &[f64],
+        high: &[f64],
+        low: &[f64],
+        close: &[f64],
+        replace_range: Option<(f64, f64)>,
+    ) -> Result<HistoryMergeResult, ValidationError> {
+        self.validate_series_id(id).map_err(|error| match error {
+            SeriesIdError::Unknown(id) => ValidationError::UnknownSeries(id),
+            SeriesIdError::Stale(id) => ValidationError::StaleSeries(id),
+        })?;
+        if self.is_source_owned_series(id) {
+            return Err(ValidationError::UnsupportedSeriesData(id));
+        }
+        let range = replace_range
+            .map(|(start, end)| validate_history_range(start, end))
+            .transpose()?;
+        let input_len = times.len();
+        let sanitized = sanitize_ohlc(times, open, high, low, close)?;
+        self.merge_series_history_sanitized(id, sanitized, None, range, input_len)
+    }
+
+    /// [`Self::merge_series_history`] with per-row body/wick/border color channels carried
+    /// through the same validation, stable sort, and last-wins deduplication pipeline.
+    #[allow(clippy::too_many_arguments)]
+    pub fn merge_series_history_styled(
+        &mut self,
+        id: SeriesId,
+        times: &[f64],
+        open: &[f64],
+        high: &[f64],
+        low: &[f64],
+        close: &[f64],
+        colors: [Option<Vec<u32>>; 3],
+        replace_range: Option<(f64, f64)>,
+    ) -> Result<HistoryMergeResult, ValidationError> {
+        self.validate_series_id(id).map_err(|error| match error {
+            SeriesIdError::Unknown(id) => ValidationError::UnknownSeries(id),
+            SeriesIdError::Stale(id) => ValidationError::StaleSeries(id),
+        })?;
+        if self.is_source_owned_series(id) {
+            return Err(ValidationError::UnsupportedSeriesData(id));
+        }
+        let range = replace_range
+            .map(|(start, end)| validate_history_range(start, end))
+            .transpose()?;
+        let input_len = times.len();
+        let styled = sanitize_ohlc_styled(times, open, high, low, close, colors)?;
+        self.merge_series_history_sanitized(id, styled.data, Some(styled.colors), range, input_len)
+    }
+
+    /// Apply an already validated and sanitized bulk history batch to `id`.
+    pub fn merge_series_history_sanitized(
+        &mut self,
+        id: SeriesId,
+        sanitized: SanitizedOhlc,
+        colors: Option<[Vec<u32>; 3]>,
+        replace_range: Option<HistoryRange>,
+        input_len: usize,
+    ) -> Result<HistoryMergeResult, ValidationError> {
+        self.validate_series_id(id).map_err(|error| match error {
+            SeriesIdError::Unknown(id) => ValidationError::UnknownSeries(id),
+            SeriesIdError::Stale(id) => ValidationError::StaleSeries(id),
+        })?;
+        if self.is_source_owned_series(id) {
+            return Err(ValidationError::UnsupportedSeriesData(id));
+        }
+        let diagnostics = HistoryMergeDiagnostics::from_report(&sanitized.report);
+        let existing_rows = self
+            .data
+            .series_data(id)
+            .map_or(0, |(existing_times, _)| existing_times.len());
+        // If a non-empty batch had every row rejected for invalid/out-of-range values, leave
+        // chart state (and any replace_range) completely untouched.
+        if input_len > 0 && sanitized.report.accepted == 0 && sanitized.report.dropped_invalid > 0 {
+            return Ok(HistoryMergeResult {
+                changed: false,
+                total_rows: existing_rows,
+                diagnostics,
+                ..Default::default()
+            });
+        }
+
+        let retention = self.series_max_points(id).map(|max_points| {
+            let margin = (max_points / CAP_TRIM_MARGIN_DIVISOR).min(max_points);
+            (max_points, max_points - margin)
+        });
+        let color_slices = colors.as_ref().map(|channels| {
+            [
+                channels[0].as_slice(),
+                channels[1].as_slice(),
+                channels[2].as_slice(),
+            ]
+        });
+        let previous_generation = self.data.series_generation(id).unwrap_or(0);
+        let reindex_before = self.data.reindex_count();
+        let Some(stats) = self.data.merge_history(
+            id,
+            &sanitized.times,
+            [
+                &sanitized.open,
+                &sanitized.high,
+                &sanitized.low,
+                &sanitized.close,
+            ],
+            color_slices,
+            replace_range.map(|range| (range.start, range.end)),
+            retention,
+        ) else {
+            return Err(ValidationError::StaleSeries(id));
+        };
+
+        if stats.changed {
+            self.invalidate_frame_series(id);
+            if stats.evicted > 0 {
+                self.trim_feature_rows_front(id, stats.total_rows);
+            }
+            self.sync_time_points();
+            self.update_indicators_after_change(
+                id,
+                IndicatorChange {
+                    from: if stats.evicted > 0 || stats.timeline_changed {
+                        0
+                    } else {
+                        stats.first_affected_row
+                    },
+                    previous_generation,
+                    full_replace: stats.evicted > 0 || stats.timeline_changed,
+                },
+            );
+            if stats.timeline_changed {
+                self.invalidate_frame_all();
+            }
+        }
+
+        let reindex_count = self.data.reindex_count().saturating_sub(reindex_before) as usize;
+        Ok(HistoryMergeResult {
+            changed: stats.changed,
+            changed_start_time: stats.changed_start_time,
+            changed_end_time: stats.changed_end_time,
+            inserted: stats.inserted,
+            updated: stats.updated,
+            deleted: stats.deleted,
+            whitespace: stats.whitespace,
+            evicted: stats.evicted,
+            total_rows: stats.total_rows,
+            reindex_count,
+            diagnostics,
+        })
+    }
+
     /// Install an already sanitized ascending/unique batch. This is the WASM typed-array fast
     /// path: the data layer merges once, time state synchronizes once, and each dependent
     /// indicator advances once from the earliest affected row.
@@ -6723,23 +6948,34 @@ impl ChartEngine {
     }
 
     fn sync_time_points(&mut self) {
+        // `coordinate_to_float_index(x)` returns the cell-boundary coordinate `logical - 0.5`
+        // (so `.ceil()` maps `[L - 0.5, L + 0.5)` to bar `L`); adding 0.5 recovers the exact
+        // bar-center logical inverse of `logical_to_coordinate`.
+        let old_crosshair_logical = self
+            .crosshair
+            .filter(|_| !self.time_scale.is_empty())
+            .map(|(x, _)| self.time_scale.coordinate_to_float_index(x) + 0.5);
+        let old_points_len = self.time_scale.points_len();
         let merged_time_mapping = self.data.take_merged_time_mapping();
         let sequence_changed =
             self.data.time_points_generation() != self.synced_time_points_generation;
         if sequence_changed {
             self.invalidate_frame_scene();
         }
-        if let Some(mapping) = self.pending_sequence_mapping.take() {
-            self.rebase_drawing_logicals_sequence(&mapping);
+        let applied_sequence_mapping = self.pending_sequence_mapping.take();
+        if let Some(mapping) = applied_sequence_mapping.as_ref() {
+            self.rebase_drawing_logicals_sequence(mapping);
         } else if let Some(mapping) = merged_time_mapping.as_ref() {
             self.rebase_drawing_logicals(mapping);
         }
         self.resolve_pending_drawing_times();
-        // Port of reference `ChartModel.updateTimeScale` (chart-model.ts:953-984): decide the
-        // right-offset compensation BEFORE the new points/base index land on the scale.
+        // Port of reference `ChartModel.updateTimeScale` (chart-model.ts:953-984), generalized
+        // with `MergedTimeMapping` so reading older history preserves both the visible timestamp
+        // and its exact sub-pixel coordinate across prepends, interior inserts, and deletions.
         let old_first_time = self.synced_first_time;
         let new_first_time = self.data.merged_times().first().copied();
         let current_base_index = self.time_scale.base_index();
+        let visible_logical = self.time_scale.visible_logical_range();
         let visible_bars = self.time_scale.visible_strict_range();
         let has_sequence_axis = self.sequence_points().is_some();
         // When a bar-sequence axis (Renko, Kagi, Point & Figure, Line Break, or non-time
@@ -6760,30 +6996,44 @@ impl ChartEngine {
             self.data.time_points_generation() == self.synced_time_points_generation;
         let replaced_existing_whitespace = points_unchanged;
 
-        if let (Some(visible_bars), Some(old_first), Some(new_first)) =
-            (visible_bars, old_first_time, new_first_time)
+        let mut right_offset_delta = 0.0;
+        if let (Some(visible_bars), Some(visible_logical), Some(new_base)) =
+            (visible_bars, visible_logical, new_base_index)
+            && old_points_len > 0
         {
             let is_last_series_bar_visible = visible_bars.contains(current_base_index);
-            let is_left_bar_shift_to_left = old_first > new_first;
-            let is_series_points_added =
-                new_base_index.is_some_and(|new_base| new_base > current_base_index);
-            let is_series_points_added_to_right =
-                is_series_points_added && !is_left_bar_shift_to_left;
-
             let allow_shift_when_replacing_whitespace = self
                 .time_scale
                 .options()
                 .allow_shift_visible_range_on_whitespace_replacement;
-            let need_shift_visible_range_on_new_bar = is_last_series_bar_visible
+            let follow_latest = is_last_series_bar_visible
                 && (!replaced_existing_whitespace || allow_shift_when_replacing_whitespace)
                 && self.time_scale.options().shift_visible_range_on_new_bar;
-            if is_series_points_added_to_right
-                && !need_shift_visible_range_on_new_bar
-                && let Some(new_base_index) = new_base_index
-            {
-                let compensation_shift = new_base_index - current_base_index;
-                self.time_scale
-                    .set_right_offset(self.time_scale.right_offset() - compensation_shift as f64);
+
+            if !follow_latest {
+                if let Some(mapping) = merged_time_mapping.as_ref().filter(|m| m.has_common()) {
+                    let vis_left = visible_bars.left().max(0) as usize;
+                    let vis_right = visible_bars
+                        .right()
+                        .clamp(0, old_points_len.saturating_sub(1) as i64)
+                        as usize;
+                    let anchor_old = mapping
+                        .first_common_in(vis_left, vis_right)
+                        .map(|idx| idx as f64)
+                        .unwrap_or_else(|| {
+                            visible_logical.left().clamp(0.0, current_base_index as f64)
+                        });
+                    let anchor_new = mapping.map_logical(anchor_old);
+                    right_offset_delta =
+                        (anchor_new - anchor_old) - (new_base - current_base_index) as f64;
+                } else if let (Some(old_first), Some(new_first)) = (old_first_time, new_first_time)
+                {
+                    let is_left_bar_shift_to_left = old_first > new_first;
+                    let is_series_points_added = new_base > current_base_index;
+                    if is_series_points_added && !is_left_bar_shift_to_left {
+                        right_offset_delta = -((new_base - current_base_index) as f64);
+                    }
+                }
             }
         }
 
@@ -6852,12 +7102,33 @@ impl ChartEngine {
         }
         // Future projection points are labels only. Keeping the core point count at canonical data
         // length preserves fit-content, scrolling clamps, base-index semantics and whitespace data.
-        self.time_scale.set_points_len(if has_sequence_axis {
-            self.synced_points_len
-        } else {
-            data_times_len
-        });
-        self.time_scale.set_base_index(new_base_index);
+        self.time_scale.update_timeline(
+            if has_sequence_axis {
+                self.synced_points_len
+            } else {
+                data_times_len
+            },
+            new_base_index,
+            right_offset_delta,
+        );
+        if let (Some(old_logical), Some((_, y))) = (old_crosshair_logical, self.crosshair) {
+            let mapped_logical = applied_sequence_mapping
+                .as_ref()
+                .map(|mapping| mapping.map_logical(old_logical))
+                .or_else(|| {
+                    merged_time_mapping
+                        .as_ref()
+                        .filter(|mapping| mapping.has_common())
+                        .map(|mapping| mapping.map_logical(old_logical))
+                });
+            if let Some(new_logical) = mapped_logical {
+                let new_x = self.time_scale.logical_to_coordinate(new_logical);
+                if new_x.is_finite() {
+                    self.crosshair = Some((new_x, y));
+                    self.invalidate_frame_overlay();
+                }
+            }
+        }
         if merged_time_mapping.is_some() {
             self.refresh_drawing_pixel_baselines();
             self.drawing_baselines_need_frame_refresh = true;

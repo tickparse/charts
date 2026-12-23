@@ -23,7 +23,10 @@ The supported root surface is:
 - pane-local named price scales through `chart.add_price_scale()`, `chart.price_scales()`,
   `chart.move_price_scale()`, `chart.remove_price_scale()`, arbitrary string IDs in
   `chart.price_scale()`/`pane.price_scale()`, and series scale identity/rebinding;
-- built-in series, indicators, drawing kinds, options, themes, data ingestion, interactions,
+- built-in series, indicators, drawing kinds, options, themes, data ingestion (including bulk
+  historical merge/prepend/interval-replacement via `series.merge_history` /
+  `series.merge_history_typed` and camelCase aliases `mergeHistory` / `mergeHistoryTyped`,
+  returning structured changed bounds, counts, reindex telemetry, and diagnostics), interactions,
   subscriptions, screenshots, and lifecycle operations declared by those handles;
 - Long Position and Short Position drawings through the canonical `drawing_kind` values
   `"long_position"` and `"short_position"`; each stores three editable anchors in entry, target,

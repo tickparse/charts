@@ -192,6 +192,36 @@ pub enum ValidationError {
         channel: &'static str,
         colors: usize,
     },
+    /// A half-open replacement range bound failed the whole-UTC-seconds timestamp contract.
+    InvalidRangeBound {
+        bound: &'static str,
+        error: TimestampError,
+    },
+    /// A half-open replacement range had `start > end`.
+    ReversedRange { start: i64, end: i64 },
+}
+
+/// Validated half-open replacement interval `[start, end)` in whole UTC seconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HistoryRange {
+    pub start: i64,
+    pub end: i64,
+}
+
+/// Validate a half-open `[start, end)` replacement interval before any mutation.
+pub fn validate_history_range(start: f64, end: f64) -> Result<HistoryRange, ValidationError> {
+    let start = validate_timestamp(start).map_err(|error| ValidationError::InvalidRangeBound {
+        bound: "start",
+        error,
+    })?;
+    let end = validate_timestamp(end).map_err(|error| ValidationError::InvalidRangeBound {
+        bound: "end",
+        error,
+    })?;
+    if start > end {
+        return Err(ValidationError::ReversedRange { start, end });
+    }
+    Ok(HistoryRange { start, end })
 }
 
 impl core::fmt::Display for ValidationError {
@@ -223,6 +253,13 @@ impl core::fmt::Display for ValidationError {
             } => write!(
                 f,
                 "point-color channel must match the row count (channel={channel}, times={times}, colors={colors})"
+            ),
+            ValidationError::InvalidRangeBound { bound, error } => {
+                write!(f, "invalid replace_range {bound}: {error}")
+            }
+            ValidationError::ReversedRange { start, end } => write!(
+                f,
+                "invalid replace_range: start ({start}) must be <= end ({end})"
             ),
         }
     }

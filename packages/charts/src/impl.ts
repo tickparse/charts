@@ -39,7 +39,7 @@ import type {
   layout_accessibility_snapshot, layout_hit, layout_input, layout_series_api, layout_series_kind, layout_series_options,
   box_plot_row, bubble_columns, bubble_row, bullet_row, category_box_columns, category_bullet_columns, category_waterfall_columns, waterfall_row, category_error_columns, category_heatmap_columns, category_range_columns, category_xy_columns, numeric_error_columns, numeric_heatmap_columns, numeric_range_columns, numeric_xy_columns,
   error_bar_row, general_matrix_columns, heatmap_grid_row, histogram_columns, histogram_row, matrix_row, range_area_row, temporal_error_columns, temporal_heatmap_columns, temporal_range_columns, temporal_xy_columns,
-  ingestion_diagnostics,
+  ingestion_diagnostics, history_merge_options, history_merge_result,
   handle_scale_options, handle_scroll_options, indicator_info, indicator_input_source, indicator_kind, indicator_output_style, indicator_schema, kinetic_scroll_options,   last_value_data, localization_options, logical_range,
   mismatch_direction, mouse_event_handler, mouse_event_params, ohlc_columns, ohlc_data, options_change_handler, pane_api, pane_geometry, price_line_api, price_line_options,
   persistence_restore_result, price_range, price_scale_api, price_scale_create_options,
@@ -470,6 +470,28 @@ function timestamp_rejection_reason(time: number): string | null {
     ? ""
     : `; the value appears to be ${unit}, convert it to UTC seconds before ingestion (timestamps are not auto-converted)`;
   return `invalid timestamp: ${expected}; received a value outside the supported range${hint}`;
+}
+
+function parse_history_replace_range(
+  options: history_merge_options | undefined,
+  strict_numeric_seconds: boolean,
+): [number | undefined, number | undefined] {
+  if (options === undefined) return [undefined, undefined];
+  if (typeof options !== "object" || options === null) {
+    throw new ChartError("invalid_options", "history merge options must be an object");
+  }
+  const range = options.replace_range;
+  if (range === undefined) return [undefined, undefined];
+  if (typeof range !== "object" || range === null || !("start" in range) || !("end" in range)) {
+    throw new ChartError("invalid_options", "replace_range must be an object with start and end");
+  }
+  if (strict_numeric_seconds) {
+    if (typeof range.start !== "number" || typeof range.end !== "number") {
+      throw new ChartError("invalid_options", "merge_history_typed replace_range bounds must be numeric UTC seconds");
+    }
+    return [range.start, range.end];
+  }
+  return [time_to_utc_seconds(range.start), time_to_utc_seconds(range.end)];
 }
 
 function pack(data: readonly series_data[]): {
@@ -2120,6 +2142,8 @@ class series_impl implements series_api {
   setData(...args: Parameters<series_api["set_data"]>): void { this.set_data(...args); }
   setDataTyped(...args: Parameters<series_api["set_data_typed"]>): void { this.set_data_typed(...args); }
   updateTyped(...args: Parameters<series_api["update_typed"]>): void { this.update_typed(...args); }
+  mergeHistory(...args: Parameters<series_api["merge_history"]>): history_merge_result { return this.merge_history(...args); }
+  mergeHistoryTyped(...args: Parameters<series_api["merge_history_typed"]>): history_merge_result { return this.merge_history_typed(...args); }
   applyOptions(...args: Parameters<series_api["apply_options"]>): void { this.apply_options(...args); }
   moveToPane(...args: Parameters<series_api["move_to_pane"]>): void { this.move_to_pane(...args); }
   priceScale(): price_scale_api { return this.price_scale(); }
@@ -2206,6 +2230,87 @@ class series_impl implements series_api {
     if (this.chart.countdown_series_present) this.chart.sync_countdown_timer();
     this.chart.schedule_repaint();
     for (const handler of this.data_changed_subs) handler("update");
+  }
+
+  merge_history(data: readonly series_data[], options?: history_merge_options): history_merge_result {
+    this.assert_live();
+    const [range_start, range_end] = parse_history_replace_range(options, false);
+    const p = pack(data);
+    return this.execute_history_merge(
+      p.times, p.open, p.high, p.low, p.close,
+      p.body_colors, p.wick_colors, p.border_colors,
+      range_start, range_end,
+    );
+  }
+
+  merge_history_typed(columns: ohlc_columns, options?: history_merge_options): history_merge_result {
+    this.assert_live();
+    const [range_start, range_end] = parse_history_replace_range(options, true);
+    if (
+      !(columns.times instanceof Float64Array) ||
+      !(columns.open instanceof Float64Array) ||
+      !(columns.high instanceof Float64Array) ||
+      !(columns.low instanceof Float64Array) ||
+      !(columns.close instanceof Float64Array)
+    ) {
+      throw new ChartError("invalid_data", "merge_history_typed requires Float64Array columns for times, open, high, low, and close");
+    }
+    return this.execute_history_merge(
+      columns.times, columns.open, columns.high, columns.low, columns.close,
+      undefined, undefined, undefined,
+      range_start, range_end,
+    );
+  }
+
+  private execute_history_merge(
+    times: Float64Array,
+    open: Float64Array,
+    high: Float64Array,
+    low: Float64Array,
+    close: Float64Array,
+    body_colors: Uint32Array | undefined,
+    wick_colors: Uint32Array | undefined,
+    border_colors: Uint32Array | undefined,
+    range_start: number | undefined,
+    range_end: number | undefined,
+  ): history_merge_result {
+    let raw: string;
+    try {
+      raw = this.chart.wasm.merge_series_history_typed(
+        this.id, times, open, high, low, close,
+        body_colors, wick_colors, border_colors,
+        range_start, range_end,
+      );
+    } catch (error) {
+      const text = typeof error === "string" ? error : error instanceof Error ? error.message : String(error);
+      try {
+        const parsed = JSON.parse(text) as {
+          code?: ChartErrorCode;
+          message?: string;
+          diagnostics?: ingestion_diagnostics | null;
+        };
+        if (parsed.diagnostics !== undefined) {
+          this.last_ingestion = parsed.diagnostics;
+        }
+        throw new ChartError(parsed.code ?? "invalid_data", parsed.message ?? text);
+      } catch (inner) {
+        if (inner instanceof ChartError) throw inner;
+        throw new ChartError("invalid_data", text);
+      }
+    }
+    const result = JSON.parse(raw) as history_merge_result;
+    this.last_ingestion = result.diagnostics;
+    if (!result.changed) return result;
+    const structural = result.deleted > 0 || result.evicted > 0 || result.reindex_count > 0;
+    if (this.chart.countdown_series_present || structural) this.chart.sync_countdown_timer();
+    if (structural) {
+      this.chart.repaint();
+      for (const handler of this.data_changed_subs) handler("full");
+    } else {
+      this.chart.schedule_repaint();
+      for (const handler of this.data_changed_subs) handler("update");
+    }
+    return result;
   }
 
   /**
@@ -3229,6 +3334,16 @@ class custom_series_impl extends series_impl {
     throw new ChartError("unsupported_operation", "update_typed() does not apply to a custom series");
   }
 
+  merge_history(): history_merge_result {
+    this.assert_live();
+    throw new ChartError("unsupported_operation", "merge_history() does not apply to a custom series");
+  }
+
+  merge_history_typed(): history_merge_result {
+    this.assert_live();
+    throw new ChartError("unsupported_operation", "merge_history_typed() does not apply to a custom series");
+  }
+
   set_ring_source(): void {
     // A ring carries OHLC rows; a custom series' values live in its host-side pane view.
     this.assert_live();
@@ -3312,6 +3427,22 @@ class feature_series_impl extends series_impl {
     throw new ChartError(
       "unsupported_operation",
       "update_typed() does not apply to structured advanced-series payloads",
+    );
+  }
+
+  merge_history(): history_merge_result {
+    this.assert_live();
+    throw new ChartError(
+      "unsupported_operation",
+      "merge_history() does not apply to structured advanced-series payloads",
+    );
+  }
+
+  merge_history_typed(): history_merge_result {
+    this.assert_live();
+    throw new ChartError(
+      "unsupported_operation",
+      "merge_history_typed() does not apply to structured advanced-series payloads",
     );
   }
 
@@ -3558,6 +3689,18 @@ class footprint_series_impl extends series_impl implements footprint_series_api 
 
   update_typed(): void {
     this.update();
+  }
+
+  merge_history(): history_merge_result {
+    this.assert_live();
+    throw new ChartError(
+      "unsupported_operation",
+      "footprint series require set_trades()/update_trade(); OHLC history merges cannot supply order-flow truth",
+    );
+  }
+
+  merge_history_typed(): history_merge_result {
+    return this.merge_history();
   }
 
   set_ring_source(): void {

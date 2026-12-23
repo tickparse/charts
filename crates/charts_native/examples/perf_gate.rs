@@ -1359,6 +1359,9 @@ fn main() {
         12.0,
     );
 
+    // ---- Target U: E01 bulk history merge (50k + 5k prepend, correction, removal) vs replace -
+    let u_pass = run_e01_history_merge_target();
+
     let all_pass = a_pass
         && b_pass
         && c_pass
@@ -1392,7 +1395,8 @@ fn main() {
         && q_pass
         && r_pass
         && s_pass
-        && t_pass;
+        && t_pass
+        && u_pass;
     println!(
         "\n{}",
         if all_pass {
@@ -1404,4 +1408,103 @@ fn main() {
     if !all_pass && std::env::var("CHARTS_PERF_STRICT").is_ok() {
         std::process::exit(1);
     }
+}
+
+fn run_e01_history_merge_target() -> bool {
+    const INITIAL: usize = 50_000;
+    const PREPEND: usize = 5_000;
+    const BASE_TIME: i64 = 1_700_000_000;
+    const STEP: i64 = 60;
+
+    println!(
+        "\nTarget U — E01 bulk history merge (50k + 5k prepend/correction/deletion vs full reload):"
+    );
+    let gen_range = |start: usize, len: usize| -> OhlcColumns {
+        let mut t = Vec::with_capacity(len);
+        let mut o = Vec::with_capacity(len);
+        let mut h = Vec::with_capacity(len);
+        let mut l = Vec::with_capacity(len);
+        let mut c = Vec::with_capacity(len);
+        for i in start..(start + len) {
+            let base = 100.0 + (i as f64 * 0.013).sin() * 10.0;
+            t.push((BASE_TIME + i as i64 * STEP) as f64);
+            o.push(base);
+            h.push(base + 1.5);
+            l.push(base - 1.5);
+            c.push(base + 0.4);
+        }
+        (t, o, h, l, c)
+    };
+
+    let (t0, o0, h0, l0, c0) = gen_range(PREPEND, INITIAL);
+    let (pt, po, ph, pl, pc) = gen_range(0, PREPEND + 50);
+
+    let mut engine = ChartEngine::new(1280.0, 720.0, 1.0);
+    let s = engine.add_series(SeriesKind::Candlestick);
+    engine.set_series_data(s, &t0, &o0, &h0, &l0, &c0).unwrap();
+
+    let t_start = Instant::now();
+    let prepend = engine
+        .merge_series_history(s, &pt, &po, &ph, &pl, &pc, None)
+        .unwrap();
+    let prepend_ms = t_start.elapsed().as_secs_f64() * 1000.0;
+
+    let t_corr = Instant::now();
+    let corr = engine
+        .merge_series_history(
+            s,
+            &[(BASE_TIME + 25_000 * STEP) as f64],
+            &[200.0],
+            &[210.0],
+            &[195.0],
+            &[205.0],
+            None,
+        )
+        .unwrap();
+    let corr_ms = t_corr.elapsed().as_secs_f64() * 1000.0;
+
+    let t_del = Instant::now();
+    let del = engine
+        .merge_series_history(
+            s,
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            Some((
+                (BASE_TIME + 30_000 * STEP) as f64,
+                (BASE_TIME + 30_250 * STEP) as f64,
+            )),
+        )
+        .unwrap();
+    let del_ms = t_del.elapsed().as_secs_f64() * 1000.0;
+
+    let merge_mem = engine.memory_usage().data.logical_payload_bytes();
+
+    // Baseline: full replacement of the final 54,750 rows.
+    let (ft, fo, fh, fl, fc) = gen_range(0, INITIAL + PREPEND - 250);
+    let mut full = ChartEngine::new(1280.0, 720.0, 1.0);
+    let fs = full.add_series(SeriesKind::Candlestick);
+    let t_full = Instant::now();
+    full.set_series_data(fs, &ft, &fo, &fh, &fl, &fc).unwrap();
+    let full_ms = t_full.elapsed().as_secs_f64() * 1000.0;
+    let full_mem = full.memory_usage().data.logical_payload_bytes();
+
+    let reindex_ok =
+        prepend.reindex_count == 1 && corr.reindex_count == 0 && del.reindex_count == 1;
+    let mem_ok = merge_mem == full_mem;
+    let prepend_ok = report("50k + 5k prepend (1 reindex)", prepend_ms, 50.0);
+    let corr_ok = report("55k interior correction (0 reindex)", corr_ms, 5.0);
+    let del_ok = report("55k half-open 250-bar deletion (1 reindex)", del_ms, 50.0);
+    println!(
+        "  [{}] full-reload baseline: {full_ms:.2} ms; logical payload merge={:.2} MiB vs clean={:.2} MiB; reindex counts=({}, {}, {})",
+        if reindex_ok && mem_ok { "PASS" } else { "FAIL" },
+        merge_mem as f64 / (1024.0 * 1024.0),
+        full_mem as f64 / (1024.0 * 1024.0),
+        prepend.reindex_count,
+        corr.reindex_count,
+        del.reindex_count,
+    );
+    reindex_ok && mem_ok && prepend_ok && corr_ok && del_ok
 }

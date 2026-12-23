@@ -1507,6 +1507,51 @@ export interface ohlc_columns {
   close: Float64Array;
 }
 
+/**
+ * Half-open replacement interval `[start, end)` for {@link series_api.merge_history} and
+ * {@link series_api.merge_history_typed}. Existing rows with `start <= time < end` that are
+ * omitted from the incoming batch are deleted; rows outside `[start, end)` that are omitted
+ * remain untouched.
+ */
+export interface history_replace_range {
+  /** Inclusive lower bound (`time` for object rows, finite whole UTC seconds for typed columns). */
+  start: time;
+  /** Exclusive upper bound (`start <= end`; finite whole UTC seconds for typed columns). */
+  end: time;
+}
+
+/** Options for {@link series_api.merge_history} and {@link series_api.merge_history_typed}. */
+export interface history_merge_options {
+  /** Optional half-open `[start, end)` replacement window whose omitted existing rows are deleted. */
+  replace_range?: history_replace_range;
+}
+
+/** Structured bounds, counts, reindex telemetry, and diagnostics returned by a bulk history merge. */
+export interface history_merge_result {
+  /** `true` when the merge mutated series state (`false` on no-op or value-rejected batch). */
+  changed: boolean;
+  /** Earliest affected UTC-seconds timestamp across inserted, updated, deleted, and evicted rows. */
+  changed_start_time: number | null;
+  /** Latest affected UTC-seconds timestamp across inserted, updated, deleted, and evicted rows. */
+  changed_end_time: number | null;
+  /** Number of new timestamps inserted into the series. */
+  inserted: number;
+  /** Number of existing timestamps whose row was overwritten by the incoming batch. */
+  updated: number;
+  /** Number of existing timestamps removed because they fell inside `replace_range` and were omitted. */
+  deleted: number;
+  /** Number of explicit whitespace rows (`{ time }` or all-NaN) accepted in this batch. */
+  whitespace: number;
+  /** Number of oldest rows dropped by `max_points` retention during this merge. */
+  evicted: number;
+  /** Retained row count in this series after the merge. */
+  total_rows: number;
+  /** Number of shared-timeline reindex passes executed (0 on tail fast path / in-place correction, 1 on historical merge/deletion). */
+  reindex_count: number;
+  /** Repair/deduplication/rejection diagnostics, or `null` when the batch was clean. */
+  diagnostics: ingestion_diagnostics | null;
+}
+
 /** Structured result for an ingestion that was repaired, rejected, or semantically suspicious.
  * `null` from {@link series_api.last_ingestion_diagnostics} means every supplied row was accepted
  * without repair or anomaly. A rejected set/update preserves the series' current state. Timestamp
@@ -3667,6 +3712,8 @@ export interface series_api {
   setData: series_api["set_data"];
   setDataTyped: series_api["set_data_typed"];
   updateTyped: series_api["update_typed"];
+  mergeHistory: series_api["merge_history"];
+  mergeHistoryTyped: series_api["merge_history_typed"];
   applyOptions: series_api["apply_options"];
   moveToPane: series_api["move_to_pane"];
   priceScale: series_api["price_scale"];
@@ -3710,16 +3757,34 @@ export interface series_api {
    *
    * Cost for the streaming shape — every row at or past the chart's last timestamp — is linear in
    * the batch and independent of series length, because each row takes the engine's single-append
-   * fast path. A
-   * row that lands *before* the last timestamp is a mid-history insert and costs a reindex of the
-   * shared time axis, exactly as the same row would through {@link update}; a batch of those is
-   * therefore linear in the batch times the series length, not a bulk reindex. Use
-   * {@link set_data_typed} to rewrite history.
+   * fast path with zero shared-timeline reindex. Historical batches merge in one `O(n + k)` pass
+   * and reindex the shared time axis once per call. For bulk history prepends, half-open interval
+   * replacement/deletion, and structured changed bounds and counts, use {@link merge_history} or
+   * {@link merge_history_typed}.
    *
    * The input arrays are never mutated or retained — see {@link set_data_typed} for the aliasing
    * guarantee this shares.
    */
   update_typed(columns: ohlc_columns): void;
+  /**
+   * Bulk historical merge for object rows (OHLC, single-value, or explicit `{ time }` whitespace).
+   * Supports prepending older history, timestamp upserts, interior corrections, and optional
+   * half-open `[start, end)` interval replacement including deletion while keeping the tail
+   * append/replace-last fast path and reindexing the shared timeline at most once.
+   *
+   * Omitted timestamps outside `options.replace_range` stay intact; omitted timestamps inside
+   * `options.replace_range` are deleted; explicit `{ time }` rows keep a whitespace slot.
+   * Duplicate timestamps collapse last-wins. Column/range/timestamp validation failures throw
+   * `ChartError` without mutating chart state.
+   */
+  merge_history(data: readonly series_data[], options?: history_merge_options): history_merge_result;
+  /**
+   * Columnar counterpart to {@link merge_history}: merges already-packed UTC-seconds
+   * `Float64Array` columns without per-row JS object allocation. All columns must share length;
+   * `options.replace_range` bounds must be finite whole UTC seconds with `start <= end`.
+   * Input arrays are never mutated or retained.
+   */
+  merge_history_typed(columns: ohlc_columns, options?: history_merge_options): history_merge_result;
   /**
    * Bind a `SharedArrayBuffer` ring that the engine drains **once per frame**, or pass `null` to
    * unbind and return to explicit {@link update}/{@link update_typed} calls.

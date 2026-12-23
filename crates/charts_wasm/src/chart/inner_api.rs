@@ -473,6 +473,114 @@ impl ChartInner {
         diagnostics
     }
 
+    /// Bulk historical merge (E01): prepend, timestamp upsert, explicit whitespace, and optional
+    /// half-open `[range_start, range_end)` interval replacement including deletion.
+    ///
+    /// Structural validation errors return `Err(JsValue)` carrying a JSON object
+    /// `{ code, message, diagnostics? }` so the TypeScript host throws a typed `ChartError`
+    /// without mutating chart state.
+    #[allow(clippy::too_many_arguments)]
+    pub fn merge_series_history_typed(
+        &mut self,
+        id: u32,
+        times: &Float64Array,
+        open: &Float64Array,
+        high: &Float64Array,
+        low: &Float64Array,
+        close: &Float64Array,
+        body_colors: Option<js_sys::Uint32Array>,
+        wick_colors: Option<js_sys::Uint32Array>,
+        border_colors: Option<js_sys::Uint32Array>,
+        range_start: Option<f64>,
+        range_end: Option<f64>,
+    ) -> Result<String, JsValue> {
+        let map_validation_err = |error: charts_core::model::data_validation::ValidationError| {
+            let code = match &error {
+                charts_core::model::data_validation::ValidationError::UnknownSeries(_)
+                | charts_core::model::data_validation::ValidationError::StaleSeries(_) => {
+                    "stale_handle"
+                }
+                charts_core::model::data_validation::ValidationError::UnsupportedSeriesData(_) => {
+                    "unsupported_operation"
+                }
+                charts_core::model::data_validation::ValidationError::InvalidRangeBound {
+                    ..
+                }
+                | charts_core::model::data_validation::ValidationError::ReversedRange { .. } => {
+                    "invalid_options"
+                }
+                charts_core::model::data_validation::ValidationError::InvalidTimestamp {
+                    ..
+                }
+                | charts_core::model::data_validation::ValidationError::LengthMismatch { .. }
+                | charts_core::model::data_validation::ValidationError::ColorLengthMismatch {
+                    ..
+                } => "invalid_data",
+            };
+            let message = error.to_string();
+            let diagnostics = rejected_validation_diagnostics_json(error);
+            let payload = serde_json::json!({
+                "code": code,
+                "message": message,
+                "diagnostics": serde_json::from_str::<serde_json::Value>(&diagnostics).ok(),
+            });
+            JsValue::from_str(&payload.to_string())
+        };
+
+        let replace_range = match (range_start, range_end) {
+            (None, None) => None,
+            (Some(start), Some(end)) => Some((start, end)),
+            _ => {
+                let payload = serde_json::json!({
+                    "code": "invalid_options",
+                    "message": "replace_range requires both start and end timestamps",
+                });
+                return Err(JsValue::from_str(&payload.to_string()));
+            }
+        };
+
+        let times_vec = times.to_vec();
+        let open_vec = open.to_vec();
+        let high_vec = high.to_vec();
+        let low_vec = low.to_vec();
+        let close_vec = close.to_vec();
+
+        let has_colors = body_colors.is_some() || wick_colors.is_some() || border_colors.is_some();
+        let result = if has_colors {
+            let colors = [
+                body_colors.map(|c| c.to_vec()),
+                wick_colors.map(|c| c.to_vec()),
+                border_colors.map(|c| c.to_vec()),
+            ];
+            self.engine
+                .merge_series_history_styled(
+                    id as SeriesId,
+                    &times_vec,
+                    &open_vec,
+                    &high_vec,
+                    &low_vec,
+                    &close_vec,
+                    colors,
+                    replace_range,
+                )
+                .map_err(map_validation_err)?
+        } else {
+            self.engine
+                .merge_series_history(
+                    id as SeriesId,
+                    &times_vec,
+                    &open_vec,
+                    &high_vec,
+                    &low_vec,
+                    &close_vec,
+                    replace_range,
+                )
+                .map_err(map_validation_err)?
+        };
+
+        Ok(serde_json::to_string(&result).unwrap_or_else(|_| "{}".to_string()))
+    }
+
     /// Bind a ring source to a series (consumer Item 3), replacing any ring already bound to it.
     /// Returns `""` on success, else the reason the layout was rejected.
     pub fn set_ring_source(
