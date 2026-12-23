@@ -1432,22 +1432,34 @@ impl ChartEngine {
     }
 
     fn snap_trading_price(&self, price: f64) -> f64 {
-        let Some(tick) = self.trading_state.instrument.tick_size else {
+        let Some(tick) = self
+            .trading_state
+            .instrument
+            .tick_size
+            .and_then(charts_core::format::tick::PriceIncrement::from_decimal)
+        else {
             return price;
         };
-        (price / tick).round() * tick
+        tick.quantize(
+            price,
+            charts_core::format::tick::TickRounding::HalfAwayFromZero,
+        )
     }
 
     fn trading_price_tick_index(&self, price: f64) -> Option<i64> {
-        let tick = self.trading_state.instrument.tick_size?;
-        if !tick.is_finite() || tick <= 0.0 || !price.is_finite() {
+        let tick = self
+            .trading_state
+            .instrument
+            .tick_size
+            .and_then(charts_core::format::tick::PriceIncrement::from_decimal)?;
+        if !tick.is_aligned(price) {
             return None;
         }
-        let index = (price / tick).round();
-        if !index.is_finite() || (price - index * tick).abs() > tick * 1.0e-9 {
-            return None;
-        }
-        Some(index as i64)
+        tick.tick_index(
+            price,
+            charts_core::format::tick::TickRounding::HalfAwayFromZero,
+        )
+        .and_then(|idx| i64::try_from(idx).ok())
     }
 
     fn trading_protection_quantity(&self, order: &WorkingOrder) -> f64 {
@@ -4168,7 +4180,7 @@ mod tests {
         let limit = order("limit-1", OrderRole::Working, 102.25);
         let mut stop_limit = order("stop-limit-1", OrderRole::Working, 98.75);
         stop_limit.kind = OrderKind::StopLimit;
-        stop_limit.stop_price = Some(99.25);
+        stop_limit.stop_price = Some(97.25);
         chart
             .set_trading_snapshot(TradingSnapshot {
                 positions: vec![held],
@@ -4183,7 +4195,7 @@ mod tests {
             .into_iter()
             .map(|(text, _, _)| text)
             .collect();
-        for expected in ["100", "102", "98", "99"] {
+        for expected in ["101", "102", "99", "97"] {
             assert!(
                 texts.iter().any(|text| text == expected),
                 "{expected} in {texts:?}"

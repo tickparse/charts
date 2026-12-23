@@ -3421,10 +3421,16 @@ impl ChartEngine {
         price_scale: DrawingPriceScale,
         price: f64,
     ) -> f64 {
-        let Some(tick) = self.position_price_tick(pane_index, price_scale) else {
+        let Some(tick) = self
+            .position_price_tick(pane_index, price_scale)
+            .and_then(charts_core::format::tick::PriceIncrement::from_decimal)
+        else {
             return price;
         };
-        let snapped = (price / tick).round() * tick;
+        let snapped = tick.quantize(
+            price,
+            charts_core::format::tick::TickRounding::HalfAwayFromZero,
+        );
         if snapped.is_finite() { snapped } else { price }
     }
 

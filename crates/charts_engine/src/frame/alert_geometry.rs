@@ -100,12 +100,14 @@ impl ChartEngine {
         let base = self.series_base_value(series.id, from)?;
         let snap_y = self.crosshair_snap(pane_index, x_css, y_css, from, to).1;
         let raw_price = scale.coordinate_to_price(snap_y, base);
-        let min_move = series.price_format.min_move;
-        let price = if min_move.is_finite() && min_move > 0.0 {
-            (raw_price / min_move).round() * min_move
-        } else {
-            raw_price
-        };
+        let price =
+            charts_core::format::tick::PriceIncrement::from_decimal(series.price_format.min_move)
+                .map_or(raw_price, |inc| {
+                    inc.quantize(
+                        raw_price,
+                        charts_core::format::tick::TickRounding::HalfAwayFromZero,
+                    )
+                });
         let metrics = self.axis_metrics();
         let size = metrics.crosshair_price_tag_height();
         let pane = &self.panes[pane_index];

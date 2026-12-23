@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-23. Start at **E04.2** for shared rational tick quantization and half-tick rounding.
+Updated 2026-12-23. Start at **E04.2b** to expose rational increments, rounding modes, and `quantize_price` across the engine, WASM, and TypeScript SDK.
 
 ### Maintainer decisions recorded
 
@@ -22,7 +22,7 @@ Updated 2026-12-23. Start at **E04.2** for shared rational tick quantization and
 | E01 | P0 | Efficient historical merge and correction | **Complete** | Bulk `merge_history` / `merge_history_typed` (and camelCase aliases), half-open `[start, end)` replacement/deletion, single-reindex `DataLayer::merge_history` + split-timeline fix, sub-pixel-preserving `TimeScaleCore::update_timeline`, drawing/selection/crosshair rebasing, Target U perf gate, SDK example & Playwright E2E |
 | E02 | P0 | Consistent related series and study invalidation | **Complete** | Atomic multi-series `commit_series_patches` / `chart.commit_data` & monotonic `data_revision()`, unified single-pass invalidation across studies/MTF/resampled/profiles/TPO/HA/synthetics (`merge_synthetic_bar_source`), prepend-at-capacity + replay `max_points` + coupled OHLCV retention floor alignment & eviction bounds (`last_eviction`), SDK recipe & Playwright E2E |
 | E03 | P0 | Exchange sessions and calendar aggregation | **Complete** | Extended `ResampleBoundary` (`trading_date`, `SessionSegment`: regular/pre/post/overnight/auction) + `SessionFilter` across intraday/day/week/month `configure_resampled_series`, `SessionGapPolicy` (`omit`/`whitespace`/`carry_forward`) + `classify_session_timestamp`, effective `start_time`/`end_time` + `is_gap`/`is_partial` on `ResampledBar`, calendar-aligned & UTC `add_mtf_indicator` (`MtfConfig`, `ConfirmedOnly` vs. causal developing `Include`, `mtf_indicator_bars`, V3 persistence), filtered volume profiles/TPO & session/calendar-reset `periodic_vwap`, DST/holiday/lunch/overnight/24-7/display-TZ tests, SDK recipe & Playwright E2E |
-| E04 | P0 | Price increments and formatting | **In progress** | E04.1 complete (unified formatter precedence across ticks/crosshair/markers/drawings/exports & raw feed survival); next: E04.2–E04.5 (rational increments, fractional display, tick tables, snapping drift) |
+| E04 | P0 | Price increments and formatting | **In progress** | E04.1 & E04.2a complete (unified formatter precedence, raw feed survival, shared `charts_core` rational `PriceIncrement`/`TickRounding`, exact `u128` `PriceFormatter`, internal engine snapping); next: E04.2b (public rational/rounding/quantize API & E2E), E04.3–E04.5 |
 | E05 | P0 | Replay correctness | **Pending** | Cutoff isolation across readouts/autoscale/studies/profiles/drawings/synthetics/screenshots, cutoff-aware read path, dual-calendar & spike-leakage verification |
 | E06 | P0 | SDK contract and lifecycle | **Pending** | Discoverable study/transform catalogs, structured errors, disposal/leak tracking, separate Canvas2D/WebGPU verification & telemetry |
 | E07 | P1 | Native study catalog and binding lifecycle | **Pending** | Standard build; rich catalog metadata, parameter updates/remapping, Wave 1 (7) + Wave 2 (15) studies, study-on-study & cycle rejection, formula/tolerance docs |
@@ -92,7 +92,8 @@ The host supplies exchange calendars and corrections. The engine consumes determ
 | Batch | Status | Deliverable and verification |
 | --- | --- | --- |
 | E04.1 | Complete | Trace existing formatters across ticks, crosshair, markers, drawings and exports. Prove raw feed values survive display changes. |
-| E04.2 | Pending | Share rational tick quantization and half-tick rounding. Cover signed decimal increments and high precision. |
+| E04.2a | Complete | Implement shared rational `PriceIncrement`, `TickRounding`, exact `u128` `PriceFormatter`, and internal drawing/trading/alert/log-scale quantization in `charts_core` and `charts_engine`. |
+| E04.2b | Pending | Expose rational `increment`, `rounding`, and `quantize_price` across `charts_engine`, `charts_wasm`, and `@tickparse/charts` with atomic validation, SDK recipe, and Rust/Playwright E2E tests. |
 | E04.3 | Pending | Support fractional display and consumer labels using the shared path. Round-trip 1/32 and 1/64. |
 | E04.4 | Pending | Apply price-dependent tick tables. Test both directions and ties at tier boundaries. |
 | E04.5 | Pending | Verify snapping and repeated dragging against the same rules. Compare labels and numeric exports for drift. |

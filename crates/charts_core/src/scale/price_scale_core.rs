@@ -321,15 +321,14 @@ impl PriceScaleCore {
         let range = self.price_range?;
         Some(if self.is_log() {
             let raw = log_formula::convert_price_range_from_log(&range, &self.log_formula);
-            let precision = if self.min_move > 0.0 {
-                (-self.min_move.log10()).ceil().clamp(0.0, 15.0) as i32
-            } else {
-                0
-            };
-            let factor = 10_f64.powi(precision);
-            let rounded = |value: f64| {
-                (((value / self.min_move).round() * self.min_move) * factor).round() / factor
-            };
+            let rounded =
+                |value: f64| match crate::format::tick::PriceIncrement::from_decimal(self.min_move)
+                {
+                    Some(inc) => {
+                        inc.quantize(value, crate::format::tick::TickRounding::HalfAwayFromZero)
+                    }
+                    None => value,
+                };
             PriceRange::new(rounded(raw.min_value()), rounded(raw.max_value()))
         } else {
             range

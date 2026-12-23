@@ -1172,8 +1172,15 @@ series `price_format` (custom, volume, percent, or non-default precision/min_mov
 custom formatter falls through), then the scale's selected format (`set_price_format_for_scale`),
 then the chart-level `localization.priceFormatter` (clearable via `undefined` in TypeScript or
 `None` in Rust), then (for scale-level trading/drawing fallback) host instrument precision on the
-tick grid, then the built-in default `PriceFormatter`. Display formatting never mutates canonical
-raw feed values, markers, or drawing anchors. Committed drawing edits advance `drawing_revision`, so hosts
+tick grid, then the built-in default `PriceFormatter`. Built-in decimal formatting,
+drawing/trading/alert tick snapping, and log-scale API range rounding share
+`charts_core::format::tick::PriceIncrement` (exact reduced rational `numerator / denominator`,
+denominator up to `10^15`) and `TickRounding` (`half_away_from_zero`, `half_up`, `half_down`,
+`half_to_even`, `floor`, `ceil`, `trunc`). Quantization resolves signed integer tick indices with
+exact half-tick tie handling, suppresses `-0.0` / `-0.00`, formats up to 15 decimal places via
+`u128` rational arithmetic without float overflow, and reconstructs quantized prices through a
+single division. Display formatting never mutates canonical raw feed values, markers, or drawing
+anchors. Committed drawing edits advance `drawing_revision`, so hosts
 persist on that revision instead of tracking gestures.
 The temporary Ctrl/Cmd OHLC magnet affects a Normal-mode crosshair only while a drawing tool is
 armed, a drawing is being created, or an existing drawing is being dragged. Free browsing retains
