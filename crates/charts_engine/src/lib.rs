@@ -4852,16 +4852,16 @@ impl ChartEngine {
             self.update_indicators_after_change(
                 id,
                 IndicatorChange {
-                    from: if stats.evicted > 0 || stats.timeline_changed {
+                    from: if stats.evicted > 0 || stats.timeline_rebuilt {
                         0
                     } else {
                         stats.first_affected_row
                     },
                     previous_generation,
-                    full_replace: stats.evicted > 0 || stats.timeline_changed,
+                    full_replace: stats.evicted > 0 || stats.timeline_rebuilt,
                 },
             );
-            if stats.timeline_changed {
+            if stats.timeline_rebuilt {
                 self.invalidate_frame_all();
             }
         }

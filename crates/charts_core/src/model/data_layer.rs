@@ -418,7 +418,17 @@ pub struct DataLayerMergeStats {
     pub whitespace: usize,
     pub evicted: usize,
     pub total_rows: usize,
-    pub timeline_changed: bool,
+    /// `true` only when the shared merged timeline was rebuilt (historical insert, deletion, or
+    /// retention eviction). Pure tail appends and in-place value corrections keep this `false` so
+    /// indicators advance incrementally from `first_affected_row`.
+    pub timeline_rebuilt: bool,
+}
+
+fn f64_slices_bit_equal(a: &[f64], b: &[f64]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(&x, &y)| x.to_bits() == y.to_bits() || (x.is_nan() && y.is_nan()))
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1241,9 +1251,9 @@ impl DataLayer {
         if self
             .series_slot(id)
             .is_some_and(|slot| matches!(self.series[slot].values, SeriesValues::Single(_)))
-            && values[0] == values[1]
-            && values[0] == values[2]
-            && values[0] == values[3]
+            && f64_slices_bit_equal(values[0], values[1])
+            && f64_slices_bit_equal(values[0], values[2])
+            && f64_slices_bit_equal(values[0], values[3])
         {
             return self.update_many_single(id, times, values[0]);
         }
@@ -1546,7 +1556,9 @@ impl DataLayer {
             let within_cap = retention.is_none_or(|(cap, _)| resulting_len <= cap);
             if within_cap {
                 let affected = lower_bound(&self.series[slot].times, |&t| t < times[0]);
-                if let Some(channels) = colors {
+                if let Some(channels) = colors
+                    && old_len > 0
+                {
                     let s = &mut self.series[slot];
                     for (channel_idx, incoming) in channels.iter().enumerate() {
                         if !incoming.is_empty() && s.point_colors[channel_idx].is_empty() {
@@ -1580,6 +1592,15 @@ impl DataLayer {
                     );
                 }
                 let series = &mut self.series[slot];
+                if let Some(channels) = colors
+                    && old_len == 0
+                {
+                    for (channel_idx, incoming) in channels.iter().enumerate() {
+                        if !incoming.is_empty() {
+                            series.point_colors[channel_idx] = incoming.to_vec();
+                        }
+                    }
+                }
                 series.rebuild_lod_range(affected..series.values.len());
                 let updated = usize::from(replaces_last);
                 let inserted = times.len() - updated;
@@ -1594,7 +1615,7 @@ impl DataLayer {
                     whitespace,
                     evicted: 0,
                     total_rows: series.times.len(),
-                    timeline_changed: inserted > 0,
+                    timeline_rebuilt: false,
                 });
             }
         }
@@ -1603,9 +1624,9 @@ impl DataLayer {
         // retention eviction before the single merged-timeline rebuild/reindex pass.
         let old = &self.series[slot];
         let keep_single = matches!(old.values, SeriesValues::Single(_))
-            && values[0] == values[1]
-            && values[0] == values[2]
-            && values[0] == values[3];
+            && f64_slices_bit_equal(values[0], values[1])
+            && f64_slices_bit_equal(values[0], values[2])
+            && f64_slices_bit_equal(values[0], values[3]);
         let old_values = old.values.columns();
         let capacity = old.times.len() + times.len();
         let mut merged_times = Vec::with_capacity(capacity);
@@ -1747,7 +1768,7 @@ impl DataLayer {
             });
         }
 
-        let timeline_changed = inserted > 0 || deleted > 0 || evicted > 0;
+        let timeline_rebuilt = inserted > 0 || deleted > 0 || evicted > 0;
         let total_rows = merged_times.len();
         let series = &mut self.series[slot];
         series.times = merged_times;
@@ -1757,7 +1778,7 @@ impl DataLayer {
             SeriesValues::Ohlc(merged_ohlc)
         };
         series.point_colors = merged_colors;
-        if timeline_changed {
+        if timeline_rebuilt {
             series.rebuild_lod();
         } else if first_affected_row <= last_affected_row && last_affected_row < total_rows {
             series.rebuild_lod_range(first_affected_row..last_affected_row + 1);
@@ -1767,7 +1788,7 @@ impl DataLayer {
             .generation
             .wrapping_add((inserted + updated + deleted + evicted).max(1) as u64);
 
-        if timeline_changed {
+        if timeline_rebuilt {
             self.rebuild_merged();
             self.reindex_all();
         }
@@ -1787,7 +1808,7 @@ impl DataLayer {
             whitespace,
             evicted,
             total_rows,
-            timeline_changed,
+            timeline_rebuilt,
         })
     }
 

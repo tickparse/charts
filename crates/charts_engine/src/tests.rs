@@ -9018,3 +9018,103 @@ fn e01_bulk_history_preserves_viewport_pixel_offset_follow_latest_drawings_selec
         );
     }
 }
+
+#[test]
+fn e01_bulk_history_tail_fast_path_keeps_o1_indicators_styled_empty_colors_and_scalar_whitespace() {
+    // 1. Tail fast path via merge_series_history keeps O(1) incremental indicator work.
+    let mut engine = ChartEngine::new(800.0, 400.0, 1.0);
+    let series = 0;
+    let ema = engine.add_indicator_kind(series, IndicatorKind::Ema { period: 20 }, None)[0];
+    let n = 10_000usize;
+    let t: Vec<f64> = (0..n).map(|i| 1_700_000_000.0 + i as f64 * 60.0).collect();
+    let v: Vec<f64> = (0..n).map(|i| 100.0 + (i as f64 * 0.05).sin()).collect();
+    engine.set_series_data(series, &t, &v, &v, &v, &v).unwrap();
+    let res = engine
+        .merge_series_history(
+            series,
+            &[1_700_000_000.0 + n as f64 * 60.0],
+            &[101.0],
+            &[102.0],
+            &[100.0],
+            &[101.5],
+            None,
+        )
+        .unwrap();
+    assert_eq!(res.reindex_count, 0);
+    let binding_work = engine.last_indicator_work_rows();
+    assert!(
+        binding_work <= 4,
+        "pure tail append via merge_series_history must stay O(1) for EMA, read {binding_work} rows"
+    );
+    assert!(
+        engine.data.last_lod_update_nodes(ema).unwrap() <= 16,
+        "EMA output LOD must stay tail-local on pure tail append"
+    );
+
+    // 2. Styled merge into an empty series preserves per-point colors in the tail fast path.
+    let mut styled_engine = ChartEngine::new(800.0, 400.0, 1.0);
+    let styled_s = 0;
+    let red = 0xFF00_00FFu32;
+    let green = 0x00FF_00FFu32;
+    let styled_res = styled_engine
+        .merge_series_history_styled(
+            styled_s,
+            &[100.0, 160.0],
+            &[10.0, 11.0],
+            &[12.0, 13.0],
+            &[9.0, 10.0],
+            &[11.0, 12.0],
+            [Some(vec![red, green]), None, None],
+            None,
+        )
+        .unwrap();
+    assert_eq!(styled_res.total_rows, 2);
+    assert_eq!(
+        styled_engine.data.point_color(
+            styled_s,
+            charts_core::model::data_layer::PointColorChannel::Body,
+            0
+        ),
+        Some(red)
+    );
+    assert_eq!(
+        styled_engine.data.point_color(
+            styled_s,
+            charts_core::model::data_layer::PointColorChannel::Body,
+            1
+        ),
+        Some(green)
+    );
+
+    // 3. Scalar series with explicit NaN whitespace stays single-column (1x value bytes, not 4x).
+    let mut scalar_engine = ChartEngine::new(800.0, 400.0, 1.0);
+    let line = scalar_engine.add_series(SeriesKind::Line);
+    scalar_engine
+        .set_series_data(
+            line,
+            &[100.0, 160.0, 220.0],
+            &[1.0, 2.0, 3.0],
+            &[1.0, 2.0, 3.0],
+            &[1.0, 2.0, 3.0],
+            &[1.0, 2.0, 3.0],
+        )
+        .unwrap();
+    let ws_res = scalar_engine
+        .merge_series_history(
+            line,
+            &[40.0, 160.0],
+            &[0.5, f64::NAN],
+            &[0.5, f64::NAN],
+            &[0.5, f64::NAN],
+            &[0.5, f64::NAN],
+            None,
+        )
+        .unwrap();
+    assert_eq!(ws_res.whitespace, 1);
+    let usage = scalar_engine.data.series_memory_usage(line).unwrap();
+    assert_eq!(
+        usage.canonical_value_bytes,
+        4 * std::mem::size_of::<f64>(),
+        "scalar series with whitespace must remain 1-column Single storage, not expand to 4x Ohlc"
+    );
+}

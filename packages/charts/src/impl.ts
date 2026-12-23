@@ -2234,6 +2234,9 @@ class series_impl implements series_api {
 
   merge_history(data: readonly series_data[], options?: history_merge_options): history_merge_result {
     this.assert_live();
+    if (!Array.isArray(data)) {
+      throw new ChartError("invalid_data", "merge_history expects an array of series data items");
+    }
     const [range_start, range_end] = parse_history_replace_range(options, false);
     const p = pack(data);
     return this.execute_history_merge(
@@ -2247,6 +2250,8 @@ class series_impl implements series_api {
     this.assert_live();
     const [range_start, range_end] = parse_history_replace_range(options, true);
     if (
+      columns === null ||
+      typeof columns !== "object" ||
       !(columns.times instanceof Float64Array) ||
       !(columns.open instanceof Float64Array) ||
       !(columns.high instanceof Float64Array) ||
