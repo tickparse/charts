@@ -958,6 +958,45 @@ mod tests {
     }
 
     #[test]
+    fn raw_history_survives_sparse_replay_without_changing_the_projection() {
+        fn fixture(count: usize) -> ChartEngine {
+            let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+            let times = &[1_000.0, 260_200.0, 260_320.0, 260_380.0][..count];
+            let prices = &[10.0, 11.0, 12.0, 1e9][..count];
+            chart
+                .set_series_data(0, times, prices, prices, prices, prices)
+                .unwrap();
+            chart
+        }
+
+        let mut chart = fixture(4);
+        chart.set_replay_clock_micros(Some(1_000 * M - 1)).unwrap();
+        assert!(chart.series_data(0).is_empty());
+        assert_eq!(chart.series_raw_history(0).unwrap().0.len(), 4);
+        chart.set_replay_clock_micros(None).unwrap();
+        chart.replay_select_time(1_000 * M).unwrap();
+        assert_eq!(chart.replay_clock_micros(), Some(260_200 * M - 1));
+        for (forward, count) in [(true, 2), (true, 3), (false, 2), (true, 3)] {
+            assert!(if forward {
+                chart.replay_step_forward().unwrap()
+            } else {
+                chart.replay_step_back().unwrap()
+            });
+            let clock = chart.replay_clock_micros();
+            let (times, columns) = chart.series_raw_history(0).unwrap();
+            assert_eq!(times, [1_000, 260_200, 260_320, 260_380]);
+            assert_eq!(columns[3], [10.0, 11.0, 12.0, 1e9]);
+            assert_eq!(clock, Some(times[count] * M - 1));
+            assert_eq!(chart.series_data(0), fixture(count).series_data(0));
+            assert_eq!(chart.replay_clock_micros(), clock);
+        }
+        chart.replay_jump_to_realtime().unwrap();
+        assert_eq!(chart.series_data(0), fixture(4).series_data(0));
+        let sma = chart.add_sma(0, 2).unwrap();
+        assert!(chart.series_raw_history(sma).is_none());
+    }
+
+    #[test]
     fn bar_steps_reveal_and_hide_one_bar_and_stop_at_both_ends() {
         let mut chart = chart();
         chart.replay_select_time(time(3) * M + 5).unwrap();
@@ -1135,6 +1174,7 @@ mod tests {
         assert!(chart.replay_step_forward().unwrap());
         assert_eq!(rows(&chart, candles).0, 3);
         assert!(chart.replay_step_forward().unwrap());
+        assert!(chart.series_raw_history(candles).is_none());
         // The fourth bar forms from its first print only.
         assert_eq!(rows(&chart, candles), (4, 101.25));
 

@@ -1191,6 +1191,27 @@ impl ChartEngine {
         self.series_point_at_row(id, row)
     }
 
+    /// Retained UTC seconds and OHLC columns, including rows hidden by replay.
+    /// Only ordinary host-fed time series have an independent numeric history.
+    pub fn series_raw_history(&self, id: SeriesId) -> Option<(&[i64], [&[f64]; 4])> {
+        if !matches!(
+            self.series_kind(id)?,
+            SeriesKind::Candlestick
+                | SeriesKind::Bar
+                | SeriesKind::Line
+                | SeriesKind::Area
+                | SeriesKind::Histogram
+                | SeriesKind::Baseline
+        ) || self.is_source_owned_series(id)
+            || self.is_trade_bar_dependent(id)
+            || self.sequence_points().is_some()
+        {
+            return None;
+        }
+        self.data.series_raw_history(id)
+    }
+
+    /// Current projection, including only rows revealed by the replay clock.
     pub fn series_data(&self, id: SeriesId) -> Vec<SeriesDataPoint> {
         let size = self.data.plot(id).size();
         (0..size)

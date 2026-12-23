@@ -2805,7 +2805,17 @@ class series_impl implements series_api {
     );
   }
   data(): readonly series_data[] {
-    const values = this.chart.wasm.series_data(this.id);
+    return this.unpack_rows(this.chart.wasm.series_data(this.id));
+  }
+  raw_history(): readonly series_data[] {
+    this.assert_live();
+    const values = this.chart.wasm.series_raw_history(this.id);
+    if (values === undefined) {
+      throw new ChartError("unsupported_operation", "raw_history requires an ordinary time series");
+    }
+    return this.unpack_rows(values);
+  }
+  private unpack_rows(values: Float64Array): readonly series_data[] {
     const output: series_data[] = [];
     for (let offset = 0; offset + 4 < values.length; offset += 5) {
       const point = this.unpack_point(values, offset);

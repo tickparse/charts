@@ -4170,7 +4170,11 @@ export interface series_api {
   coordinate_to_price(coordinate: number): number | null;
   bars_in_logical_range(range: logical_range): bars_info | null;
   data_by_index(logical_index: number, mismatch_direction?: mismatch_direction): series_data | null;
+  /** For ordinary time series, only rows through the inclusive replay clock. */
   data(): readonly series_data[];
+  /** All retained ordinary OHLC or scalar rows, including future rows hidden by replay.
+   * Times are UTC seconds. Throws unsupported_operation for derived or specialized series. */
+  raw_history(): readonly series_data[];
   series_type(): series_kind;
   /** Current engine-owned style snapshot for this output, or `null` for a plain series. */
   indicator_output_style(): indicator_output_style | null;

@@ -29,6 +29,48 @@ async function load(page) {
   await next_frame(page);
 }
 
+test("E05.1 ordinary reads follow the clock and raw history survives gaps and seeks", async ({ page }) => {
+  await load(page);
+  const result = await page.evaluate(() => {
+    const chart = window.__chart;
+    const series = window.__main;
+    // Friday 15:59 ET, Monday 09:30 ET and 09:32 ET. No 09:31 row.
+    const monday = Date.parse("2025-01-06T14:30:00Z") / 1000;
+    const rows = [Date.parse("2025-01-03T20:59:00Z") / 1000, monday, monday + 120].map(
+      (time, i) => ({ time, open: 10, low: 9, high: i === 2 ? 1e9 : 12, close: 11 }),
+    );
+    series.set_data(rows);
+    const snapshots = [];
+    for (const clock of [monday * 1e6 - 1, monday * 1e6, (monday + 90) * 1e6,
+      monday * 1e6 - 1, monday * 1e6, null]) {
+      chart.set_replay_clock_micros(clock);
+      snapshots.push({
+        visible: series.data(),
+        raw: series.raw_history(),
+        third: series.data_by_index(2),
+        clock: chart.replay_clock_micros(),
+      });
+    }
+    const line = chart.add_series("line");
+    line.set_data([{ time: monday, value: 12 }, { time: monday + 60 }, { time: monday + 120, value: 13 }]);
+    const sma = chart.add_sma(series, 2);
+    chart.set_replay_clock_micros(monday * 1e6);
+    let code;
+    try { sma.raw_history(); } catch (error) { code = error.code; }
+    return { rows, snapshots, code, visible: line.data(), raw: line.raw_history(), monday };
+  });
+  expect(result.code).toBe("unsupported_operation");
+  expect(result.visible).toEqual([{ time: result.monday, value: 12 }]);
+  expect(result.raw).toEqual([...result.visible, { time: result.monday + 60 }, { time: result.monday + 120, value: 13 }]);
+  for (const [index, count] of [1, 2, 2, 1, 2, 3].entries()) {
+    const snapshot = result.snapshots[index];
+    expect(snapshot.visible).toEqual(result.rows.slice(0, count));
+    expect(snapshot.raw).toEqual(result.rows);
+    expect(snapshot.third).toEqual(count === 3 ? result.rows[2] : null);
+    expect(snapshot.clock === null).toBe(count === 3);
+  }
+});
+
 async function next_frame(page) {
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }

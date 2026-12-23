@@ -1381,6 +1381,15 @@ not reconstruct replay state. Non-time dependents use their shared sequence proj
 interpreting logical row keys as UTC seconds; arbitrary independently timed series are not valid on
 that domain.
 
+Ordinary OHLC and scalar timestamps are UTC seconds. A row becomes visible in full when its
+timestamp is at or before the host clock floored to seconds. The engine cannot infer intrabar
+prints from a supplied candle. Trade-backed bars instead accumulate eligible prints. Missing
+bars and closed sessions contribute no implicit rows. Explicit whitespace keeps its time slot.
+`ChartEngine::series_data` and SDK `data()` / `data_by_index()` use the visible projection for
+ordinary time series. For history management, `series_raw_history` borrows the retained source
+columns without moving the clock. The WASM bridge copies those rows on demand for SDK
+`raw_history()` in both builds. Derived and specialized handles cannot use this source read.
+
 Bar replay mode (`charts_engine` `replay.rs`) drives that same clock; it adds no second data
 path. Its phases are off, selecting, paused, and playing. Selecting arms the input controller's
 `ChartCursor::Trim`: the pane claims every press, an unmoved release trims at the bar under the

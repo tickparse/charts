@@ -6345,6 +6345,15 @@ impl Chart {
             .borrow()
             .series_data_by_index(id, index, mismatch)
     }
+    pub fn series_raw_history(&self, id: u32) -> Option<Vec<f64>> {
+        let inner = self.inner.borrow();
+        let (times, [open, high, low, close]) = inner.engine.series_raw_history(id as SeriesId)?;
+        let mut output = Vec::with_capacity(times.len() * 5);
+        for (i, &time) in times.iter().enumerate() {
+            output.extend_from_slice(&[time as f64, open[i], high[i], low[i], close[i]]);
+        }
+        Some(output)
+    }
     pub fn series_data(&self, id: u32) -> Vec<f64> {
         self.inner.borrow().series_data(id)
     }

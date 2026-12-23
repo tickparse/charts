@@ -40,6 +40,23 @@ chart.timeScale().fitContent();
 
 Give the chart container an explicit CSS width and height; the chart canvases fill it.
 
+## Replay and retained history
+
+With the Quick Start candles, try this in either build. Candle times use UTC seconds and the
+replay clock uses microseconds. Each supplied candle appears in full at its timestamp. A gap
+or market closure leaves the last visible row unchanged until the next supplied row.
+
+```ts
+chart.set_replay_clock_micros(1735776000 * 1_000_000 - 1);
+console.log(candles.data());        // First candle only
+console.log(candles.raw_history()); // Both retained candles, including the future one
+chart.set_replay_clock_micros(null);
+```
+
+Use `data()` for replay readouts. Reserve `raw_history()` for managing ordinary numeric
+source data. It copies the retained rows and throws `unsupported_operation` for derived
+or specialized series.
+
 ## Entry Points & Build Variants
 
 The package ships two builds with the same TypeScript API:

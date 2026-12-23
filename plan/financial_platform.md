@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-23. Start at **E05.1** for cutoff-aware replay reads and clock/session isolation.
+Updated 2026-12-23. Start at **E05.2** for replay readouts and autoscale isolation.
 
 ### Maintainer decisions recorded
 
@@ -23,7 +23,7 @@ Updated 2026-12-23. Start at **E05.1** for cutoff-aware replay reads and clock/s
 | E02 | P0 | Consistent related series and study invalidation | **Complete** | Atomic multi-series `commit_series_patches` / `chart.commit_data` & monotonic `data_revision()`, unified single-pass invalidation across studies/MTF/resampled/profiles/TPO/HA/synthetics (`merge_synthetic_bar_source`), prepend-at-capacity + replay `max_points` + coupled OHLCV retention floor alignment & eviction bounds (`last_eviction`), SDK recipe & Playwright E2E |
 | E03 | P0 | Exchange sessions and calendar aggregation | **Complete** | Extended `ResampleBoundary` (`trading_date`, `SessionSegment`: regular/pre/post/overnight/auction) + `SessionFilter` across intraday/day/week/month `configure_resampled_series`, `SessionGapPolicy` (`omit`/`whitespace`/`carry_forward`) + `classify_session_timestamp`, effective `start_time`/`end_time` + `is_gap`/`is_partial` on `ResampledBar`, calendar-aligned & UTC `add_mtf_indicator` (`MtfConfig`, `ConfirmedOnly` vs. causal developing `Include`, `mtf_indicator_bars`, V3 persistence), filtered volume profiles/TPO & session/calendar-reset `periodic_vwap`, DST/holiday/lunch/overnight/24-7/display-TZ tests, SDK recipe & Playwright E2E |
 | E04 | P0 | Price increments and formatting | **Complete** | Unified formatter precedence & raw feed survival across ticks/crosshair/markers/drawings/trading/alerts/exports, shared rational `PriceIncrement`/`TickRounding`, exact `u128` decimal & `FractionalFormatter` slash/quote display (1/32, 1/64, 1/128, 1/8), bounded price-dependent `TickTable` with cross-tier stepping & boundary tie handling, `quantize_price`/`step_price`/`format_price_label`/`parse_price`, drift-free drawing/trading snapping & repeated dragging parity, SDK recipe, Rust & Playwright E2E |
-| E05 | P0 | Replay correctness | **Pending** | Cutoff isolation across readouts/autoscale/studies/profiles/drawings/synthetics/screenshots, cutoff-aware read path, dual-calendar & spike-leakage verification |
+| E05 | P0 | Replay correctness | **In progress** | Cutoff isolation across readouts/autoscale/studies/profiles/drawings/synthetics/screenshots, cutoff-aware read path, dual-calendar & spike-leakage verification |
 | E06 | P0 | SDK contract and lifecycle | **Pending** | Discoverable study/transform catalogs, structured errors, disposal/leak tracking, separate Canvas2D/WebGPU verification & telemetry |
 | E07 | P1 | Native study catalog and binding lifecycle | **Pending** | Standard build; rich catalog metadata, parameter updates/remapping, Wave 1 (7) + Wave 2 (15) studies, study-on-study & cycle rejection, formula/tolerance docs |
 | E08 | P1 | Comparison and scale semantics | **Pending** | Multi-instrument alignment (exact/gap/carry-forward), raw/percentage/indexed-to-100 anchors, baselines, log nonpositive handling, 24/7 vs. equity |
@@ -110,7 +110,7 @@ For each affected projection, use the same forward, rewind, repeat and live-exit
 
 | Batch | Status | Deliverable and verification |
 | --- | --- | --- |
-| E05.1 | Pending | Separate cutoff-aware reads from raw history. Check clock units, stepping, partial bars, closed sessions and missing bars. |
+| E05.1 | Complete | Verified cutoff-aware ordinary `data()` and indexed reads alongside explicit `raw_history()` in both builds. Rust and Chromium fixtures cover seconds vs microseconds, sparse stepping, partial trade bars, weekend closure, missing bars and live exit. |
 | E05.2 | Pending | Verify readouts and autoscale with a future price spike and late live updates. |
 | E05.3 | Pending | Compare studies and higher-timeframe buckets against a cutoff-limited rebuild after seeks and corrections. |
 | E05.4 | Pending | Verify profile calculations and data-derived drawing anchors against the same cutoff. |

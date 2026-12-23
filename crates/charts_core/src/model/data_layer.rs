@@ -778,13 +778,18 @@ impl DataLayer {
         Some((*times.first()?, *times.last()?))
     }
 
-    /// Raw series columns for platform-independent derived-data producers.
-    pub fn series_data(&self, id: SeriesId) -> Option<(&[i64], [&[f64]; 4])> {
+    /// Retained columns including future rows. Projection consumers use [Self::series_data].
+    pub fn series_raw_history(&self, id: SeriesId) -> Option<(&[i64], [&[f64]; 4])> {
         let slot = self.series_slot(id)?;
-        let s = self.series.get(slot)?;
         let times = self.series_times_by_slot(slot)?;
-        let len = self.visible_len(times).min(s.values.len());
-        let columns = s.values.columns();
+        let columns = self.series[slot].values.columns();
+        Some((times, columns.map(|column| &column[..times.len()])))
+    }
+
+    /// Replay-visible series columns for platform-independent derived-data producers.
+    pub fn series_data(&self, id: SeriesId) -> Option<(&[i64], [&[f64]; 4])> {
+        let (times, columns) = self.series_raw_history(id)?;
+        let len = self.visible_len(times);
         Some((
             &times[..len],
             [
