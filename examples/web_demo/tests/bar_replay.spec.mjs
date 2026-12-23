@@ -385,6 +385,118 @@ for (const options of [
   });
 }
 
+for (const [theme, width] of [["light", 720], ["dark", 320]]) {
+  test(`E05.6 shared clock on 24/7 and equity calendars, ${theme} ${width}px`, async ({ page }, info) => {
+    await load(page);
+    const checks = await page.evaluate(async ({ theme, width }) => {
+      const { create_chart } = await import("/dist/charts_financial.js");
+      const reference = await import("/node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.mjs");
+      const friday = Date.parse("2026-01-16T14:30:00Z") / 1000;
+      const day = 86400;
+      const clocks = [1, 2, 1, 2, null].map(d => d === null ? null : (friday + d * day) * 1e6);
+      const results = [];
+      for (const market of ["continuous", "equity"]) {
+        // US equities reopen Tuesday after the Monday holiday.
+        const days = market === "equity" ? [0, 4] : [0, 1, 2, 3, 4];
+        const boundaries = days.map(d => ({
+          startTime: friday + d * day, endTime: friday + d * day + (market === "equity" ? 23400 : day),
+          sessionId: d + 1,
+        }));
+        const rows = days.flatMap(d => [0, 60].map(offset => ({
+          time: friday + d * day + offset, open: 100 + d, low: 98 + d,
+          high: d === 4 ? 1e9 : 105 + d, close: d === 4 ? 1e9 : 101 + d,
+        })));
+        async function fixture(data) {
+          const host = document.createElement("div");
+          host.style.cssText = `width:${width}px;height:300px`;
+          document.body.append(host);
+          let point;
+          const chart = await create_chart(host, {
+            backend: "canvas2d", theme, width, height: 300, autoSize: false,
+            accessibility: {
+              data_scope: "all", time_formatter: String,
+              describe_point(p) { point = p; return p.time; },
+            },
+          });
+          const candles = chart.add_series("candlestick", { countdown_visible: false });
+          candles.set_data(data);
+          const target = chart.add_series("candlestick", { visible: false });
+          chart.configure_resampled_series(candles, target, { period: "intraday", intervalSeconds: 300, boundaries });
+          return {
+            project(clock) {
+              chart.set_replay_clock_micros(clock);
+              return chart.resampled_bars(target);
+            },
+            fit() {
+              chart.time_scale().fit_content();
+            },
+            image: () => chart.take_screenshot().toDataURL(),
+            lastPoint() {
+              chart.accessibility().focus();
+              point = null;
+              document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+              document.activeElement.blur();
+              return point;
+            },
+            dispose() {
+              chart.remove();
+              host.remove();
+            },
+          };
+        }
+        const painted = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const replay = await fixture(rows);
+        // Paint the live spike first so the retained price axis starts wide.
+        replay.fit();
+        await painted();
+        const container = document.createElement("div");
+        document.body.append(container);
+        const baseline = reference.createChart(container, { width, height: 300 });
+        const ref = baseline.addSeries(reference.CandlestickSeries);
+        try {
+          for (const clock of clocks) {
+            const data = rows.filter(row => clock === null || row.time * 1e6 <= clock);
+            ref.setData(data);
+            const fresh = await fixture(data);
+            try {
+              const bars = replay.project(clock);
+              const expected = fresh.project(clock);
+              // Negotiate axis widths before fitting the same logical range on both charts.
+              await painted();
+              replay.fit();
+              fresh.fit();
+              await painted();
+              const image = replay.image();
+              results.push({
+                market, clock, bars, expected, image, fresh: fresh.image(),
+                point: replay.lastPoint(), last: ref.data().at(-1).time, count: data.length,
+              });
+            } finally {
+              fresh.dispose();
+            }
+          }
+        } finally {
+          baseline.remove();
+          container.remove();
+          replay.dispose();
+        }
+      }
+      return results;
+    }, { theme, width });
+    for (const [i, check] of checks.entries()) {
+      const body = Buffer.from(check.image.split(",")[1], "base64");
+      await info.attach(`${theme}-${check.market}-${i}.png`, { body, contentType: "image/png" });
+      const other = Buffer.from(check.fresh.split(",")[1], "base64");
+      if (!body.equals(other)) await info.attach("fresh.png", { body: other, contentType: "image/png" });
+      expect(body.equals(other), `${check.market} at ${check.clock}`).toBe(true);
+      expect(check.bars).toEqual(check.expected);
+      expect(check.point.point_count).toBe(check.count);
+      expect(check.point.time).toBe(String(check.last));
+    }
+    expect(checks.map(check => check.bars.length)).toEqual([2, 3, 2, 3, 5, 1, 1, 1, 1, 2]);
+  });
+}
+
 async function next_frame(page) {
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }

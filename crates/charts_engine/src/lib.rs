@@ -2402,6 +2402,8 @@ pub struct ChartEngine {
     /// Host-owned replay clock. Canonical rows remain retained while the data layer and canonical
     /// trade streams expose only facts at or before this microsecond boundary.
     replay_clock_micros: Option<i64>,
+    /// Clock used to negotiate the currently retained axis widths.
+    layout_replay_clock_micros: Option<i64>,
     /// Bar replay mode driving `replay_clock_micros`; runtime-only, never persisted.
     replay: replay::ReplayState,
     pub crosshair: Option<(f64, f64)>,
@@ -2701,6 +2703,7 @@ impl ChartEngine {
             now_override: None,
             bar_countdown_active: true,
             replay_clock_micros: None,
+            layout_replay_clock_micros: None,
             replay: replay::ReplayState::default(),
             crosshair: None,
             crosshair_source: CrosshairSource::Local,

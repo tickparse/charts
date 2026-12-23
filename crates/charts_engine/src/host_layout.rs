@@ -212,6 +212,15 @@ impl ChartEngine {
         G: Fn(&str, bool) -> f64,
     {
         self.frame_build_stats.layout_rebuilds += 1;
+        // A future price label must not reserve gutter space after entering or rewinding
+        // replay. Keep grow-only negotiation for ordinary repaints and forward playback.
+        let clock = self.replay_clock_micros();
+        let allow_axis_shrink = allow_axis_shrink
+            || clock.is_some_and(|now| {
+                self.layout_replay_clock_micros
+                    .is_none_or(|last| now < last)
+            });
+        self.layout_replay_clock_micros = clock;
         // Tick density derives from the resolved axis metrics: sync before negotiating so the
         // measured tick sets match what the frame will build.
         self.sync_axis_tick_fonts();
@@ -568,6 +577,28 @@ mod tests {
         let wide = prepare(true, 12.0);
         assert_eq!(prepare(false, 4.0), wide);
         assert!(prepare(true, 4.0) < wide);
+    }
+
+    #[test]
+    fn replay_releases_future_axis_width_on_entry_and_rewind() {
+        let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+        let prices = [100.0, 101.0, 1e9];
+        chart
+            .set_series_data(0, &[1.0, 2.0, 3.0], &prices, &prices, &prices, &prices)
+            .unwrap();
+        let mut width = |clock| {
+            chart.set_replay_clock_micros(clock).unwrap();
+            chart.fit_content();
+            let measure = |text: &str, _: bool| text.len() as f64 * 8.0;
+            chart.recompute_layout_with_measure(false, measure, measure);
+            chart.axis_w
+        };
+        let live = width(None);
+        let narrow = width(Some(2_000_000));
+        assert!(narrow < live);
+        assert_eq!(width(Some(3_000_000)), live);
+        assert_eq!(width(Some(2_000_000)), narrow);
+        assert_eq!(width(None), live);
     }
 
     #[test]
