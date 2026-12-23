@@ -146,6 +146,47 @@ function general_hit_point(chart: chart_api, pane: pane_api, row = 0): { x: numb
   throw new Error(`general pane ${index} has no exact hit for row ${row}`);
 }
 
+/** Hold the real adapter request until React has destroyed its chart host. */
+export async function unmountDuringStartup() {
+  const gpu = navigator.gpu;
+  const original = Object.getOwnPropertyDescriptor(gpu, "requestAdapter");
+  const request = gpu.requestAdapter;
+  let pending = false;
+  let resume!: () => void;
+  const gate = new Promise<void>(resolve => { resume = resolve; });
+  const mount = document.createElement("div");
+  document.body.append(mount);
+  const root = createRoot(mount);
+  let ready = 0;
+  let unmounted = false;
+  try {
+    gpu.requestAdapter = async options => {
+      pending = true;
+      await gate;
+      return request.call(gpu, options);
+    };
+    flushSync(() => root.render(
+      <Chart style={{ width: 480, height: 300 }} onChartReady={() => { ready++; }} />,
+    ));
+    await wait_until(() => pending);
+    const host = mount.firstElementChild!;
+    const during = host.querySelectorAll("canvas").length;
+    root.unmount();
+    unmounted = true;
+    const detached = !host.isConnected;
+    resume();
+    await wait_until(() => host.querySelector("canvas") === null);
+    await frames(2);
+    return { during, detached, ready, remaining: host.childElementCount };
+  } finally {
+    resume();
+    if (original) Object.defineProperty(gpu, "requestAdapter", original);
+    else Reflect.deleteProperty(gpu, "requestAdapter");
+    if (!unmounted) root.unmount();
+    mount.remove();
+  }
+}
+
 /** Browser-only Phase 3 evidence used by Playwright; not part of the published package. */
 export async function exerciseReactAdapter(): Promise<Record<string, unknown>> {
   const react_errors: string[] = [];

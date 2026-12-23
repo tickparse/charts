@@ -155,3 +155,16 @@ test("E06.3 cancellation and source removal retire callbacks and the whole study
   expect(result.callbacks).toBe(0);
   expect(result.count).toBe(10);
 });
+
+test("E06.4a unmount during adapter acquisition releases the late chart", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const fixture = await import("/dist/react_phase3_fixture.js");
+    return fixture.unmountDuringStartup();
+  });
+  expect(result).toEqual({ during: 4, detached: true, ready: 0, remaining: 0 });
+  expect(errors).toEqual([]);
+});
