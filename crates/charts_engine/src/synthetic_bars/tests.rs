@@ -1,5 +1,16 @@
 use super::*;
 
+#[test]
+fn advertised_transforms_accept_their_serialized_options() {
+    for &kind in SyntheticBarOptions::KINDS {
+        let options = serde_json::from_value(serde_json::json!({
+            "kind": kind, "box_size": 2.0, "reversal_size": 2.0, "period": 2
+        }))
+        .unwrap();
+        assert!(!built(options, source(&[100.0, 101.0, 110.0, 125.0])).is_empty());
+    }
+}
+
 fn source(values: &[f64]) -> Vec<SyntheticSourceBar> {
     values
         .iter()

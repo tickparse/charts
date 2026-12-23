@@ -104,6 +104,9 @@ try {
     assert.throws(() => mod.build_variant(), (error) => error.code === "unsupported_operation",
       `${variant}: build_variant() must refuse to answer before initialization`);
 
+    assert.throws(() => mod.financial_capabilities(), (error) => error.code === "unsupported_operation",
+      `${variant}: financial_capabilities() must require initialization`);
+
     const installed_js = readFileSync(entry_path, "utf8");
     for (const forbidden of ["../pkg/", "../pkg_complete/", "../../crates/", "examples/web_demo", "benchmarks/"]) {
       assert.ok(!installed_js.includes(forbidden), `${variant}: published runtime leaked repository-only path: ${forbidden}`);
@@ -120,6 +123,11 @@ try {
     await mod.init_wasm();
     assert.deepEqual(fetched.splice(0), [join(installed_package, "dist", wasm)], `${variant}: wrong wasm fetched`);
     assert.equal(mod.build_variant(), variant, `${variant}: engine reports the wrong build`);
+    assert.deepEqual(mod.financial_capabilities(), {
+      variant,
+      studies: ["sma", "ema", "volume"],
+      transforms: ["renko_fixed", "renko_atr", "line_break", "kagi", "point_and_figure"],
+    });
 
     // The wasm binary shipped with real content and the NOTICE section 7(b) legal notices survive
     // release optimization: the runtime console notice and the shader provenance notice.

@@ -53,8 +53,8 @@
     },
     {
       "path": "index.d.ts",
-      "bytes": 2307,
-      "sha256": "8de0205d54a67084714a6fe780e2e62e6ea44908ea321e16b983afc8783a028d"
+      "bytes": 2978,
+      "sha256": "d7fc01556159c4d33070cbfe5bb7095af9fdc326cf7dca3d1368a187be509d8f"
     },
     {
       "path": "offscreen.d.ts",

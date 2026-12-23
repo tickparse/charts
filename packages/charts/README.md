@@ -74,10 +74,12 @@ The package ships two builds with the same TypeScript API:
 Use one build variant per page so only one WebAssembly module is loaded:
 
 ```ts
-import { createChart, buildVariant } from "@tickparse/charts/complete";
+import { createChart, buildVariant, financialCapabilities } from "@tickparse/charts/complete";
 
 const chart = await createChart(container, { autoSize: true });
 console.log(buildVariant()); // "complete"
+const { studies, transforms } = financialCapabilities();
+console.log(studies.map(kind => chart.indicator_schema(kind)), transforms);
 ```
 
 ## React Example

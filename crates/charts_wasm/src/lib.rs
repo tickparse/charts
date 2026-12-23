@@ -68,6 +68,26 @@ pub fn build_includes_complete_families() -> bool {
     charts_engine::ChartEngine::build_includes_complete_families()
 }
 
+/// Native study identifiers supported by the loaded module.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn supported_studies() -> Vec<String> {
+    charts_engine::IndicatorKind::BUILT_INS
+        .iter()
+        .map(|&kind| kind.to_owned())
+        .collect()
+}
+
+/// Synthetic price transform identifiers supported by the loaded module.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn supported_transforms() -> Vec<String> {
+    charts_engine::SyntheticBarOptions::KINDS
+        .iter()
+        .map(|&kind| kind.to_owned())
+        .collect()
+}
+
 #[cfg(test)]
 mod build_variant_tests {
     // Workspace builds may enable the engine feature directly (as Rust hosts do), so only the

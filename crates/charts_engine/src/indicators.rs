@@ -138,6 +138,9 @@ pub enum IndicatorKind {
 }
 
 impl IndicatorKind {
+    /// Native binding kinds with a schema in this build. Host plugins register separately.
+    pub const BUILT_INS: &'static [&'static str] = &["sma", "ema", "volume"];
+
     /// Resolve the browser's legacy name/period schema query to an engine definition. The
     /// deviation argument is accepted for compatibility; no remaining built-in study uses it.
     pub fn schema_definition(kind: &str, period: usize, _deviation: f64) -> Option<Self> {
@@ -2478,6 +2481,16 @@ mod schema_revision_tests {
 mod schema_mapping_tests {
     use super::*;
     use serde_json::{Value, json};
+
+    #[test]
+    fn advertised_studies_resolve_to_native_schemas() {
+        for &name in IndicatorKind::BUILT_INS {
+            let definition = IndicatorKind::schema_definition(name, 14, 2.0).unwrap();
+            let schema = ChartEngine::indicator_schema(&definition);
+            assert_eq!(schema.kind, name);
+            assert!(!schema.outputs.is_empty());
+        }
+    }
 
     #[test]
     fn named_schema_uses_canonical_defaults_and_rejects_removed_kinds() {

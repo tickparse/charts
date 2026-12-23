@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-23. Start at **E06.1** for build discovery and study and transform catalogs.
+Updated 2026-12-23. Start at **E06.2** for SDK rejection and state integrity checks.
 
 ### Maintainer decisions recorded
 
@@ -24,7 +24,7 @@ Updated 2026-12-23. Start at **E06.1** for build discovery and study and transfo
 | E03 | P0 | Exchange sessions and calendar aggregation | **Complete** | Extended `ResampleBoundary` (`trading_date`, `SessionSegment`: regular/pre/post/overnight/auction) + `SessionFilter` across intraday/day/week/month `configure_resampled_series`, `SessionGapPolicy` (`omit`/`whitespace`/`carry_forward`) + `classify_session_timestamp`, effective `start_time`/`end_time` + `is_gap`/`is_partial` on `ResampledBar`, calendar-aligned & UTC `add_mtf_indicator` (`MtfConfig`, `ConfirmedOnly` vs. causal developing `Include`, `mtf_indicator_bars`, V3 persistence), filtered volume profiles/TPO & session/calendar-reset `periodic_vwap`, DST/holiday/lunch/overnight/24-7/display-TZ tests, SDK recipe & Playwright E2E |
 | E04 | P0 | Price increments and formatting | **Complete** | Unified formatter precedence & raw feed survival across ticks/crosshair/markers/drawings/trading/alerts/exports, shared rational `PriceIncrement`/`TickRounding`, exact `u128` decimal & `FractionalFormatter` slash/quote display (1/32, 1/64, 1/128, 1/8), bounded price-dependent `TickTable` with cross-tier stepping & boundary tie handling, `quantize_price`/`step_price`/`format_price_label`/`parse_price`, drift-free drawing/trading snapping & repeated dragging parity, SDK recipe, Rust & Playwright E2E |
 | E05 | P0 | Replay correctness | **Complete** | Cutoff isolation across readouts/autoscale/studies/profiles/drawings/synthetics/screenshots, cutoff-aware read path, dual-calendar & spike-leakage verification |
-| E06 | P0 | SDK contract and lifecycle | **Pending** | Discoverable study/transform catalogs, structured errors, disposal/leak tracking, separate Canvas2D/WebGPU verification & telemetry |
+| E06 | P0 | SDK contract and lifecycle | **In progress** | Discoverable study/transform catalogs, structured errors, disposal/leak tracking, separate Canvas2D/WebGPU verification & telemetry |
 | E07 | P1 | Native study catalog and binding lifecycle | **Pending** | Standard build; rich catalog metadata, parameter updates/remapping, Wave 1 (7) + Wave 2 (15) studies, study-on-study & cycle rejection, formula/tolerance docs |
 | E08 | P1 | Comparison and scale semantics | **Pending** | Multi-instrument alignment (exact/gap/carry-forward), raw/percentage/indexed-to-100 anchors, baselines, log nonpositive handling, 24/7 vs. equity |
 | E09 | P1 | Drawing identity, edits and synchronization | **Pending** | Persistent IDs/restore mapping, unified committed change events separate from drag previews, prepend/interval/sync/migration tests |
@@ -127,7 +127,7 @@ For each affected projection, use the same forward, rewind, repeat and live-exit
 
 | Batch | Status | Deliverable and verification |
 | --- | --- | --- |
-| E06.1 | Pending | Verify build discovery and enumerate supported studies and transforms using `build_variant()` in both variants. |
+| E06.1 | Complete | `financial_capabilities()` reports `build_variant()`, native study names and synthetic transform tags from the loaded engine. Verified both installed entries, pre-init errors, schemas and transform creation. |
 | E06.2 | Pending | Check structured errors and unchanged chart state for rejected operations through the public SDK. |
 | E06.3 | Pending | Verify source removal and replay cancellation. Check stale handles, listeners and callbacks. |
 | E06.4 | Pending | Destroy during startup and repeat creation and disposal. Separate live allocations, GPU resources and reserved WASM memory. |

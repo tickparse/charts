@@ -85,6 +85,17 @@ pub enum SyntheticBarOptions {
     },
 }
 
+impl SyntheticBarOptions {
+    /// Serialized transform tags accepted by this build.
+    pub const KINDS: &'static [&'static str] = &[
+        "renko_fixed",
+        "renko_atr",
+        "line_break",
+        "kagi",
+        "point_and_figure",
+    ];
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SyntheticSourceBar {
     pub timestamp_micros: i64,
