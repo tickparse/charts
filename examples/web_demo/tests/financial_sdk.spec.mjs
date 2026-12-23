@@ -80,3 +80,78 @@ test("E06.2 rejected financial commands preserve state and emit no changes", asy
   });
   expect(results.filter(r => !r.unchanged || r.expected !== r.code)).toEqual([]);
 });
+
+test("E06.3 cancellation and source removal retire callbacks and the whole study chain", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const host = document.createElement("div");
+    document.body.append(host);
+    const chart = await create_chart(host, { backend: "canvas2d", width: 600, height: 300 });
+    try {
+      const source = chart.add_series("candlestick");
+      const start = 1_700_000_000;
+      const rows = Array.from({ length: 10 }, (_, i) => ({
+        time: start + i * 60, open: 101, high: 120, low: 100, close: 101 + i,
+      }));
+      source.set_data(rows);
+      if (source.id !== window.__main.id) throw new Error("expected colliding chart-local ids");
+      chart.remove_series(window.__main);
+      const ema = chart.add_ema(source, 2);
+      const chain = [source, ema, chart.add_sma(ema, 2)];
+      const phases = [];
+      const listener = state => phases.push(state.phase);
+      chart.subscribe_replay_change(listener);
+      chart.replay_select_start();
+      chart.replay_cancel_selection();
+      chart.replay_select_time(start * 1e6);
+      const paused = chart.replay_state();
+      chart.replay_select_start();
+      const restored = chart.replay_cancel_selection();
+      chart.replay_play();
+      chart.replay_exit();
+      chart.unsubscribe_replay_change(listener);
+      chart.replay_select_start();
+      chart.replay_cancel_selection();
+
+      const code = fn => {
+        try { fn(); return null; } catch (error) { return error.code; }
+      };
+      let callbacks = 0;
+      const changed = () => callbacks++;
+      const removed = [];
+      for (const handle of chain) handle.subscribe_data_changed(changed);
+      chart.subscribe_series_removed(({ series }) => {
+        removed.push({ id: series.id, stale: chain.map(handle => code(() => handle.data())) });
+      });
+      chart.remove_series(source);
+      chart.remove_series(source);
+      const errors = chain.flatMap(handle => [
+        code(() => handle.data_by_index(0)),
+        code(() => handle.indicator_info()),
+        code(() => handle.set_data([])),
+        code(() => handle.price_to_coordinate(100)),
+        code(() => handle.subscribe_data_changed(changed)),
+      ]);
+      const replacement = chart.add_series("candlestick");
+      replacement.set_data(rows);
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return {
+        phases, paused, restored, state: chart.replay_state(), removed, callbacks, errors,
+        ids: chain.map(handle => handle.id), count: replacement.data().length,
+      };
+    } finally {
+      chart.remove();
+      host.remove();
+    }
+  });
+  expect(result.restored).toEqual(result.paused);
+  expect(result.phases).toEqual(["selecting", "off", "paused", "selecting", "paused", "playing", "off"]);
+  expect(result.state).toMatchObject({ phase: "off", clock_micros: null });
+  expect(result.removed.map(e => e.id).sort()).toEqual(result.ids.sort());
+  expect(result.removed.flatMap(e => e.stale)).toEqual(Array(9).fill("stale_handle"));
+  expect(result.errors).toEqual(Array(15).fill("stale_handle"));
+  expect(result.callbacks).toBe(0);
+  expect(result.count).toBe(10);
+});

@@ -2774,12 +2774,15 @@ class series_impl implements series_api {
     return undef_to_null(this.chart.wasm.series_pane_index(this.id)) ?? 0;
   }
   price_to_coordinate(price: number): number | null {
+    this.assert_live();
     return undef_to_null(this.chart.wasm.series_price_to_coordinate(this.id, price));
   }
   coordinate_to_price(coordinate: number): number | null {
+    this.assert_live();
     return undef_to_null(this.chart.wasm.series_coordinate_to_price(this.id, coordinate));
   }
   bars_in_logical_range(range: logical_range): bars_info | null {
+    this.assert_live();
     const info = this.chart.wasm.series_bars_in_logical_range(this.id, range.from, range.to);
     if (info.length < 2) return null;
     return info.length === 4
@@ -2800,11 +2803,13 @@ class series_impl implements series_api {
     return { time, value: c };
   }
   data_by_index(logical_index: number, mismatch_direction: mismatch_direction = 0): series_data | null {
+    this.assert_live();
     return this.unpack_point(
       this.chart.wasm.series_data_by_index(this.id, logical_index, mismatch_direction),
     );
   }
   data(): readonly series_data[] {
+    this.assert_live();
     return this.unpack_rows(this.chart.wasm.series_data(this.id));
   }
   raw_history(): readonly series_data[] {
@@ -2828,6 +2833,7 @@ class series_impl implements series_api {
     return KIND_NAMES[kind] ?? "candlestick";
   }
   indicator_info(): indicator_info | null {
+    this.assert_live();
     const raw = JSON.parse(this.chart.wasm.series_indicator_info_json(this.id)) as
       | Omit<indicator_info, "source" | "volume_source"> & { source: number; volume_source: number | null }
       | null;
@@ -2863,6 +2869,7 @@ class series_impl implements series_api {
     return updated;
   }
   subscribe_data_changed(handler: data_changed_handler): void {
+    this.assert_live();
     this.data_changed_subs.add(handler);
   }
   unsubscribe_data_changed(handler: data_changed_handler): void {
@@ -6971,7 +6978,7 @@ export class chart_impl implements chart_api {
     }
     const impl = this.series_by_id.get(series.id);
     // Ignore a foreign handle or one already removed (idempotent, matching reference leniency).
-    if (!impl) return;
+    if (!impl || impl !== series) return;
     // Pane indices are captured BEFORE the engine tombstones: a removed series reports no pane,
     // and the removal can cascade to derived indicator outputs living on other panes.
     const pane_of = new Map<number, number>();
@@ -6980,12 +6987,17 @@ export class chart_impl implements chart_api {
     // tracked removal reports the series plus every derived indicator output dropped with it.
     const dropped = this.wasm.remove_series_tracked(series.id);
     if (dropped.length === 0) return;
+    // Match the engine's atomic removal even when a listener reads another dropped handle.
+    const removed: series_impl[] = [];
     for (const id of dropped) {
       const handle = this.series_by_id.get(id);
       if (!handle) continue;
       handle.mark_removed();
       this.series_by_id.delete(id);
-      this.emit_series_change(this.series_removed_subs, handle, pane_of.get(id) ?? 0);
+      removed.push(handle);
+    }
+    for (const handle of removed) {
+      this.emit_series_change(this.series_removed_subs, handle, pane_of.get(handle.id) ?? 0);
     }
     this.sync_countdown_timer();
     // The engine drops a removed series' ring with it, so the drain loop may now have nothing left
