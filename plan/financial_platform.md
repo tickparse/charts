@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-23. Start at **E05.2** for replay readouts and autoscale isolation.
+Updated 2026-12-23. Start at **E05.3** for replay studies and higher-timeframe buckets.
 
 ### Maintainer decisions recorded
 
@@ -111,7 +111,7 @@ For each affected projection, use the same forward, rewind, repeat and live-exit
 | Batch | Status | Deliverable and verification |
 | --- | --- | --- |
 | E05.1 | Complete | Verified cutoff-aware ordinary `data()` and indexed reads alongside explicit `raw_history()` in both builds. Rust and Chromium fixtures cover seconds vs microseconds, sparse stepping, partial trade bars, weekend closure, missing bars and live exit. |
-| E05.2 | Pending | Verify readouts and autoscale with a future price spike and late live updates. |
+| E05.2 | Complete | Chromium compares latest, exact and future snapshots, visible and global readouts and autoscale coordinates with fresh charts through seeks, a future spike correction, an append, reveal and live exit. |
 | E05.3 | Pending | Compare studies and higher-timeframe buckets against a cutoff-limited rebuild after seeks and corrections. |
 | E05.4 | Pending | Verify profile calculations and data-derived drawing anchors against the same cutoff. |
 | E05.5 | Pending | Check synthetic projections through forward seeks, rewind and repeated steps, then return to live. |

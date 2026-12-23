@@ -71,6 +71,85 @@ test("E05.1 ordinary reads follow the clock and raw history survives gaps and se
   }
 });
 
+test("E05.2 future corrections and appends leave replay readouts and autoscale unchanged", async ({ page }) => {
+  await load(page);
+  const checks = await page.evaluate(async (start) => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const rows = Array.from({ length: 6 }, (_, i) => ({
+      time: start + 60 * i, open: 100 + i, high: 102 + i, low: 98 + i, close: 101 + i,
+    }));
+    rows[5].high = rows[5].close = 1e9;
+
+    async function fixture(data) {
+      const host = document.createElement("div");
+      host.style.cssText = "width:800px;height:400px";
+      document.body.append(host);
+      const chart = await create_chart(host, { backend: "canvas2d", autoSize: false });
+      const series = chart.add_series("candlestick");
+      series.set_data(data);
+      chart.time_scale().fit_content();
+      return {
+        chart, series,
+        async read(count) {
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          const snapshot = (index) => {
+            const { series: handle, ...values } = chart.value_snapshot(index).find((s) => s.series === series);
+            return values;
+          };
+          return {
+            latest: snapshot(), exact: snapshot(count - 1), beyond: snapshot(count),
+            global: series.last_value_data(true), visible: series.last_value_data(false),
+            low: series.price_to_coordinate(98), high: series.price_to_coordinate(105),
+          };
+        },
+        dispose() {
+          chart.remove();
+          host.remove();
+        },
+      };
+    }
+
+    const live = await fixture(rows);
+    const results = [];
+    async function compare(count) {
+      const fresh = await fixture(rows.slice(0, count));
+      try {
+        results.push({ actual: await live.read(count), expected: await fresh.read(count) });
+      } finally {
+        fresh.dispose();
+      }
+    }
+    try {
+      for (const count of [3, 5, 3, 5]) {
+        live.chart.set_replay_clock_micros(rows[count].time * 1e6 - 1);
+        await compare(count);
+      }
+      rows[5] = { ...rows[5], high: 2e9, close: 2e9 };
+      live.series.update(rows[5]);
+      await compare(5);
+      rows.push({ ...rows[5], time: start + 360, high: 3e9, close: 3e9 });
+      live.series.update(rows[6]);
+      await compare(5);
+      live.chart.set_replay_clock_micros(rows[5].time * 1e6);
+      await compare(6);
+      live.chart.set_replay_clock_micros(null);
+      // The append extended the live timeline. Match the fresh chart's full viewport on exit.
+      live.chart.time_scale().fit_content();
+      await compare(7);
+      return results;
+    } finally {
+      live.dispose();
+    }
+  }, START);
+  for (const { actual, expected } of checks) {
+    expect(actual).toEqual(expected);
+    expect(actual.beyond.close).toBeNull();
+    expect(actual.visible.value).toBe(actual.latest.close);
+  }
+  expect(checks[0].actual.low - checks[0].actual.high).toBeGreaterThan(100);
+  expect(checks.map(({ actual }) => actual.global.value)).toEqual([103, 105, 103, 105, 105, 105, 2e9, 3e9]);
+});
+
 async function next_frame(page) {
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
