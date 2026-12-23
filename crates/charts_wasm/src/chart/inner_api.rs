@@ -421,12 +421,6 @@ impl ChartInner {
         self.engine
             .add_mtf_indicator_with_config(source_id as SeriesId, config, definition, volume)
     }
-    pub fn add_sma(&mut self, source_id: u32, period: u32) -> u32 {
-        self.engine
-            .add_sma(source_id as SeriesId, period as usize)
-            .unwrap_or(u32::MAX)
-    }
-
     pub fn session_zones_json(&self) -> String {
         serde_json::to_string(&self.engine.session_zones()).unwrap_or_else(|_| "null".to_string())
     }
@@ -442,46 +436,28 @@ impl ChartInner {
         }
     }
 
-    pub fn add_sma_with_source(&mut self, source_id: u32, source: &str, period: u32) -> u32 {
-        let Some(source_input) = Self::indicator_input_source(source) else {
-            return u32::MAX;
+    pub fn add_indicator(
+        &mut self,
+        source: u32,
+        kind: &str,
+        period: u32,
+        input: &str,
+        volume_source: Option<u32>,
+    ) -> Vec<u32> {
+        let (Some(definition), Some(input)) = (
+            IndicatorKind::schema_definition(kind, period as usize, 2.0),
+            Self::indicator_input_source(input),
+        ) else {
+            return Vec::new();
         };
         self.engine
-            .add_indicator_kind_with_input(
-                source_id as SeriesId,
-                source_input,
-                IndicatorKind::Sma {
-                    period: period as usize,
-                },
-                None,
-            )
-            .into_iter()
-            .next()
-            .unwrap_or(u32::MAX)
+            .add_indicator_kind_with_input(source, input, definition, volume_source)
     }
-
-    pub fn add_ema(&mut self, source_id: u32, period: u32) -> u32 {
-        self.engine
-            .add_ema(source_id as SeriesId, period as usize)
-            .unwrap_or(u32::MAX)
-    }
-
     pub fn set_indicator_input_source(&mut self, id: u32, source: &str) -> bool {
         Self::indicator_input_source(source).is_some_and(|source_input| {
             self.engine
                 .set_indicator_input_source(id as SeriesId, source_input)
         })
-    }
-
-    pub fn add_volume(&mut self, source_id: u32, volume_source: i32, period: u32) -> Vec<u32> {
-        if volume_source < 0 {
-            return Vec::new();
-        }
-        self.engine.add_volume(
-            source_id as SeriesId,
-            volume_source as SeriesId,
-            period as usize,
-        )
     }
 
     /// Sets the main series' data (series 0). `times` are ascending UTC seconds.

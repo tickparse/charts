@@ -75,6 +75,57 @@ test("E07.1 catalog matches callable native plots and first valid bars", async (
   }
 });
 
+test("E07.2 binding ids distinguish two EMAs on one source", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(() => {
+    const chart = window.__chart;
+    const price = chart.add_series("line");
+    const start = 1_700_000_000;
+    price.set_data([10, 12, 14].map((value, i) => ({ time: start + i * 60, value })));
+    const [fast] = chart.add_indicator(price, "ema", { period: 2, input_source: "hl2" });
+    const [slow] = chart.add_indicator(price, "ema", { period: 3 });
+    const a = fast.indicator_info().binding_id;
+    const b = slow.indicator_info().binding_id;
+    const inspect = id => {
+      const info = chart.indicator_binding(id);
+      return info && [info.kind, info.parameters.period, info.source === price, info.binding_id === id];
+    };
+    const before = [inspect(a), inspect(b)];
+    const input = chart.indicator_binding(a).source_input;
+    const removed = [];
+    chart.subscribe_series_removed(({ series }) => removed.push(series.id));
+    const removal = [price.id, a + 2 ** 32, a, a].map(id => chart.remove_indicator_binding(id));
+    price.update({ time: start + 180, value: 18 });
+    const errors = [];
+    for (const operation of [
+      () => chart.add_indicator(fast, "ema"),
+      () => chart.add_indicator(price, "missing"),
+      () => chart.add_indicator(price, "volume"),
+      () => chart.add_indicator(price, "ema", { period: 2 ** 32 + 1 }),
+    ]) {
+      try { operation(); } catch (error) { errors.push(error.code); }
+    }
+    const volume = chart.add_series("histogram");
+    const [histogram, average] = chart.add_indicator(price, "volume", { volume_source: volume });
+    const invalidSecondary = chart.remove_indicator_binding(average.id);
+    const owner = chart.indicator_binding(histogram.id);
+    return {
+      a, b, before, input, removed, removal, errors, after: [inspect(a), inspect(b)], tip: slow.data().at(-1).value,
+      volume: [invalidSecondary, owner.volume_source === volume, owner.parameters.period, owner.output_count],
+    };
+  });
+  expect(result.a).not.toBe(result.b);
+  expect(result.input).toBe("hl2");
+  expect(result.before).toEqual([["ema", 2, true, true], ["ema", 3, true, true]]);
+  expect(result.removal).toEqual([false, false, true, false]);
+  expect(result.removed).toEqual([result.a]);
+  expect(result.after).toEqual([null, result.before[1]]);
+  expect(result.tip).toBe(15);
+  expect(result.volume).toEqual([false, true, 14, 2]);
+  expect(result.errors).toEqual(["invalid_handle", "invalid_options", "invalid_options", "invalid_options"]);
+});
+
 test("E06.2 rejected financial commands preserve state and emit no changes", async ({ page }) => {
   await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
   await wait_for_chart(page);

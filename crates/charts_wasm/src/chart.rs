@@ -2375,11 +2375,6 @@ impl Chart {
         self.inner.borrow_mut().set_series_order(ids)
     }
 
-    /// Add a Rust-native simple moving-average line derived from `source_id`.
-    pub fn add_sma(&mut self, source_id: u32, period: u32) -> u32 {
-        self.inner.borrow_mut().add_sma(source_id, period)
-    }
-
     pub fn default_session_zones_json(&self) -> String {
         serde_json::to_string(&charts_engine::SessionZonesConfig::default_killzones())
             .unwrap_or_else(|_| "null".to_string())
@@ -2431,6 +2426,19 @@ impl Chart {
         let inner = self.inner.borrow();
         serde_json::to_string(&inner.engine.mtf_indicator_bars(id))
             .unwrap_or_else(|_| "null".into())
+    }
+    /// Create the native study advertised by the schema query, in output order.
+    pub fn add_indicator(
+        &mut self,
+        source: u32,
+        kind: &str,
+        period: u32,
+        input: &str,
+        volume_source: Option<u32>,
+    ) -> Vec<u32> {
+        self.inner
+            .borrow_mut()
+            .add_indicator(source, kind, period, input, volume_source)
     }
     pub fn indicator_schema_json(&self, kind: &str, period: u32, deviation: f64) -> String {
         self.inner
@@ -2486,17 +2494,6 @@ impl Chart {
 
     pub fn set_session_zones_json(&mut self, config_json: &str) -> String {
         self.inner.borrow_mut().set_session_zones_json(config_json)
-    }
-
-    pub fn add_sma_with_source(&mut self, source_id: u32, source: &str, period: u32) -> u32 {
-        self.inner
-            .borrow_mut()
-            .add_sma_with_source(source_id, source, period)
-    }
-
-    /// Add a Rust-native exponential moving-average line derived from `source_id`.
-    pub fn add_ema(&mut self, source_id: u32, period: u32) -> u32 {
-        self.inner.borrow_mut().add_ema(source_id, period)
     }
 
     pub fn set_indicator_input_source(&mut self, id: u32, source: &str) -> bool {
@@ -2879,13 +2876,6 @@ impl Chart {
         let inner = self.inner.borrow();
         serde_json::to_string(&inner.engine.profile_drawing_snapshot(drawing_id).ok())
             .unwrap_or_else(|_| "null".into())
-    }
-
-    /// Add volume columns and their moving average in an oscillator pane.
-    pub fn add_volume(&mut self, source_id: u32, volume_source: i32, period: u32) -> Vec<u32> {
-        self.inner
-            .borrow_mut()
-            .add_volume(source_id, volume_source, period)
     }
 
     /// Sets the main series' data (series 0). `times` are ascending UTC seconds.

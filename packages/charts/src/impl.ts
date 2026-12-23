@@ -42,7 +42,7 @@ import type {
   ingestion_diagnostics, history_merge_options, history_merge_result,
   series_eviction_report, series_data_patch, series_commit_result, data_commit_result, data_committed_handler,
   synthetic_source_merge_result,
-  handle_scale_options, handle_scroll_options, indicator_info, indicator_input_source, indicator_kind, indicator_output_style, indicator_schema, kinetic_scroll_options,   last_value_data, localization_options, logical_range,
+  handle_scale_options, handle_scroll_options, indicator_info, indicator_input_source, indicator_kind, indicator_options, indicator_output_style, indicator_schema, kinetic_scroll_options,   last_value_data, localization_options, logical_range,
   mismatch_direction, mouse_event_handler, mouse_event_params, ohlc_columns, ohlc_data, options_change_handler, pane_api, pane_geometry, price_line_api, price_line_options,
   persistence_restore_result, price_range, price_scale_api, price_scale_create_options,
   price_scale_info, price_scale_options, ring_source_layout,
@@ -6800,16 +6800,59 @@ export class chart_impl implements chart_api {
     return JSON.parse(this.wasm.profile_drawing_snapshot_json(drawing.id)) as profile_drawing_snapshot | null;
   }
 
+  add_indicator(source: series_api, kind: indicator_kind, options: indicator_options = {}): series_api[] {
+    return this.create_indicator(source, kind, options);
+  }
+
+  private create_indicator(
+    source: series_api,
+    kind: indicator_kind,
+    options: indicator_options,
+    style?: Partial<series_options>,
+  ): series_api[] {
+    const source_id = this.resolve_owned_series_id(source, "add_indicator");
+    if (typeof kind !== "string" || !options || typeof options !== "object") {
+      throw new ChartError("invalid_options", "expected a native study name and options");
+    }
+    const descriptor = this.indicator_schema(kind).parameters.find(parameter => parameter.name === "period");
+    const { period = descriptor?.default, volume_source } = options;
+    const volume_id = volume_source == null
+      ? undefined
+      : this.resolve_owned_series_id(volume_source, "add_indicator volume_source");
+    if (typeof period !== "number" || !Number.isInteger(period) || !descriptor
+      || (descriptor.min != null && period < descriptor.min)
+      || (descriptor.max != null && period > descriptor.max)) {
+      throw new ChartError("invalid_options", "indicator period must be an integer within the schema bounds");
+    }
+    const input = options.input_source ?? "close";
+    if (typeof input !== "string") throw new ChartError("invalid_options", "invalid indicator input");
+    const ids = this.wasm.add_indicator(source_id, kind, period, input, volume_id);
+    if (!ids.length) throw new ChartError("invalid_options", "invalid native study kind or sources");
+    return Array.from(ids, id => this.indicator_series(id, style));
+  }
+
+  indicator_binding(binding_id: number): indicator_info | null {
+    const info = this.series_by_id.get(binding_id)?.indicator_info();
+    return info && info.binding_id === binding_id ? info : null;
+  }
+
+  remove_indicator_binding(binding_id: number): boolean {
+    const output = this.series_by_id.get(binding_id);
+    if (!output || !this.indicator_binding(binding_id)) return false;
+    this.remove_series(output);
+    return !this.series_by_id.has(binding_id);
+  }
+
   add_sma(source: series_api, period: number, options?: Partial<series_options>): series_api {
-    return this.indicator_series(this.wasm.add_sma(source.id, Math.max(1, Math.floor(period))), options);
+    return this.create_indicator(source, "sma", { period: Math.max(1, Math.floor(period)) }, options)[0]!;
   }
 
   add_sma_with_source(source: series_api, input: indicator_input_source, period: number, options?: Partial<series_options>): series_api {
-    return this.indicator_series(this.wasm.add_sma_with_source(source.id, input, Math.max(1, Math.floor(period))), options);
+    return this.create_indicator(source, "sma", { period: Math.max(1, Math.floor(period)), input_source: input }, options)[0]!;
   }
 
   add_ema(source: series_api, period: number, options?: Partial<series_options>): series_api {
-    return this.indicator_series(this.wasm.add_ema(source.id, Math.max(1, Math.floor(period))), options);
+    return this.create_indicator(source, "ema", { period: Math.max(1, Math.floor(period)) }, options)[0]!;
   }
 
   set_indicator_input_source(indicator: series_api, input: indicator_input_source): boolean {
@@ -6826,9 +6869,8 @@ export class chart_impl implements chart_api {
   }
 
   add_volume(source: series_api, period: number, volume_source: series_api, options?: Partial<series_options>): [series_api, series_api] {
-    const ids = this.wasm.add_volume(source.id, volume_source.id, Math.max(1, Math.floor(period)));
-    if (ids.length !== 2) throw new ChartError("invalid_options", "invalid volume study configuration");
-    return [this.indicator_series(ids[0]!, options), this.indicator_series(ids[1]!, options)];
+    const outputs = this.create_indicator(source, "volume", { period: Math.max(1, Math.floor(period)), volume_source }, options);
+    return [outputs[0]!, outputs[1]!];
   }
 
   add_volume_profile(source: series_api, volume_source: series_api, options: Partial<volume_profile_indicator_options> = {}): volume_profile_indicator_api {

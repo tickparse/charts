@@ -2545,6 +2545,23 @@ mod schema_mapping_tests {
     }
 
     #[test]
+    fn removing_one_ema_by_binding_keeps_the_other_on_the_same_source() {
+        let mut chart = ChartEngine::new(640.0, 320.0, 1.0);
+        let fast = chart.add_indicator_kind(0, IndicatorKind::Ema { period: 2 }, None)[0];
+        let slow = chart.add_ema(0, 3).unwrap();
+        let id = chart.indicator_info(fast).unwrap().binding_id;
+        assert_ne!(id, chart.indicator_info(slow).unwrap().binding_id);
+        assert!(!chart.remove_indicator_binding(0));
+        assert!(chart.remove_indicator_binding(id));
+        assert!(!chart.remove_indicator_binding(id));
+        assert!(chart.indicator_info(fast).is_none());
+        let remaining = chart.indicator_bindings();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].binding_id, slow);
+        assert_eq!(remaining[0].kind, IndicatorKind::Ema { period: 3 });
+    }
+
+    #[test]
     fn native_catalog_describes_each_plot_in_output_order() {
         for name in ["sma", "ema", "volume"] {
             let definition = IndicatorKind::schema_definition(name, 7, 2.0).unwrap();

@@ -96,6 +96,21 @@ for (const kind of financialCapabilities().studies) {
 }
 ```
 
+Binding IDs are local to the chart. For example, use the fast EMA’s ID to remove
+only that study while the slow EMA continues following the same price series.
+
+```ts
+const price = chart.add_series("line");
+price.set_data([10, 12, 14].map((value, i) => ({ time: 1_700_000_000 + i * 60, value })));
+const [fast] = chart.add_indicator(price, "ema", { period: 2 });
+const [slow] = chart.add_indicator(price, "ema", { period: 3 });
+const binding = fast!.indicator_info()!.binding_id;
+console.log(chart.indicator_binding(binding)?.parameters);
+chart.remove_indicator_binding(binding);
+price.update({ time: 1_700_000_180, value: 18 });
+console.log(slow!.data().at(-1)); // EMA = 15
+```
+
 ## React Example
 
 ```tsx

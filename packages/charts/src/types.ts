@@ -1969,6 +1969,13 @@ export interface indicator_output_style {
   area_top_color: string | null;
   area_bottom_color: string | null;
 }
+/** Native study inputs. A required volume source must be a live scalar series. */
+export interface indicator_options {
+  input_source?: indicator_input_source;
+  period?: number;
+  volume_source?: series_api | null;
+}
+
 /** Built-in catalog entry for the requested parameters, in both package builds. */
 export interface indicator_catalog {
   version: number;
@@ -5023,6 +5030,12 @@ export interface chart_api {
    * without changing anything when the engine rejects the order.
    */
   set_series_order(ordered: series_api[]): boolean;
+  /** Create a native study by catalog name. Returns its outputs in schema order. */
+  add_indicator(source: series_api, kind: indicator_kind, options?: indicator_options): series_api[];
+  /** First output's information for a live chart-local binding, otherwise null. */
+  indicator_binding(binding_id: number): indicator_info | null;
+  /** Remove a binding and dependent studies. Returns false for an unknown binding. */
+  remove_indicator_binding(binding_id: number): boolean;
   /** Add a Rust-native simple moving-average line derived from an existing series. */
   add_sma(source: series_api, period: number, options?: Partial<series_options>): series_api;
   /** Register a synchronous chart-local study implementation. Worker charts do not support callbacks. */
