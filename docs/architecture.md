@@ -1173,15 +1173,19 @@ custom formatter falls through), then the scale's selected format (`set_price_fo
 then the chart-level `localization.priceFormatter` (clearable via `undefined` in TypeScript or
 `None` in Rust), then (for scale-level trading/drawing fallback) host instrument precision on the
 tick grid, then the built-in default `PriceFormatter`. Built-in decimal formatting,
-`series_quantize_price` (`series.quantize_price` / `quantizePrice`), drawing/trading/alert tick
-snapping, and log-scale API range rounding share `charts_core::format::tick::PriceIncrement`
-(exact reduced rational `numerator / denominator`, denominator up to `10^15`) and `TickRounding`
-(`half_away_from_zero`, `half_up`, `half_down`, `half_to_even`, `floor`, `ceil`, `trunc`).
-Per-series `price_format` accepts optional rational `increment` and `rounding`, as well as
-`type: "fractional"` (`denominator` in `2..=1024` and `style: "slash" | "quote"` via
-`charts_core::format::price_formatter::FractionalFormatter`, covering 1/32, 1/64 half-32nds,
-1/128 quarter-32nds, and 1/8 grain quotes) atomically (rejecting invalid patches with
-`ChartError("invalid_options")` without mutating state) and propagates them to derived studies.
+`series_quantize_price` (`series.quantize_price` / `quantizePrice`), `series_step_price`
+(`series.step_price` / `stepPrice`), drawing/trading/alert tick snapping, and log-scale API range
+rounding share `charts_core::format::tick::PriceIncrement` (exact reduced rational
+`numerator / denominator`, denominator up to `10^15`), `TickRounding` (`half_away_from_zero`,
+`half_up`, `half_down`, `half_to_even`, `floor`, `ceil`, `trunc`), and bounded price-dependent
+`TickTable` (1..=64 strictly ascending `min_price` tiers with per-tier increment and optional
+precision override, exact cross-tier bracketing, boundary tie resolution, and drift-free
+bidirectional tick stepping). Per-series `price_format` accepts optional rational `increment`,
+`rounding`, `tick_table` (`null` clears), and `type: "fractional"` (`denominator` in `2..=1024`
+and `style: "slash" | "quote"` via `charts_core::format::price_formatter::FractionalFormatter`,
+covering 1/32, 1/64 half-32nds, 1/128 quarter-32nds, and 1/8 grain quotes) atomically (rejecting
+invalid patches with `ChartError("invalid_options")` without mutating state) and propagates them
+to derived studies.
 `series_format_price_label` (`series.format_price_label` / `formatPriceLabel`) and
 `series_parse_price` (`series.parse_price` / `parsePrice`) expose the same shared quantization,
 formatting, and round-trip parsing path for consumer labels. Quantization resolves signed integer tick indices with

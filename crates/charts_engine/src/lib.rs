@@ -318,7 +318,9 @@ pub use charts_core::format::price_formatter::{
     FractionalFormatter, FractionalStyle, MAX_FRACTIONAL_DENOMINATOR, PriceFormatter,
     parse_decimal_price,
 };
-pub use charts_core::format::tick::{PriceIncrement, TickRounding};
+pub use charts_core::format::tick::{
+    MAX_TICK_TABLE_TIERS, PriceIncrement, TickRounding, TickTable, TickTableTier,
+};
 use charts_core::format::time_formatter::{
     DEFAULT_DATE_FORMAT, MonthNames, format_clock, format_date_preset_sample,
 };
@@ -585,6 +587,8 @@ pub struct SeriesPriceFormat {
     pub fractional_denominator: u32,
     /// Presentation style for [`PriceFormatKind::Fractional`] (`slash` or `quote`).
     pub fractional_style: FractionalStyle,
+    /// Optional price-dependent tick table overriding uniform `min_move`/`increment` per tier.
+    pub tick_table: Option<TickTable>,
     pub formatter: Option<PriceFormatterFn>,
 }
 
@@ -598,6 +602,7 @@ impl Default for SeriesPriceFormat {
             rounding: TickRounding::HalfAwayFromZero,
             fractional_denominator: 32,
             fractional_style: FractionalStyle::Slash,
+            tick_table: None,
             formatter: None,
         }
     }
@@ -613,10 +618,15 @@ impl SeriesPriceFormat {
             && self.min_move == 0.01
             && self.increment.is_none()
             && self.rounding == TickRounding::HalfAwayFromZero
+            && self.tick_table.is_none()
     }
 
-    /// Resolve the shared rational tick increment for quantization, snapping, and formatting.
+    /// Resolve the shared rational tick increment for quantization, snapping, and formatting
+    /// (finest tier increment when a `tick_table` is installed).
     pub fn effective_increment(&self) -> PriceIncrement {
+        if let Some(table) = &self.tick_table {
+            return table.min_increment();
+        }
         self.increment.unwrap_or_else(|| {
             if self.kind == PriceFormatKind::Fractional {
                 PriceIncrement::rational(1, u64::from(self.fractional_denominator.max(2)))
@@ -628,13 +638,55 @@ impl SeriesPriceFormat {
         })
     }
 
-    /// Quantize `price` onto this series' tick grid using its configured rounding rule.
-    pub fn quantize_price(&self, price: f64) -> f64 {
-        self.effective_increment().quantize(price, self.rounding)
+    /// Quantize `price` onto this series' tick grid (or active tick table) under `rounding`.
+    pub fn quantize_price_with_rounding(&self, price: f64, rounding: TickRounding) -> f64 {
+        if let Some(table) = &self.tick_table {
+            return table.quantize(price, rounding);
+        }
+        self.effective_increment().quantize(price, rounding)
     }
 
-    /// Clone declarative fields (`kind`, `precision`, `min_move`, `increment`, `rounding`,
-    /// `fractional_denominator`, `fractional_style`) without cloning any custom host callback.
+    /// Quantize `price` onto this series' tick grid using its configured rounding rule.
+    pub fn quantize_price(&self, price: f64) -> f64 {
+        self.quantize_price_with_rounding(price, self.rounding)
+    }
+
+    /// Quantize `price` under `rounding` and step by `delta_ticks` valid ticks across any tier
+    /// boundaries without drift.
+    pub fn step_price_with_rounding(
+        &self,
+        price: f64,
+        delta_ticks: i128,
+        rounding: TickRounding,
+    ) -> f64 {
+        if let Some(table) = &self.tick_table {
+            return table.step_price(price, delta_ticks, rounding);
+        }
+        self.effective_increment()
+            .step_price(price, delta_ticks, rounding)
+    }
+
+    /// Resolve `(quantized_price, active_increment, active_precision)` for formatting `price`.
+    pub(crate) fn resolve_for_price(
+        &self,
+        price: f64,
+        rounding: TickRounding,
+    ) -> (f64, PriceIncrement, u32) {
+        if let Some(table) = &self.tick_table
+            && let Some(pt) = table.quantize_point(price, rounding)
+        {
+            let tier = &table.tiers()[pt.tier_index];
+            return (
+                pt.price,
+                tier.increment,
+                tier.precision.unwrap_or(self.precision),
+            );
+        }
+        let inc = self.effective_increment();
+        (inc.quantize(price, rounding), inc, self.precision)
+    }
+
+    /// Clone declarative fields without cloning any custom host callback.
     pub(crate) fn clone_declarative(&self) -> Self {
         Self {
             kind: self.kind,
@@ -644,6 +696,7 @@ impl SeriesPriceFormat {
             rounding: self.rounding,
             fractional_denominator: self.fractional_denominator,
             fractional_style: self.fractional_style,
+            tick_table: self.tick_table.clone(),
             formatter: None,
         }
     }

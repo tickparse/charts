@@ -2072,6 +2072,26 @@ impl ChartInner {
             .series_quantize_price_with_rounding(id as SeriesId, value, mode))
     }
 
+    /// Quantize `value` and step by `delta_ticks` valid ticks across any active `tick_table`
+    /// tier boundaries without drift.
+    pub fn series_step_price(
+        &self,
+        id: u32,
+        value: f64,
+        delta_ticks: i32,
+        rounding: Option<&str>,
+    ) -> Result<Option<f64>, JsValue> {
+        let mode = match rounding {
+            Some(name) => Some(charts_engine::TickRounding::parse(name).ok_or_else(|| {
+                JsValue::from_str(&format!("unsupported tick rounding mode '{name}'"))
+            })?),
+            None => None,
+        };
+        Ok(self
+            .engine
+            .series_step_price(id as SeriesId, value, i64::from(delta_ticks), mode))
+    }
+
     /// Quantize and format one consumer price label through the shared engine path.
     pub fn series_format_price_label_json(
         &self,

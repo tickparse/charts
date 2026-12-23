@@ -529,4 +529,132 @@ test.describe("E04.1 price formatters trace and raw feed survival", () => {
     expect(report.after).toEqual(report.before);
     expect(report.rawPreserved).toEqual(report.raw);
   });
+
+  test("E04.4 price-dependent tick tables, bidirectional stepping, boundary ties, and atomic validation", async ({ page }) => {
+    await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d&forceFallbackAdapter=1");
+    await wait_for_chart(page);
+
+    const report = await page.evaluate(() => {
+      const main = window.__main;
+      const raw = [
+        { time: 1_700_000_000, open: 2.9, high: 2.98, low: 2.85, close: 2.95 },
+        { time: 1_700_000_060, open: 2.95, high: 3.25, low: 2.9, close: 3.15 },
+      ];
+      main.set_data(raw);
+
+      main.apply_options({
+        price_format: {
+          type: "price",
+          precision: 2,
+          tick_table: [
+            { min_price: 0, min_move: 0.05, precision: 2 },
+            { min_price: 3, min_move: 0.1, precision: 2 },
+          ],
+        },
+      });
+      const tableOpts = main.options().price_format.tick_table;
+
+      const up = [2.9];
+      for (let i = 0; i < 4; i += 1) up.push(main.step_price(up[up.length - 1], 1));
+      const down = [3.2];
+      for (let i = 0; i < 4; i += 1) down.push(main.stepPrice(down[down.length - 1], -1));
+      const jumpUp = main.step_price(2.9, 4);
+      const jumpDown = main.step_price(3.2, -4);
+
+      const ties = {
+        belowAway: main.quantize_price(2.975, "half_away_from_zero"),
+        belowDown: main.quantize_price(2.975, "half_down"),
+        belowEven: main.quantize_price(2.975, "half_to_even"),
+        aboveAway: main.quantize_price(3.05, "half_away_from_zero"),
+        aboveDown: main.quantize_price(3.05, "half_down"),
+        aboveEven: main.quantize_price(3.05, "half_to_even"),
+      };
+
+      // SEC Rule 612 precision switch at $1.00.
+      main.apply_options({
+        price_format: {
+          type: "price",
+          precision: 2,
+          tick_table: [
+            { min_price: 0, min_move: 0.0001, precision: 4 },
+            { min_price: 1, min_move: 0.01, precision: 2 },
+          ],
+        },
+      });
+      const rule612 = {
+        sub: main.format_price_label(0.9999),
+        cross: main.format_price_label(0.99996),
+        above: main.format_price_label(1.005),
+        stepUp: main.step_price(0.9999, 2),
+        stepDown: main.step_price(1.01, -2),
+      };
+
+      const before = main.options().price_format;
+      const badCodes = [];
+      for (const bad of [
+        { type: "price", tick_table: [] },
+        { type: "price", tick_table: [{ min_price: 3, min_move: 0.1 }, { min_price: 1, min_move: 0.05 }] },
+        { type: "price", tick_table: [{ min_price: 0, min_move: 0 }] },
+      ]) {
+        try {
+          main.apply_options({ price_format: bad });
+        } catch (err) {
+          badCodes.push(err.code ?? null);
+        }
+      }
+      try {
+        main.step_price(1.0, 1.5);
+      } catch (err) {
+        badCodes.push(err.code ?? null);
+      }
+      const after = main.options().price_format;
+
+      main.apply_options({ price_format: { type: "price", precision: 2, min_move: 0.05, tick_table: null } });
+      const clearedTable = main.options().price_format.tick_table ?? null;
+      const clearedStep = main.step_price(3.0, 1);
+
+      return {
+        tableOpts,
+        up,
+        down,
+        jumpUp,
+        jumpDown,
+        ties,
+        rule612,
+        badCodes,
+        before,
+        after,
+        clearedTable,
+        clearedStep,
+        raw,
+        rawAfter: main.data(),
+      };
+    });
+
+    expect(report.tableOpts?.length).toBe(2);
+    expect(report.up).toEqual([2.9, 2.95, 3.0, 3.1, 3.2]);
+    expect(report.down).toEqual([3.2, 3.1, 3.0, 2.95, 2.9]);
+    expect(report.jumpUp).toBe(3.2);
+    expect(report.jumpDown).toBe(2.9);
+    expect(report.ties).toEqual({
+      belowAway: 3.0,
+      belowDown: 2.95,
+      belowEven: 3.0,
+      aboveAway: 3.1,
+      aboveDown: 3.0,
+      aboveEven: 3.0,
+    });
+    expect(report.rule612).toEqual({
+      sub: { price: 0.9999, text: "0.9999" },
+      cross: { price: 1.0, text: "1.00" },
+      above: { price: 1.01, text: "1.01" },
+      stepUp: 1.01,
+      stepDown: 0.9999,
+    });
+    expect(report.badCodes).toEqual(["invalid_options", "invalid_options", "invalid_options", "invalid_options"]);
+    expect(report.after).toEqual(report.before);
+    expect(report.clearedTable).toBeNull();
+    expect(report.clearedStep).toBe(3.05);
+    expect(report.rawAfter).toEqual(report.raw);
+  });
 });

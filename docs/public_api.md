@@ -59,17 +59,19 @@ The supported root surface is:
   `mtf_indicator_bars`, filtered `periodic_volume_profiles` / `periodic_naked_profile_levels` /
   `tpo_profiles`, and session/calendar-reset `periodic_vwap` (`resetPeriod: "session" | "day" | "week" | "month"`).
   Display `time_zone` changes and visual `set_session_zones` shading never alter calendar aggregation;
-- shared rational price-increment quantization, half-tick rounding, fractional display, and
-  consumer label formatting/parsing (available in both standard and complete builds):
-  `price_format` accepts optional exact rational `increment` (`{ numerator, denominator }`, e.g.
-  `1/32`, `1/64`, `1/20`), `rounding` (`half_away_from_zero`, `half_up`, `half_down`,
-  `half_to_even`, `floor`, `ceil`, `trunc`), and `type: "fractional"` with `denominator`
-  (`2..=1024`) and `style` (`"slash"` e.g. `118 1/32`, `110 33/64`, or `"quote"` e.g. `118'01`,
-  `110'165`), rejecting malformed values atomically with `ChartError("invalid_options")`;
-  `series.quantize_price(price, rounding?)` / `quantizePrice(...)`,
+- shared rational price-increment quantization, half-tick rounding, fractional display,
+  price-dependent tick tables, and consumer label formatting/parsing (available in both standard
+  and complete builds): `price_format` accepts optional exact rational `increment`
+  (`{ numerator, denominator }`, e.g. `1/32`, `1/64`, `1/20`), `rounding` (`half_away_from_zero`,
+  `half_up`, `half_down`, `half_to_even`, `floor`, `ceil`, `trunc`), `tick_table` (1..=64 strictly
+  ascending `{ min_price, min_move?, increment?, precision? }` tiers, or `null` to clear), and
+  `type: "fractional"` with `denominator` (`2..=1024`) and `style` (`"slash"` e.g. `118 1/32`,
+  `110 33/64`, or `"quote"` e.g. `118'01`, `110'165`), rejecting malformed values atomically with
+  `ChartError("invalid_options")`; `series.quantize_price(price, rounding?)` / `quantizePrice(...)`,
+  `series.step_price(price, delta_ticks, rounding?)` / `stepPrice(...)`,
   `series.format_price_label(price, rounding?)` / `formatPriceLabel(...)`, and
-  `series.parse_price(text)` / `parsePrice(text)` expose the same shared tick quantizer, consumer
-  label formatter, and round-trip parser without mutating raw feed data;
+  `series.parse_price(text)` / `parsePrice(text)` expose the same shared tick quantizer,
+  cross-tier stepper, consumer label formatter, and round-trip parser without mutating raw feed data;
 - first-class tick-driven footprint / numbers-bar series through `chart.add_series("footprint")`,
   including object and typed-column trade ingestion, explicit/quote/tick-rule aggressor handling,
   per-level Bid × Ask/total/delta, POC, final/Max/Min/session delta, configurable diagonal and

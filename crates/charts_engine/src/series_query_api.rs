@@ -38,6 +38,7 @@ impl ChartEngine {
                 series.price_format.min_move = format.min_move;
                 series.price_format.increment = None;
                 series.price_format.rounding = TickRounding::HalfAwayFromZero;
+                series.price_format.tick_table = None;
                 series.price_format.formatter = None;
             }
         }
@@ -68,6 +69,7 @@ impl ChartEngine {
             series.price_format.min_move = format.min_move;
             series.price_format.increment = None;
             series.price_format.rounding = TickRounding::HalfAwayFromZero;
+            series.price_format.tick_table = None;
             series.price_format.formatter = None;
         }
     }
@@ -455,6 +457,161 @@ impl ChartEngine {
             }
         };
 
+        enum TickTablePatch {
+            Keep,
+            Clear,
+            Set(TickTable),
+        }
+        let parsed_tick_table = match patch.get("tick_table") {
+            None => TickTablePatch::Keep,
+            Some(serde_json::Value::Null) => TickTablePatch::Clear,
+            Some(serde_json::Value::Array(items)) => {
+                if items.is_empty() || items.len() > MAX_TICK_TABLE_TIERS {
+                    return Err(ChartError::new(
+                        ErrorCode::InvalidOptions,
+                        format!(
+                            "price_format.tick_table must contain 1..={MAX_TICK_TABLE_TIERS} tiers"
+                        ),
+                    ));
+                }
+                let mut tiers = Vec::with_capacity(items.len());
+                for (index, item) in items.iter().enumerate() {
+                    let obj = item.as_object().ok_or_else(|| {
+                        ChartError::new(
+                            ErrorCode::InvalidOptions,
+                            format!("price_format.tick_table[{index}] must be an object"),
+                        )
+                    })?;
+                    let min_price = obj
+                        .get("min_price")
+                        .and_then(serde_json::Value::as_f64)
+                        .filter(|v| v.is_finite())
+                        .ok_or_else(|| {
+                            ChartError::new(
+                                ErrorCode::InvalidOptions,
+                                format!(
+                                    "price_format.tick_table[{index}].min_price must be a finite number"
+                                ),
+                            )
+                        })?;
+                    let tier_inc = match obj.get("increment") {
+                        None | Some(serde_json::Value::Null) => None,
+                        Some(serde_json::Value::Object(inc_obj)) => {
+                            let num = inc_obj
+                                .get("numerator")
+                                .and_then(serde_json::Value::as_u64)
+                                .ok_or_else(|| {
+                                    ChartError::new(
+                                        ErrorCode::InvalidOptions,
+                                        format!(
+                                            "price_format.tick_table[{index}].increment.numerator must be a positive integer"
+                                        ),
+                                    )
+                                })?;
+                            let den = inc_obj
+                                .get("denominator")
+                                .and_then(serde_json::Value::as_u64)
+                                .ok_or_else(|| {
+                                    ChartError::new(
+                                        ErrorCode::InvalidOptions,
+                                        format!(
+                                            "price_format.tick_table[{index}].increment.denominator must be a positive integer"
+                                        ),
+                                    )
+                                })?;
+                            let inc = PriceIncrement::rational(num, den).ok_or_else(|| {
+                                ChartError::new(
+                                    ErrorCode::InvalidOptions,
+                                    format!(
+                                        "price_format.tick_table[{index}].increment must be a positive rational with denominator <= 10^15"
+                                    ),
+                                )
+                            })?;
+                            Some(inc)
+                        }
+                        Some(_) => {
+                            return Err(ChartError::new(
+                                ErrorCode::InvalidOptions,
+                                format!(
+                                    "price_format.tick_table[{index}].increment must be {{ numerator, denominator }}"
+                                ),
+                            ));
+                        }
+                    };
+                    let tier_mv = match obj.get("min_move") {
+                        None | Some(serde_json::Value::Null) => None,
+                        Some(v) => {
+                            let mv = v.as_f64().ok_or_else(|| {
+                                ChartError::new(
+                                    ErrorCode::InvalidOptions,
+                                    format!(
+                                        "price_format.tick_table[{index}].min_move must be a finite positive number"
+                                    ),
+                                )
+                            })?;
+                            let inc = PriceIncrement::from_decimal(mv).ok_or_else(|| {
+                                ChartError::new(
+                                    ErrorCode::InvalidOptions,
+                                    format!(
+                                        "price_format.tick_table[{index}].min_move must be a finite positive representable increment"
+                                    ),
+                                )
+                            })?;
+                            Some(inc)
+                        }
+                    };
+                    let increment = tier_inc.or(tier_mv).ok_or_else(|| {
+                        ChartError::new(
+                            ErrorCode::InvalidOptions,
+                            format!(
+                                "price_format.tick_table[{index}] requires min_move or increment"
+                            ),
+                        )
+                    })?;
+                    let precision = match obj.get("precision") {
+                        None | Some(serde_json::Value::Null) => None,
+                        Some(v) => {
+                            let p = v.as_u64().ok_or_else(|| {
+                                ChartError::new(
+                                    ErrorCode::InvalidOptions,
+                                    format!(
+                                        "price_format.tick_table[{index}].precision must be an integer in 0..=15"
+                                    ),
+                                )
+                            })?;
+                            if p > 15 {
+                                return Err(ChartError::new(
+                                    ErrorCode::InvalidOptions,
+                                    format!(
+                                        "price_format.tick_table[{index}].precision must be <= 15"
+                                    ),
+                                ));
+                            }
+                            Some(p as u32)
+                        }
+                    };
+                    tiers.push(TickTableTier {
+                        min_price,
+                        increment,
+                        precision,
+                    });
+                }
+                let table = TickTable::new(tiers).ok_or_else(|| {
+                    ChartError::new(
+                        ErrorCode::InvalidOptions,
+                        "price_format.tick_table min_price values must be finite and strictly ascending",
+                    )
+                })?;
+                TickTablePatch::Set(table)
+            }
+            Some(_) => {
+                return Err(ChartError::new(
+                    ErrorCode::InvalidOptions,
+                    "price_format.tick_table must be an array of tiers or null",
+                ));
+            }
+        };
+
         let s = self
             .series
             .iter_mut()
@@ -483,11 +640,31 @@ impl ChartEngine {
         } else if let Some(min_move) = parsed_min_move {
             s.price_format.increment = None;
             s.price_format.min_move = min_move;
-        } else if kind == PriceFormatKind::Fractional {
+        } else if kind == PriceFormatKind::Fractional
+            && !matches!(parsed_tick_table, TickTablePatch::Set(_))
+        {
             let inc = PriceIncrement::rational(1, u64::from(s.price_format.fractional_denominator))
                 .expect("validated fractional denominator");
             s.price_format.increment = Some(inc);
             s.price_format.min_move = inc.as_f64();
+        }
+        match parsed_tick_table {
+            TickTablePatch::Set(table) => {
+                s.price_format.min_move = table.min_increment().as_f64();
+                s.price_format.increment = None;
+                s.price_format.tick_table = Some(table);
+            }
+            TickTablePatch::Clear => {
+                s.price_format.tick_table = None;
+            }
+            TickTablePatch::Keep => {
+                if parsed_increment.is_some()
+                    || parsed_min_move.is_some()
+                    || (kind == PriceFormatKind::Fractional && parsed_denominator.is_some())
+                {
+                    s.price_format.tick_table = None;
+                }
+            }
         }
         if let Some(rounding) = parsed_rounding {
             s.price_format.rounding = rounding;
@@ -590,6 +767,32 @@ impl ChartEngine {
                         "rounding".to_string(),
                         serde_json::json!(s.price_format.rounding.as_str()),
                     );
+                }
+                if let Some(table) = &s.price_format.tick_table {
+                    let tiers: Vec<serde_json::Value> = table
+                        .tiers()
+                        .iter()
+                        .map(|tier| {
+                            let mut obj = serde_json::Map::new();
+                            obj.insert("min_price".to_string(), serde_json::json!(tier.min_price));
+                            obj.insert(
+                                "min_move".to_string(),
+                                serde_json::json!(tier.increment.as_f64()),
+                            );
+                            obj.insert(
+                                "increment".to_string(),
+                                serde_json::json!({
+                                    "numerator": tier.increment.numerator(),
+                                    "denominator": tier.increment.denominator(),
+                                }),
+                            );
+                            if let Some(p) = tier.precision {
+                                obj.insert("precision".to_string(), serde_json::json!(p));
+                            }
+                            serde_json::Value::Object(obj)
+                        })
+                        .collect();
+                    map.insert("tick_table".to_string(), serde_json::Value::Array(tiers));
                 }
             }
             pf
@@ -1018,8 +1221,9 @@ impl ChartEngine {
         Some(series.price_format.quantize_price(value))
     }
 
-    /// Quantize `value` onto the series' shared rational tick grid under an explicit
-    /// [`TickRounding`] policy. Returns `None` for an unknown/removed id or non-finite value.
+    /// Quantize `value` onto the series' shared rational tick grid (or active `tick_table`) under
+    /// an explicit [`TickRounding`] policy. Returns `None` for an unknown/removed id or non-finite
+    /// value.
     pub fn series_quantize_price_with_rounding(
         &self,
         id: SeriesId,
@@ -1033,9 +1237,30 @@ impl ChartEngine {
         Some(
             series
                 .price_format
-                .effective_increment()
-                .quantize(value, rounding),
+                .quantize_price_with_rounding(value, rounding),
         )
+    }
+
+    /// Quantize `value` onto the series' shared tick grid (or active `tick_table`) under `rounding`
+    /// and step by `delta_ticks` valid ticks across any tier boundaries without drift. Returns
+    /// `None` for an unknown/removed id or non-finite value.
+    pub fn series_step_price(
+        &self,
+        id: SeriesId,
+        value: f64,
+        delta_ticks: i64,
+        rounding: Option<TickRounding>,
+    ) -> Option<f64> {
+        if !value.is_finite() {
+            return None;
+        }
+        let series = self.series.iter().find(|s| s.id == id && !s.removed)?;
+        let mode = rounding.unwrap_or(series.price_format.rounding);
+        let stepped =
+            series
+                .price_format
+                .step_price_with_rounding(value, i128::from(delta_ticks), mode);
+        stepped.is_finite().then_some(stepped)
     }
 
     /// Quantize `value` and format its consumer label through the series' single shared path so
@@ -1054,8 +1279,7 @@ impl ChartEngine {
         let mode = rounding.unwrap_or(series.price_format.rounding);
         let quantized = series
             .price_format
-            .effective_increment()
-            .quantize(value, mode);
+            .quantize_price_with_rounding(value, mode);
         let text = self.format_series_resolved(series, quantized);
         Some(FormattedPriceLabel {
             price: quantized,

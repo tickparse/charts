@@ -12864,3 +12864,172 @@ fn e04_3_fractional_display_consumer_labels_and_round_trips() {
     // Raw feed values remain completely untouched.
     assert_eq!(chart.series_data(0)[0].close.to_bits(), p0.to_bits());
 }
+
+#[test]
+fn e04_4_price_dependent_tick_tables_both_directions_and_boundary_ties() {
+    let mut chart = ChartEngine::new(900.0, 420.0, 1.0);
+    chart
+        .set_series_data(
+            0,
+            &[1_700_000_000.0, 1_700_000_060.0, 1_700_000_120.0],
+            &[2.90, 2.95, 3.10],
+            &[2.98, 3.05, 3.25],
+            &[2.85, 2.90, 3.00],
+            &[2.95, 3.00, 3.15],
+        )
+        .unwrap();
+
+    // 1. US Options: $0.05 below $3.00, $0.10 at/above $3.00.
+    assert!(
+        chart
+            .series_apply_price_format_checked(
+                0,
+                r#"{"type":"price","precision":2,"tick_table":[
+                    {"min_price":0.0,"min_move":0.05,"precision":2},
+                    {"min_price":3.0,"min_move":0.10,"precision":2}
+                ]}"#,
+            )
+            .is_ok()
+    );
+
+    // Bidirectional stepping across the $3.00 tier boundary (single-step and multi-step).
+    let mut up = vec![2.90];
+    for _ in 0..4 {
+        up.push(
+            chart
+                .series_step_price(0, *up.last().unwrap(), 1, None)
+                .unwrap(),
+        );
+    }
+    assert_eq!(up, vec![2.90, 2.95, 3.00, 3.10, 3.20]);
+    assert_eq!(chart.series_step_price(0, 2.90, 4, None), Some(3.20));
+
+    let mut down = vec![3.20];
+    for _ in 0..4 {
+        down.push(
+            chart
+                .series_step_price(0, *down.last().unwrap(), -1, None)
+                .unwrap(),
+        );
+    }
+    assert_eq!(down, vec![3.20, 3.10, 3.00, 2.95, 2.90]);
+    assert_eq!(chart.series_step_price(0, 3.20, -4, None), Some(2.90));
+
+    // Exact half-tick ties approaching $3.00 from below (2.975) and above (3.05).
+    for (mode, exp_below, exp_above) in [
+        (TickRounding::HalfAwayFromZero, 3.00, 3.10),
+        (TickRounding::HalfUp, 3.00, 3.10),
+        (TickRounding::HalfDown, 2.95, 3.00),
+        (TickRounding::HalfToEven, 3.00, 3.00),
+        (TickRounding::Floor, 2.95, 3.00),
+        (TickRounding::Ceil, 3.00, 3.10),
+        (TickRounding::Trunc, 2.95, 3.00),
+    ] {
+        assert_eq!(
+            chart.series_quantize_price_with_rounding(0, 2.975, mode),
+            Some(exp_below),
+            "below tie {mode:?}"
+        );
+        assert_eq!(
+            chart.series_quantize_price_with_rounding(0, 3.05, mode),
+            Some(exp_above),
+            "above tie {mode:?}"
+        );
+    }
+
+    // Drawing snapping honors the active tick table on both sides of $3.00.
+    assert_eq!(
+        chart.snap_position_price(0, DrawingPriceScale::Right, 2.92),
+        2.90
+    );
+    assert_eq!(
+        chart.snap_position_price(0, DrawingPriceScale::Right, 2.975),
+        3.00
+    );
+    assert_eq!(
+        chart.snap_position_price(0, DrawingPriceScale::Right, 3.05),
+        3.10
+    );
+
+    // Options JSON exposes the tick table tiers.
+    let opts: serde_json::Value =
+        serde_json::from_str(&chart.series_options_json(0).unwrap()).unwrap();
+    let tiers = opts["price_format"]["tick_table"].as_array().unwrap();
+    assert_eq!(tiers.len(), 2);
+    assert_eq!(tiers[0]["min_price"], 0.0);
+    assert_eq!(tiers[1]["min_price"], 3.0);
+
+    // 2. SEC Rule 612: $0.0001 (precision 4) below $1.00, $0.01 (precision 2) at/above $1.00.
+    chart
+        .set_series_data(
+            0,
+            &[1_700_000_000.0, 1_700_000_060.0],
+            &[0.9999, 1.00],
+            &[0.99995, 1.05],
+            &[0.9995, 0.9999],
+            &[0.9999, 1.005],
+        )
+        .unwrap();
+    assert!(
+        chart
+            .series_apply_price_format_checked(
+                0,
+                r#"{"type":"price","precision":2,"tick_table":[
+                    {"min_price":0.0,"min_move":0.0001,"precision":4},
+                    {"min_price":1.0,"min_move":0.01,"precision":2}
+                ]}"#,
+            )
+            .is_ok()
+    );
+    let sub = chart.series_format_price_label(0, 0.9999, None).unwrap();
+    assert_eq!(sub.price, 0.9999);
+    assert_eq!(sub.text, "0.9999");
+    let cross = chart.series_format_price_label(0, 0.99996, None).unwrap();
+    assert_eq!(cross.price, 1.0);
+    assert_eq!(cross.text, "1.00");
+    let above = chart.series_format_price_label(0, 1.005, None).unwrap();
+    assert_eq!(above.price, 1.01);
+    assert_eq!(above.text, "1.01");
+    assert_eq!(chart.series_step_price(0, 0.9999, 2, None), Some(1.01));
+    assert_eq!(chart.series_step_price(0, 1.01, -2, None), Some(0.9999));
+    assert_eq!(
+        chart.value_snapshot(Some(0))[0].formatted_close.as_deref(),
+        Some("0.9999")
+    );
+    assert_eq!(
+        chart.value_snapshot(Some(1))[0].formatted_close.as_deref(),
+        Some("1.01")
+    );
+    // Raw feed value stays untouched.
+    assert_eq!(chart.series_data(0)[1].close, 1.005);
+
+    // 3. Atomic rejection of malformed tick tables without mutating state.
+    let before = chart.series_options_json(0).unwrap();
+    for bad in [
+        r#"{"type":"price","tick_table":[]}"#,
+        r#"{"type":"price","tick_table":[{"min_price":3.0,"min_move":0.1},{"min_price":3.0,"min_move":0.2}]}"#,
+        r#"{"type":"price","tick_table":[{"min_price":5.0,"min_move":0.1},{"min_price":1.0,"min_move":0.05}]}"#,
+        r#"{"type":"price","tick_table":[{"min_price":0.0,"min_move":0.0}]}"#,
+        r#"{"type":"price","tick_table":[{"min_price":0.0,"min_move":0.05,"precision":16}]}"#,
+    ] {
+        let err = chart
+            .series_apply_price_format_checked(0, bad)
+            .expect_err(bad);
+        assert_eq!(err.code, ErrorCode::InvalidOptions, "{bad}");
+    }
+    assert_eq!(chart.series_options_json(0).unwrap(), before);
+
+    // 4. Passing tick_table: null clears the table and reverts to uniform min_move.
+    assert!(
+        chart
+            .series_apply_price_format_checked(
+                0,
+                r#"{"type":"price","precision":2,"min_move":0.05,"tick_table":null}"#,
+            )
+            .is_ok()
+    );
+    let cleared: serde_json::Value =
+        serde_json::from_str(&chart.series_options_json(0).unwrap()).unwrap();
+    assert!(cleared["price_format"].get("tick_table").is_none());
+    assert_eq!(chart.series_step_price(0, 3.00, 1, None), Some(3.05));
+}

@@ -3430,12 +3430,23 @@ impl ChartEngine {
         series_format.map(|pf| (pf.effective_increment(), pf.rounding))
     }
 
-    fn snap_position_price(
+    pub(crate) fn snap_position_price(
         &self,
         pane_index: usize,
         price_scale: DrawingPriceScale,
         price: f64,
     ) -> f64 {
+        let target = match price_scale {
+            DrawingPriceScale::Right => crate::PriceScaleTarget::Right,
+            DrawingPriceScale::Left => crate::PriceScaleTarget::Left,
+            DrawingPriceScale::Overlay => crate::PriceScaleTarget::Overlay,
+        };
+        if self.trading_state.instrument.tick_size.is_none()
+            && let Some(series) = self.scale_formatter_source(pane_index, target)
+        {
+            let snapped = series.price_format.quantize_price(price);
+            return if snapped.is_finite() { snapped } else { price };
+        }
         let Some((increment, rounding)) = self.position_price_increment(pane_index, price_scale)
         else {
             return price;

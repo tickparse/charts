@@ -2331,6 +2331,20 @@ impl Chart {
             .series_quantize_price_with_rounding(id, value, rounding)
     }
 
+    /// Quantize `value` and step by `delta_ticks` valid ticks across any active `tick_table` tier
+    /// boundaries without drift (`None` -> `undefined` for unknown id or non-finite value).
+    pub fn series_step_price(
+        &self,
+        id: u32,
+        value: f64,
+        delta_ticks: i32,
+        rounding: Option<String>,
+    ) -> Result<Option<f64>, JsValue> {
+        self.inner
+            .borrow()
+            .series_step_price(id, value, delta_ticks, rounding.as_deref())
+    }
+
     /// Quantize and format a consumer price label (`{"price": number, "text": string}`) through
     /// the series' single shared path (`""` for unknown id or non-finite value).
     pub fn series_format_price_label_json(

@@ -12,6 +12,9 @@ pub const MAX_TICK_DENOMINATOR: u64 = 1_000_000_000_000_000;
 /// Maximum decimal places accepted by built-in decimal price formatting.
 pub const MAX_PRICE_PRECISION: u32 = 15;
 
+/// Maximum number of tiers permitted in one price-dependent [`TickTable`].
+pub const MAX_TICK_TABLE_TIERS: usize = 64;
+
 /// Half-tick tie-breaking and directed rounding policy for price quantization.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum TickRounding {
@@ -300,6 +303,371 @@ impl PriceIncrement {
     }
 }
 
+/// One tier in a price-dependent [`TickTable`].
+///
+/// Tier `i` owns prices in `[min_price, tiers[i + 1].min_price)` (and prices below `tiers[0].min_price`
+/// fall into tier `0`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TickTableTier {
+    pub min_price: f64,
+    pub increment: PriceIncrement,
+    pub precision: Option<u32>,
+}
+
+/// One quantized point resolved on a [`TickTable`], carrying its owning tier index and integer
+/// tick index within that tier's increment.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TickTablePoint {
+    pub tier_index: usize,
+    pub ticks: i128,
+    pub price: f64,
+}
+
+/// Validated, strictly ascending price-dependent tick table (e.g., US options `$0.05` below `$3`
+/// and `$0.10` at/above `$3`, or Rule 612 `$0.0001` below `$1` and `$0.01` at/above `$1`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TickTable {
+    tiers: Vec<TickTableTier>,
+}
+
+impl TickTable {
+    /// Validate and construct a tick table. Rejects empty tables, tables exceeding
+    /// [`MAX_TICK_TABLE_TIERS`], non-finite or non-strictly-ascending `min_price`, and
+    /// `precision > MAX_PRICE_PRECISION`.
+    pub fn new(tiers: Vec<TickTableTier>) -> Option<Self> {
+        if tiers.is_empty() || tiers.len() > MAX_TICK_TABLE_TIERS {
+            return None;
+        }
+        let mut prev_min = f64::NEG_INFINITY;
+        for tier in &tiers {
+            if !tier.min_price.is_finite() || tier.min_price <= prev_min {
+                return None;
+            }
+            if tier.precision.is_some_and(|p| p > MAX_PRICE_PRECISION) {
+                return None;
+            }
+            prev_min = tier.min_price;
+        }
+        Some(Self { tiers })
+    }
+
+    pub fn tiers(&self) -> &[TickTableTier] {
+        &self.tiers
+    }
+
+    /// Finest (smallest) tick increment across all tiers (used for scale tick base and autoscale).
+    pub fn min_increment(&self) -> PriceIncrement {
+        self.tiers
+            .iter()
+            .map(|t| t.increment)
+            .min_by(|a, b| a.as_f64().total_cmp(&b.as_f64()))
+            .unwrap_or_default()
+    }
+
+    /// Index of the tier whose half-open interval contains `price` (with IEEE-754 boundary tolerance).
+    pub fn tier_index_for_price(&self, price: f64) -> usize {
+        let mut idx = 0usize;
+        for (i, tier) in self.tiers.iter().enumerate().skip(1) {
+            let tol = boundary_tol(tier.min_price, tier.increment);
+            if price >= tier.min_price - tol {
+                idx = i;
+            } else {
+                break;
+            }
+        }
+        idx
+    }
+
+    /// Active tier for `price`.
+    pub fn tier_for_price(&self, price: f64) -> &TickTableTier {
+        &self.tiers[self.tier_index_for_price(price)]
+    }
+
+    /// Smallest valid tick index belonging to `tier_index`, or `None` if `tier_index == 0`
+    /// (unbounded below) or the tier contains no valid tick before the next tier's lower bound.
+    fn min_tick_in_tier(&self, tier_index: usize) -> Option<i128> {
+        if tier_index == 0 {
+            return None;
+        }
+        let tier = &self.tiers[tier_index];
+        let mut k = tier
+            .increment
+            .tick_index(tier.min_price, TickRounding::Ceil)?;
+        let tol = boundary_tol(tier.min_price, tier.increment);
+        while tier.increment.price_from_ticks(k) < tier.min_price - tol {
+            k += 1;
+        }
+        if let Some(next) = self.tiers.get(tier_index + 1) {
+            let upper_tol = boundary_tol(next.min_price, tier.increment);
+            if tier.increment.price_from_ticks(k) >= next.min_price - upper_tol {
+                return None;
+            }
+        }
+        Some(k)
+    }
+
+    /// Largest valid tick index belonging to `tier_index`, or `None` if `tier_index` is the last
+    /// tier (unbounded above) or contains no valid tick at/above its lower bound.
+    fn max_tick_in_tier(&self, tier_index: usize) -> Option<i128> {
+        let next = self.tiers.get(tier_index + 1)?;
+        let tier = &self.tiers[tier_index];
+        let mut k = tier
+            .increment
+            .tick_index(next.min_price, TickRounding::Floor)?;
+        let upper_tol = boundary_tol(next.min_price, tier.increment);
+        while tier.increment.price_from_ticks(k) >= next.min_price - upper_tol {
+            k -= 1;
+        }
+        if tier_index > 0 {
+            let lower_tol = boundary_tol(tier.min_price, tier.increment);
+            if tier.increment.price_from_ticks(k) < tier.min_price - lower_tol {
+                return None;
+            }
+        }
+        Some(k)
+    }
+
+    /// Largest valid grid point `<= price` across all tiers.
+    fn floor_point(&self, price: f64) -> Option<TickTablePoint> {
+        let start = self.tier_index_for_price(price);
+        let tier = &self.tiers[start];
+        let mut k = tier.increment.tick_index(price, TickRounding::Floor)?;
+        if let Some(next) = self.tiers.get(start + 1) {
+            let upper_tol = boundary_tol(next.min_price, tier.increment);
+            if tier.increment.price_from_ticks(k) >= next.min_price - upper_tol {
+                k -= 1;
+            }
+        }
+        let p = tier.increment.price_from_ticks(k);
+        if start == 0 || p >= tier.min_price - boundary_tol(tier.min_price, tier.increment) {
+            return Some(TickTablePoint {
+                tier_index: start,
+                ticks: k,
+                price: p,
+            });
+        }
+        for j in (0..start).rev() {
+            if let Some(max_k) = self.max_tick_in_tier(j) {
+                return Some(TickTablePoint {
+                    tier_index: j,
+                    ticks: max_k,
+                    price: self.tiers[j].increment.price_from_ticks(max_k),
+                });
+            }
+        }
+        None
+    }
+
+    /// Smallest valid grid point `>= price` across all tiers.
+    fn ceil_point(&self, price: f64) -> Option<TickTablePoint> {
+        let start = self.tier_index_for_price(price);
+        let tier = &self.tiers[start];
+        let mut k = tier.increment.tick_index(price, TickRounding::Ceil)?;
+        if start > 0 {
+            let lower_tol = boundary_tol(tier.min_price, tier.increment);
+            if tier.increment.price_from_ticks(k) < tier.min_price - lower_tol {
+                k += 1;
+            }
+        }
+        let p = tier.increment.price_from_ticks(k);
+        if self
+            .tiers
+            .get(start + 1)
+            .is_none_or(|next| p < next.min_price - boundary_tol(next.min_price, tier.increment))
+        {
+            return Some(TickTablePoint {
+                tier_index: start,
+                ticks: k,
+                price: p,
+            });
+        }
+        for j in (start + 1)..self.tiers.len() {
+            if let Some(min_k) = self.min_tick_in_tier(j) {
+                return Some(TickTablePoint {
+                    tier_index: j,
+                    ticks: min_k,
+                    price: self.tiers[j].increment.price_from_ticks(min_k),
+                });
+            }
+        }
+        None
+    }
+
+    /// Quantize `price` onto this tick table under `rounding`, returning the quantized grid point
+    /// and its owning tier. Guarantees the result is always a valid tick of its owning tier and
+    /// applies exact tie-breaking at both interior half-ticks and cross-tier boundaries.
+    pub fn quantize_point(&self, price: f64, rounding: TickRounding) -> Option<TickTablePoint> {
+        if !price.is_finite() {
+            return None;
+        }
+        let low = self.floor_point(price)?;
+        let high = self.ceil_point(price)?;
+        if low.tier_index == high.tier_index && low.ticks == high.ticks {
+            return Some(low);
+        }
+        if low.tier_index == high.tier_index {
+            let inc = self.tiers[low.tier_index].increment;
+            if let Some(k) = inc.tick_index(price, rounding)
+                && k >= low.ticks
+                && k <= high.ticks
+            {
+                return Some(TickTablePoint {
+                    tier_index: low.tier_index,
+                    ticks: k,
+                    price: inc.price_from_ticks(k),
+                });
+            }
+        }
+        let span = high.price - low.price;
+        if span <= 0.0 {
+            return Some(low);
+        }
+        let d_low = price - low.price;
+        let d_high = high.price - price;
+        let tol = (8.0 * f64::EPSILON * price.abs().max(span)).min(span * 1e-6);
+        if d_low.abs() <= tol {
+            return Some(low);
+        }
+        if d_high.abs() <= tol {
+            return Some(high);
+        }
+        if (d_low - d_high).abs() <= tol {
+            let chosen = match rounding {
+                TickRounding::HalfAwayFromZero => {
+                    if price >= 0.0 {
+                        high
+                    } else {
+                        low
+                    }
+                }
+                TickRounding::HalfUp | TickRounding::Ceil => high,
+                TickRounding::HalfDown | TickRounding::Floor => low,
+                TickRounding::HalfToEven => {
+                    let low_even = low.ticks % 2 == 0;
+                    let high_even = high.ticks % 2 == 0;
+                    match (low_even, high_even) {
+                        (true, false) => low,
+                        (false, true) => high,
+                        _ if price >= 0.0 => high,
+                        _ => low,
+                    }
+                }
+                TickRounding::Trunc => {
+                    if price >= 0.0 {
+                        low
+                    } else {
+                        high
+                    }
+                }
+            };
+            return Some(chosen);
+        }
+        let chosen = match rounding {
+            TickRounding::HalfAwayFromZero
+            | TickRounding::HalfUp
+            | TickRounding::HalfDown
+            | TickRounding::HalfToEven => {
+                if d_low < d_high {
+                    low
+                } else {
+                    high
+                }
+            }
+            TickRounding::Floor => low,
+            TickRounding::Ceil => high,
+            TickRounding::Trunc => {
+                if price >= 0.0 {
+                    low
+                } else {
+                    high
+                }
+            }
+        };
+        Some(chosen)
+    }
+
+    /// Quantize `price` onto the tick table under `rounding`.
+    pub fn quantize(&self, price: f64, rounding: TickRounding) -> f64 {
+        self.quantize_point(price, rounding)
+            .map_or(price, |pt| pt.price)
+    }
+
+    /// Quantize `price` under `rounding` and step by `delta_ticks` valid ticks across tier
+    /// boundaries in O(tiers) time, preserving exact reversibility in both directions.
+    pub fn step_price(&self, price: f64, delta_ticks: i128, rounding: TickRounding) -> f64 {
+        let Some(mut cur) = self.quantize_point(price, rounding) else {
+            return price;
+        };
+        if delta_ticks == 0 {
+            return cur.price;
+        }
+        if delta_ticks > 0 {
+            let mut rem = delta_ticks;
+            while rem > 0 {
+                let Some(max_k) = self.max_tick_in_tier(cur.tier_index) else {
+                    cur.ticks = cur.ticks.saturating_add(rem);
+                    break;
+                };
+                let avail = max_k.saturating_sub(cur.ticks);
+                if rem <= avail {
+                    cur.ticks = cur.ticks.saturating_add(rem);
+                    break;
+                }
+                rem -= avail;
+                let mut moved = false;
+                for j in (cur.tier_index + 1)..self.tiers.len() {
+                    if let Some(min_k) = self.min_tick_in_tier(j) {
+                        cur.tier_index = j;
+                        cur.ticks = min_k;
+                        rem -= 1;
+                        moved = true;
+                        break;
+                    }
+                }
+                if !moved {
+                    cur.ticks = max_k;
+                    break;
+                }
+            }
+        } else {
+            let mut rem = delta_ticks.unsigned_abs().min(i128::MAX as u128) as i128;
+            while rem > 0 {
+                let Some(min_k) = self.min_tick_in_tier(cur.tier_index) else {
+                    cur.ticks = cur.ticks.saturating_sub(rem);
+                    break;
+                };
+                let avail = cur.ticks.saturating_sub(min_k);
+                if rem <= avail {
+                    cur.ticks = cur.ticks.saturating_sub(rem);
+                    break;
+                }
+                rem -= avail;
+                let mut moved = false;
+                for j in (0..cur.tier_index).rev() {
+                    if let Some(max_k) = self.max_tick_in_tier(j) {
+                        cur.tier_index = j;
+                        cur.ticks = max_k;
+                        rem -= 1;
+                        moved = true;
+                        break;
+                    }
+                }
+                if !moved {
+                    cur.ticks = min_k;
+                    break;
+                }
+            }
+        }
+        self.tiers[cur.tier_index]
+            .increment
+            .price_from_ticks(cur.ticks)
+    }
+}
+
+fn boundary_tol(boundary: f64, inc: PriceIncrement) -> f64 {
+    (8.0 * f64::EPSILON * boundary.abs().max(1.0)).min(inc.as_f64() * 1e-6)
+}
+
 fn gcd_u64(mut a: u64, mut b: u64) -> u64 {
     while b != 0 {
         let r = a % b;
@@ -577,5 +945,199 @@ mod tests {
             p = nickel.step_price(p, -1, TickRounding::HalfAwayFromZero);
         }
         assert_eq!(p, 100.05);
+    }
+
+    #[test]
+    fn tick_table_transitions_both_directions_and_boundary_ties() {
+        // US Options: $0.05 below $3.00, $0.10 at/above $3.00.
+        let options = TickTable::new(vec![
+            TickTableTier {
+                min_price: 0.0,
+                increment: PriceIncrement::from_decimal(0.05).unwrap(),
+                precision: Some(2),
+            },
+            TickTableTier {
+                min_price: 3.0,
+                increment: PriceIncrement::from_decimal(0.10).unwrap(),
+                precision: Some(2),
+            },
+        ])
+        .unwrap();
+
+        // Exact stepping across $3.00 boundary in both directions (no drift, exact reversal).
+        assert_eq!(
+            options.step_price(2.90, 1, TickRounding::HalfAwayFromZero),
+            2.95
+        );
+        assert_eq!(
+            options.step_price(2.95, 1, TickRounding::HalfAwayFromZero),
+            3.00
+        );
+        assert_eq!(
+            options.step_price(3.00, 1, TickRounding::HalfAwayFromZero),
+            3.10
+        );
+        assert_eq!(
+            options.step_price(3.10, -1, TickRounding::HalfAwayFromZero),
+            3.00
+        );
+        assert_eq!(
+            options.step_price(3.00, -1, TickRounding::HalfAwayFromZero),
+            2.95
+        );
+        assert_eq!(
+            options.step_price(2.95, -1, TickRounding::HalfAwayFromZero),
+            2.90
+        );
+        // Multi-tick jump across boundary and back returns bit-identically.
+        let jumped = options.step_price(2.85, 5, TickRounding::HalfAwayFromZero);
+        assert_eq!(jumped, 3.20); // 2.90, 2.95, 3.00, 3.10, 3.20
+        assert_eq!(
+            options.step_price(jumped, -5, TickRounding::HalfAwayFromZero),
+            2.85
+        );
+
+        // Exact tie approaching boundary from below (2.975 halfway between 2.95 and 3.00).
+        assert_eq!(
+            options.quantize(2.975, TickRounding::HalfAwayFromZero),
+            3.00
+        );
+        assert_eq!(options.quantize(2.975, TickRounding::HalfUp), 3.00);
+        assert_eq!(options.quantize(2.975, TickRounding::HalfDown), 2.95);
+        assert_eq!(options.quantize(2.975, TickRounding::HalfToEven), 3.00);
+        assert_eq!(options.quantize(2.975, TickRounding::Floor), 2.95);
+        assert_eq!(options.quantize(2.975, TickRounding::Ceil), 3.00);
+        assert_eq!(options.quantize(2.975, TickRounding::Trunc), 2.95);
+        assert_eq!(
+            options
+                .quantize_point(2.99, TickRounding::HalfAwayFromZero)
+                .unwrap()
+                .tier_index,
+            1
+        );
+
+        // Exact tie approaching boundary from above (3.05 halfway between 3.00 and 3.10).
+        assert_eq!(options.quantize(3.05, TickRounding::HalfAwayFromZero), 3.10);
+        assert_eq!(options.quantize(3.05, TickRounding::HalfUp), 3.10);
+        assert_eq!(options.quantize(3.05, TickRounding::HalfDown), 3.00);
+        assert_eq!(options.quantize(3.05, TickRounding::HalfToEven), 3.00);
+        assert_eq!(options.quantize(3.05, TickRounding::Floor), 3.00);
+        assert_eq!(options.quantize(3.05, TickRounding::Ceil), 3.10);
+
+        // Unaligned boundary: [0, 1) tick 0.03 (last tick 0.99), [1, inf) tick 0.05 (first 1.00).
+        let unaligned = TickTable::new(vec![
+            TickTableTier {
+                min_price: 0.0,
+                increment: PriceIncrement::from_decimal(0.03).unwrap(),
+                precision: Some(2),
+            },
+            TickTableTier {
+                min_price: 1.0,
+                increment: PriceIncrement::from_decimal(0.05).unwrap(),
+                precision: Some(2),
+            },
+        ])
+        .unwrap();
+        assert_eq!(
+            unaligned.quantize(0.996, TickRounding::HalfAwayFromZero),
+            1.00
+        );
+        assert_eq!(
+            unaligned.quantize(0.995, TickRounding::HalfAwayFromZero),
+            1.00
+        );
+        assert_eq!(unaligned.quantize(0.995, TickRounding::HalfDown), 0.99);
+        assert_eq!(unaligned.quantize(0.995, TickRounding::HalfToEven), 1.00);
+        assert_eq!(
+            unaligned.step_price(1.00, -1, TickRounding::HalfAwayFromZero),
+            0.99
+        );
+        assert_eq!(
+            unaligned.step_price(0.99, 1, TickRounding::HalfAwayFromZero),
+            1.00
+        );
+
+        // Negative boundary (-1.0) with symmetric negative ties.
+        let signed = TickTable::new(vec![
+            TickTableTier {
+                min_price: -10.0,
+                increment: PriceIncrement::from_decimal(0.10).unwrap(),
+                precision: Some(2),
+            },
+            TickTableTier {
+                min_price: -1.0,
+                increment: PriceIncrement::from_decimal(0.05).unwrap(),
+                precision: Some(2),
+            },
+        ])
+        .unwrap();
+        assert_eq!(
+            signed.step_price(-1.0, -1, TickRounding::HalfAwayFromZero),
+            -1.10
+        );
+        assert_eq!(
+            signed.step_price(-1.0, 1, TickRounding::HalfAwayFromZero),
+            -0.95
+        );
+        assert_eq!(
+            signed.quantize(-1.05, TickRounding::HalfAwayFromZero),
+            -1.10
+        );
+        assert_eq!(signed.quantize(-1.05, TickRounding::HalfUp), -1.00);
+        assert_eq!(signed.quantize(-1.05, TickRounding::HalfDown), -1.10);
+        assert_eq!(signed.quantize(-1.05, TickRounding::Trunc), -1.00);
+
+        // Ultra-small increment tier near zero preserves exact half-tick tie detection.
+        let micro = TickTable::new(vec![
+            TickTableTier {
+                min_price: 0.0,
+                increment: PriceIncrement::from_decimal(1e-12).unwrap(),
+                precision: Some(12),
+            },
+            TickTableTier {
+                min_price: 1e-9,
+                increment: PriceIncrement::from_decimal(1e-10).unwrap(),
+                precision: Some(10),
+            },
+        ])
+        .unwrap();
+        assert_eq!(micro.quantize(5e-13, TickRounding::HalfAwayFromZero), 1e-12);
+        assert_eq!(micro.quantize(5e-13, TickRounding::HalfDown), 0.0);
+        assert_eq!(micro.quantize(5e-13, TickRounding::HalfToEven), 0.0);
+        assert_eq!(micro.quantize(1.5e-12, TickRounding::HalfToEven), 2e-12);
+
+        // Validation rejects empty, descending, duplicate, non-finite, and precision > 15.
+        assert!(TickTable::new(vec![]).is_none());
+        assert!(
+            TickTable::new(vec![
+                TickTableTier {
+                    min_price: 3.0,
+                    increment: PriceIncrement::default(),
+                    precision: None
+                },
+                TickTableTier {
+                    min_price: 3.0,
+                    increment: PriceIncrement::default(),
+                    precision: None
+                },
+            ])
+            .is_none()
+        );
+        assert!(
+            TickTable::new(vec![TickTableTier {
+                min_price: f64::NAN,
+                increment: PriceIncrement::default(),
+                precision: None,
+            }])
+            .is_none()
+        );
+        assert!(
+            TickTable::new(vec![TickTableTier {
+                min_price: 0.0,
+                increment: PriceIncrement::default(),
+                precision: Some(16),
+            }])
+            .is_none()
+        );
     }
 }

@@ -446,24 +446,24 @@ impl ChartEngine {
             PriceFormatKind::Percent => Some(
                 PercentageFormatter::with_price_scale(10i64.pow(format.precision)).format(value),
             ),
-            PriceFormatKind::Fractional => crate::FractionalFormatter::new(
-                format.effective_increment(),
-                format.fractional_denominator,
-                format.fractional_style,
-                format.rounding,
-            )
-            .map(|formatter| formatter.format(value)),
+            PriceFormatKind::Fractional => {
+                let (quantized, inc, _) = format.resolve_for_price(value, format.rounding);
+                crate::FractionalFormatter::new(
+                    inc,
+                    format.fractional_denominator,
+                    format.fractional_style,
+                    format.rounding,
+                )
+                .map(|formatter| formatter.format(quantized))
+            }
             PriceFormatKind::Price => {
                 if format.is_reference_default() {
                     None
                 } else {
+                    let (quantized, inc, prec) = format.resolve_for_price(value, format.rounding);
                     Some(
-                        PriceFormatter::from_increment(
-                            format.effective_increment(),
-                            format.precision,
-                            format.rounding,
-                        )
-                        .format(value),
+                        PriceFormatter::from_increment(inc, prec, format.rounding)
+                            .format(quantized),
                     )
                 }
             }

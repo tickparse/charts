@@ -2151,6 +2151,7 @@ class series_impl implements series_api {
   moveToPane(...args: Parameters<series_api["move_to_pane"]>): void { this.move_to_pane(...args); }
   priceScale(): price_scale_api { return this.price_scale(); }
   quantizePrice(...args: Parameters<series_api["quantize_price"]>): number | null { return this.quantize_price(...args); }
+  stepPrice(...args: Parameters<series_api["step_price"]>): number | null { return this.step_price(...args); }
   formatPriceLabel(...args: Parameters<series_api["format_price_label"]>): formatted_price_label | null { return this.format_price_label(...args); }
   parsePrice(...args: Parameters<series_api["parse_price"]>): number | null { return this.parse_price(...args); }
   protected readonly data_changed_subs = new Set<data_changed_handler>();
@@ -2472,6 +2473,19 @@ class series_impl implements series_api {
     }
   }
 
+  step_price(price: number, delta_ticks: number, rounding?: tick_rounding): number | null {
+    this.assert_live();
+    if (!Number.isInteger(delta_ticks) || delta_ticks < -2147483648 || delta_ticks > 2147483647) {
+      throw new ChartError("invalid_options", "delta_ticks must be a 32-bit signed integer");
+    }
+    try {
+      return undef_to_null(this.chart.wasm.series_step_price(this.id, price, delta_ticks, rounding));
+    } catch (error) {
+      const message = typeof error === "string" ? error : error instanceof Error ? error.message : String(error);
+      throw new ChartError("invalid_options", message);
+    }
+  }
+
   format_price_label(price: number, rounding?: tick_rounding): formatted_price_label | null {
     this.assert_live();
     try {
@@ -2586,7 +2600,13 @@ class series_impl implements series_api {
         throw new ChartError("invalid_options", "price_format.formatter must be a function");
       }
       const patch = pf.type === "custom"
-        ? { type: "custom", min_move: pf.min_move, increment: pf.increment, rounding: pf.rounding }
+        ? {
+          type: "custom",
+          min_move: pf.min_move,
+          increment: pf.increment,
+          rounding: pf.rounding,
+          tick_table: pf.tick_table,
+        }
         : pf.type === "fractional"
           ? {
             type: "fractional",
@@ -2595,6 +2615,7 @@ class series_impl implements series_api {
             min_move: pf.min_move,
             increment: pf.increment,
             rounding: pf.rounding,
+            tick_table: pf.tick_table,
           }
           : {
             type: pf.type,
@@ -2602,6 +2623,7 @@ class series_impl implements series_api {
             min_move: pf.min_move,
             increment: pf.increment,
             rounding: pf.rounding,
+            tick_table: pf.tick_table,
           };
       try {
         this.chart.wasm.try_series_apply_price_format_json(this.id, JSON.stringify(patch));

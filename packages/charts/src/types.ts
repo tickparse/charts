@@ -2711,6 +2711,14 @@ export interface rational_increment {
   denominator: number;
 }
 
+/** One price-dependent tick tier active from `min_price` (inclusive) up to the next tier. */
+export interface tick_table_tier {
+  min_price: number;
+  min_move?: number;
+  increment?: rational_increment;
+  precision?: number;
+}
+
 export interface series_options_price_format_built_in {
   type: "price" | "volume" | "percent";
   precision?: number;
@@ -2719,6 +2727,8 @@ export interface series_options_price_format_built_in {
   increment?: rational_increment;
   /** Shared half-tick tie-breaking / rounding rule (default `"half_away_from_zero"`). */
   rounding?: tick_rounding;
+  /** Optional price-dependent tick table (strictly ascending `min_price`, 1..=64 tiers). Pass `null` to clear. */
+  tick_table?: readonly tick_table_tier[] | null;
 }
 
 export interface series_options_price_format_fractional {
@@ -2730,6 +2740,8 @@ export interface series_options_price_format_fractional {
   min_move?: number;
   increment?: rational_increment;
   rounding?: tick_rounding;
+  /** Optional price-dependent tick table (strictly ascending `min_price`, 1..=64 tiers). Pass `null` to clear. */
+  tick_table?: readonly tick_table_tier[] | null;
 }
 
 export interface series_options_price_format_custom {
@@ -2738,6 +2750,8 @@ export interface series_options_price_format_custom {
   min_move?: number;
   increment?: rational_increment;
   rounding?: tick_rounding;
+  /** Optional price-dependent tick table (strictly ascending `min_price`, 1..=64 tiers). Pass `null` to clear. */
+  tick_table?: readonly tick_table_tier[] | null;
 }
 
 export interface feature_brush_style {
@@ -3966,6 +3980,7 @@ export interface series_api {
   moveToPane: series_api["move_to_pane"];
   priceScale: series_api["price_scale"];
   quantizePrice: series_api["quantize_price"];
+  stepPrice: series_api["step_price"];
   formatPriceLabel: series_api["format_price_label"];
   parsePrice: series_api["parse_price"];
   /** Replace the series' data. Accepts OHLC or single-value points; packed to typed arrays here. */
@@ -4105,11 +4120,17 @@ export interface series_api {
    */
   price_formatter(): (price: number) => string;
   /**
-   * Quantize `price` onto this series' shared rational tick grid using either its configured
-   * `price_format.rounding` policy or an explicit `rounding` override. Returns `null` for
-   * non-finite prices. Available in both standard and complete builds.
+   * Quantize `price` onto this series' shared rational tick grid (or active `tick_table`) using
+   * either its configured `price_format.rounding` policy or an explicit `rounding` override.
+   * Returns `null` for non-finite prices. Available in both standard and complete builds.
    */
   quantize_price(price: number, rounding?: tick_rounding): number | null;
+  /**
+   * Quantize `price` and step by `delta_ticks` valid ticks across any active `tick_table` tier
+   * boundaries without drift. Returns `null` for non-finite prices. Available in both standard
+   * and complete builds.
+   */
+  step_price(price: number, delta_ticks: number, rounding?: tick_rounding): number | null;
   /**
    * Quantize and format `price` in one shared engine call for consumer overlays, order tickets,
    * and DOM labels so numeric values and display strings never drift. Available in both standard
