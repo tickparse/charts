@@ -11724,3 +11724,104 @@ fn e03_rejects_non_monotonic_trading_dates_and_invalid_mtf_configs_atomically() 
     );
     assert!(serde_json::from_str::<TradingDate>("\"2026-02-30\"").is_err());
 }
+
+#[test]
+fn e03_resampling_ceiling_preserves_newest_buckets_and_live_appends() {
+    // 1. Exact repro: two real candles separated by MAX_RESAMPLED_BARS (200,000) seconds at 1s
+    //    interval with Whitespace and CarryForward gap filling, followed by a live append.
+    let mut engine = ChartEngine::new(900.0, 500.0, 1.0);
+    let source = engine.add_series(SeriesKind::Candlestick);
+    let ws_target = engine.add_series(SeriesKind::Candlestick);
+    let cf_target = engine.add_series(SeriesKind::Candlestick);
+    let cap = MAX_RESAMPLED_BARS as i64;
+    let boundaries = vec![ResampleBoundary::new(0, cap + 1_000, 1)];
+
+    engine
+        .set_series_data(
+            source,
+            &[0.0, cap as f64],
+            &[100.0, 200.0],
+            &[100.0, 200.0],
+            &[100.0, 200.0],
+            &[100.0, 200.0],
+        )
+        .unwrap();
+    engine
+        .configure_resampled_series(
+            source,
+            None,
+            ws_target,
+            None,
+            ResampleOptions {
+                gap_policy: SessionGapPolicy::Whitespace,
+                ..ResampleOptions::intraday(1, boundaries.clone())
+            },
+        )
+        .unwrap();
+    engine
+        .configure_resampled_series(
+            source,
+            None,
+            cf_target,
+            None,
+            ResampleOptions {
+                gap_policy: SessionGapPolicy::CarryForward,
+                ..ResampleOptions::intraday(1, boundaries.clone())
+            },
+        )
+        .unwrap();
+
+    let ws_bars = engine.resampled_bars(ws_target).unwrap();
+    assert_eq!(ws_bars.len(), MAX_RESAMPLED_BARS);
+    assert_eq!(ws_bars.first().unwrap().start_time, 1);
+    assert!(ws_bars.first().unwrap().is_gap);
+    assert!(ws_bars.first().unwrap().close.is_nan());
+    let ws_last = ws_bars.last().unwrap();
+    assert_eq!(ws_last.start_time, cap);
+    assert!(!ws_last.is_gap);
+    assert_eq!(ws_last.close, 200.0);
+
+    // CarryForward must seed prior close (100.0 from skipped bar t=0) across leading gap buckets.
+    let cf_bars = engine.resampled_bars(cf_target).unwrap();
+    assert_eq!(cf_bars.len(), MAX_RESAMPLED_BARS);
+    assert_eq!(cf_bars.first().unwrap().start_time, 1);
+    assert!(cf_bars.first().unwrap().is_gap);
+    assert_eq!(cf_bars.first().unwrap().close, 100.0);
+    assert_eq!(cf_bars.last().unwrap().start_time, cap);
+    assert_eq!(cf_bars.last().unwrap().close, 200.0);
+
+    // Subsequent live append must remain visible at the tail while keeping total bars bounded.
+    assert!(engine.update_series_bar(source, (cap + 5) as f64, [205.0; 4]));
+    let ws_after = engine.resampled_bars(ws_target).unwrap();
+    assert_eq!(ws_after.len(), MAX_RESAMPLED_BARS);
+    assert_eq!(ws_after.first().unwrap().start_time, 6);
+    assert_eq!(ws_after[ws_after.len() - 6].start_time, cap);
+    assert_eq!(ws_after[ws_after.len() - 6].close, 200.0);
+    assert_eq!(ws_after.last().unwrap().start_time, cap + 5);
+    assert_eq!(ws_after.last().unwrap().close, 205.0);
+
+    // 2. Omit policy with > MAX_RESAMPLED_BARS real bars also preserves the newest buckets.
+    let mut omit_engine = ChartEngine::new(900.0, 500.0, 1.0);
+    let omit_src = omit_engine.add_series(SeriesKind::Candlestick);
+    let omit_tgt = omit_engine.add_series(SeriesKind::Candlestick);
+    let n = MAX_RESAMPLED_BARS + 5;
+    let times: Vec<f64> = (0..n).map(|i| i as f64).collect();
+    let vals: Vec<f64> = (0..n).map(|i| 10.0 + i as f64).collect();
+    omit_engine
+        .set_series_data(omit_src, &times, &vals, &vals, &vals, &vals)
+        .unwrap();
+    omit_engine
+        .configure_resampled_series(
+            omit_src,
+            None,
+            omit_tgt,
+            None,
+            ResampleOptions::intraday(1, vec![ResampleBoundary::new(0, (n + 10) as i64, 1)]),
+        )
+        .unwrap();
+    let omit_bars = omit_engine.resampled_bars(omit_tgt).unwrap();
+    assert_eq!(omit_bars.len(), MAX_RESAMPLED_BARS);
+    assert_eq!(omit_bars.first().unwrap().start_time, 5);
+    assert_eq!(omit_bars.last().unwrap().start_time, (n - 1) as i64);
+    assert_eq!(omit_bars.last().unwrap().close, 10.0 + (n - 1) as f64);
+}

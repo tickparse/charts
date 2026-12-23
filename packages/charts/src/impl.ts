@@ -7216,6 +7216,10 @@ export class chart_impl implements chart_api {
     volume_source?: series_api | null,
     options?: Partial<series_options>,
   ): series_api[] {
+    const source_id = this.resolve_owned_series_id(source, "add_mtf_indicator");
+    const volume_id = volume_source == null
+      ? -1
+      : this.resolve_owned_series_id(volume_source, "add_mtf_indicator volume_source");
     let ids: Uint32Array;
     if (typeof interval_or_config === "number") {
       if (
@@ -7226,21 +7230,21 @@ export class chart_impl implements chart_api {
         throw new ChartError("invalid_options", "MTF interval_seconds must be a positive u32 integer");
       }
       ids = this.wasm.add_mtf_indicator(
-        source.id,
+        source_id,
         interval_or_config,
         kind,
         Math.max(1, Math.floor(period)),
         deviation,
-        volume_source?.id ?? -1,
+        volume_id,
       );
     } else {
       ids = this.wasm.add_mtf_indicator_json(
-        source.id,
+        source_id,
         JSON.stringify(interval_or_config),
         kind,
         Math.max(1, Math.floor(period)),
         deviation,
-        volume_source?.id ?? -1,
+        volume_id,
       );
     }
     if (ids.length === 0) {

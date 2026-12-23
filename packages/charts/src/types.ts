@@ -3704,10 +3704,14 @@ export interface resampled_bar {
   sessionId: number;
   tradingDate?: string;
   segment: session_segment;
-  open: number;
-  high: number;
-  low: number;
-  close: number;
+  /** Opening price, or `null` for an open-session whitespace gap bar (`isGap: true`). */
+  open: number | null;
+  /** High price, or `null` for an open-session whitespace gap bar (`isGap: true`). */
+  high: number | null;
+  /** Low price, or `null` for an open-session whitespace gap bar (`isGap: true`). */
+  low: number | null;
+  /** Closing price, or `null` for an open-session whitespace gap bar (`isGap: true`). */
+  close: number | null;
   volume: number;
   sourceRows: number;
   /** True when this bar represents absent data during an open trading session. */

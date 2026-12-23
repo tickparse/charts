@@ -5,7 +5,7 @@
 //! active boundaries is treated as closed-exchange activity and excluded. Display time-zone
 //! settings never influence aggregation.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::fmt;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -949,11 +949,89 @@ fn sum_volume_in_range(volume: Option<(&[i64], [&[f64]; 4])>, start: i64, end: i
     })
 }
 
+/// Bounded collector retaining the newest `MAX_RESAMPLED_BARS` buckets in chronological order.
+///
+/// When total emitted buckets exceed `MAX_RESAMPLED_BARS`, oldest buckets are evicted from the
+/// front rather than dropping newest market data or subsequent live appends.
+struct BoundedBarCollector {
+    bars: VecDeque<ResampledBar>,
+    dropped: usize,
+}
+
+impl BoundedBarCollector {
+    fn new() -> Self {
+        Self {
+            bars: VecDeque::new(),
+            dropped: 0,
+        }
+    }
+
+    fn push(
+        &mut self,
+        bar: ResampledBar,
+        row_ranges: &[std::ops::Range<usize>],
+        row_to_bucket: &mut [Option<usize>],
+    ) {
+        let logical_index = self.dropped + self.bars.len();
+        for range in row_ranges {
+            for slot in &mut row_to_bucket[range.clone()] {
+                *slot = Some(logical_index);
+            }
+        }
+        if self.bars.len() == MAX_RESAMPLED_BARS {
+            self.bars.pop_front();
+            self.dropped += 1;
+        }
+        self.bars.push_back(bar);
+    }
+
+    fn push_range(
+        &mut self,
+        bar: ResampledBar,
+        range: std::ops::Range<usize>,
+        row_to_bucket: &mut [Option<usize>],
+    ) {
+        self.push(bar, std::slice::from_ref(&range), row_to_bucket);
+    }
+
+    fn finish(self, row_to_bucket: &mut [Option<usize>]) -> Vec<ResampledBar> {
+        if self.dropped > 0 {
+            for slot in row_to_bucket {
+                *slot = slot.and_then(|idx| idx.checked_sub(self.dropped));
+            }
+        }
+        Vec::from(self.bars)
+    }
+}
+
+/// Find the last finite close strictly before `before_time` that lies inside any active boundary.
+fn last_finite_close_before(
+    times: &[i64],
+    columns: [&[f64]; 4],
+    active: &[ResampleBoundary],
+    before_time: i64,
+) -> Option<f64> {
+    for boundary in active.iter().rev() {
+        if boundary.start_time >= before_time {
+            continue;
+        }
+        let end = boundary.end_time.min(before_time);
+        let first = times.partition_point(|&time| time < boundary.start_time);
+        let finish = times.partition_point(|&time| time < end);
+        for row in (first..finish).rev() {
+            if row_ohlc_is_finite(columns, row) {
+                return Some(columns[3][row]);
+            }
+        }
+    }
+    None
+}
+
 /// Aggregate source OHLCV rows over host-resolved trading windows according to `options`.
 ///
 /// Returns `(bars, row_to_bucket)` where `row_to_bucket[r]` is `Some(bar_idx)` when `times[r]`
 /// falls inside an emitted bucket's active trading segment(s), or `None` when `times[r]` lies in
-/// a closed exchange or was withheld by `ConfirmedOnly`.
+/// a closed exchange, was evicted by `MAX_RESAMPLED_BARS`, or was withheld by `ConfirmedOnly`.
 pub(crate) fn resample_rows_with_mapping(
     times: &[i64],
     columns: [&[f64]; 4],
@@ -967,7 +1045,7 @@ pub(crate) fn resample_rows_with_mapping(
         return (Vec::new(), row_to_bucket);
     }
     let effective_clock = replay_cutoff.or_else(|| times.last().copied());
-    let mut output = Vec::new();
+    let mut collector = BoundedBarCollector::new();
     match options.period {
         ResamplePeriod::Intraday => {
             resample_intraday(
@@ -975,7 +1053,7 @@ pub(crate) fn resample_rows_with_mapping(
                 volume,
                 &active,
                 options,
-                &mut output,
+                &mut collector,
                 &mut row_to_bucket,
             );
         }
@@ -985,11 +1063,12 @@ pub(crate) fn resample_rows_with_mapping(
                 volume,
                 &active,
                 options,
-                &mut output,
+                &mut collector,
                 &mut row_to_bucket,
             );
         }
     }
+    let mut output = collector.finish(&mut row_to_bucket);
 
     for bar in &mut output {
         bar.is_partial = effective_clock.is_none_or(|clock| bar.end_time > clock);
@@ -1016,7 +1095,7 @@ fn resample_intraday(
     volume: Option<(&[i64], [&[f64]; 4])>,
     active: &[ResampleBoundary],
     options: &ResampleOptions,
-    output: &mut Vec<ResampledBar>,
+    output: &mut BoundedBarCollector,
     row_to_bucket: &mut [Option<usize>],
 ) {
     let interval = i64::from(options.interval_seconds.max(1));
@@ -1038,30 +1117,27 @@ fn resample_intraday(
                 if let Some((open, high, low, close, count)) =
                     aggregate_finite_slice(columns, first..row)
                 {
-                    if output.len() >= MAX_RESAMPLED_BARS {
-                        return;
-                    }
-                    let bar_index = output.len();
-                    for slot in &mut row_to_bucket[first..row] {
-                        *slot = Some(bar_index);
-                    }
                     let volume_sum = sum_volume_in_range(volume, start_time, end_time);
-                    output.push(ResampledBar {
-                        timestamp: start_time,
-                        start_time,
-                        end_time,
-                        session_id: boundary.session_id,
-                        trading_date: boundary.trading_date,
-                        segment: boundary.segment,
-                        open,
-                        high,
-                        low,
-                        close,
-                        volume: volume_sum,
-                        source_rows: count,
-                        is_gap: false,
-                        is_partial: false,
-                    });
+                    output.push_range(
+                        ResampledBar {
+                            timestamp: start_time,
+                            start_time,
+                            end_time,
+                            session_id: boundary.session_id,
+                            trading_date: boundary.trading_date,
+                            segment: boundary.segment,
+                            open,
+                            high,
+                            low,
+                            close,
+                            volume: volume_sum,
+                            source_rows: count,
+                            is_gap: false,
+                            is_partial: false,
+                        },
+                        first..row,
+                        row_to_bucket,
+                    );
                 }
             }
         }
@@ -1073,9 +1149,13 @@ fn resample_intraday(
     else {
         return;
     };
-    let mut last_close: Option<f64> = None;
-    let mut row = 0usize;
-    for boundary in active {
+
+    // Plan open-session bucket index ranges across active boundaries first so we can skip oldest
+    // overflow buckets arithmetically in O(active.len()) and ALWAYS preserve the newest
+    // `MAX_RESAMPLED_BARS` buckets (including the latest real candle and live appends).
+    let mut spans: Vec<(usize, i128, i128)> = Vec::new();
+    let mut total_buckets: u128 = 0;
+    for (idx, boundary) in active.iter().enumerate() {
         if boundary.end_time <= first_active_time {
             continue;
         }
@@ -1091,11 +1171,35 @@ fn resample_intraday(
             (i128::from(span_start) - i128::from(boundary.start_time)) / i128::from(interval);
         let k_end = (i128::from(span_end_inclusive) - i128::from(boundary.start_time))
             / i128::from(interval);
-        row = row.max(times.partition_point(|&time| time < boundary.start_time));
-        for k in k_start..=k_end {
-            if output.len() >= MAX_RESAMPLED_BARS {
-                return;
+        total_buckets = total_buckets.saturating_add((k_end - k_start + 1) as u128);
+        spans.push((idx, k_start, k_end));
+    }
+
+    let mut skip = total_buckets.saturating_sub(MAX_RESAMPLED_BARS as u128);
+    let mut last_close: Option<f64> = None;
+    let mut seeded_prior_close = skip == 0;
+    let mut row = 0usize;
+    for (boundary_idx, mut k_start, k_end) in spans {
+        let count = (k_end - k_start + 1) as u128;
+        if skip >= count {
+            skip -= count;
+            continue;
+        }
+        if skip > 0 {
+            k_start += skip as i128;
+            skip = 0;
+        }
+        let boundary = &active[boundary_idx];
+        let first_bucket_start =
+            (i128::from(boundary.start_time) + k_start * i128::from(interval)) as i64;
+        if !seeded_prior_close {
+            if gap_policy == SessionGapPolicy::CarryForward {
+                last_close = last_finite_close_before(times, columns, active, first_bucket_start);
             }
+            seeded_prior_close = true;
+        }
+        row = row.max(times.partition_point(|&time| time < first_bucket_start));
+        for k in k_start..=k_end {
             let start_time = (i128::from(boundary.start_time) + k * i128::from(interval)) as i64;
             let end_time = boundary.end_time.min(start_time.saturating_add(interval));
             while row < times.len() && times[row] < start_time {
@@ -1108,27 +1212,27 @@ fn resample_intraday(
             if let Some((open, high, low, close, count)) =
                 aggregate_finite_slice(columns, first..row)
             {
-                let bar_index = output.len();
-                for slot in &mut row_to_bucket[first..row] {
-                    *slot = Some(bar_index);
-                }
                 let volume_sum = sum_volume_in_range(volume, start_time, end_time);
-                output.push(ResampledBar {
-                    timestamp: start_time,
-                    start_time,
-                    end_time,
-                    session_id: boundary.session_id,
-                    trading_date: boundary.trading_date,
-                    segment: boundary.segment,
-                    open,
-                    high,
-                    low,
-                    close,
-                    volume: volume_sum,
-                    source_rows: count,
-                    is_gap: false,
-                    is_partial: false,
-                });
+                output.push_range(
+                    ResampledBar {
+                        timestamp: start_time,
+                        start_time,
+                        end_time,
+                        session_id: boundary.session_id,
+                        trading_date: boundary.trading_date,
+                        segment: boundary.segment,
+                        open,
+                        high,
+                        low,
+                        close,
+                        volume: volume_sum,
+                        source_rows: count,
+                        is_gap: false,
+                        is_partial: false,
+                    },
+                    first..row,
+                    row_to_bucket,
+                );
                 last_close = Some(close);
             } else {
                 let gap_bar = make_gap_bar(
@@ -1141,11 +1245,7 @@ fn resample_intraday(
                     boundary.segment,
                 );
                 if let Some(bar) = gap_bar {
-                    let bar_index = output.len();
-                    for slot in &mut row_to_bucket[first..row] {
-                        *slot = Some(bar_index);
-                    }
-                    output.push(bar);
+                    output.push_range(bar, first..row, row_to_bucket);
                 }
             }
         }
@@ -1157,7 +1257,7 @@ fn resample_calendar_groups(
     volume: Option<(&[i64], [&[f64]; 4])>,
     active: &[ResampleBoundary],
     options: &ResampleOptions,
-    output: &mut Vec<ResampledBar>,
+    output: &mut BoundedBarCollector,
     row_to_bucket: &mut [Option<usize>],
 ) {
     let period = options.period;
@@ -1218,40 +1318,31 @@ fn resample_calendar_groups(
         }
 
         if count > 0 {
-            if output.len() >= MAX_RESAMPLED_BARS {
-                return;
-            }
-            let bar_index = output.len();
-            for range in row_ranges {
-                for slot in &mut row_to_bucket[range] {
-                    *slot = Some(bar_index);
-                }
-            }
-            output.push(ResampledBar {
-                timestamp: start_time,
-                start_time,
-                end_time,
-                session_id,
-                trading_date,
-                segment,
-                open,
-                high,
-                low,
-                close,
-                volume: volume_sum,
-                source_rows: count,
-                is_gap: false,
-                is_partial: false,
-            });
+            output.push(
+                ResampledBar {
+                    timestamp: start_time,
+                    start_time,
+                    end_time,
+                    session_id,
+                    trading_date,
+                    segment,
+                    open,
+                    high,
+                    low,
+                    close,
+                    volume: volume_sum,
+                    source_rows: count,
+                    is_gap: false,
+                    is_partial: false,
+                },
+                &row_ranges,
+                row_to_bucket,
+            );
             last_close = Some(close);
         } else if let Some((first_active_time, last_active_time)) = active_span
             && end_time > first_active_time
             && start_time <= last_active_time
-        {
-            if output.len() >= MAX_RESAMPLED_BARS {
-                return;
-            }
-            if let Some(bar) = make_gap_bar(
+            && let Some(bar) = make_gap_bar(
                 gap_policy,
                 last_close,
                 start_time,
@@ -1259,15 +1350,9 @@ fn resample_calendar_groups(
                 session_id,
                 trading_date,
                 segment,
-            ) {
-                let bar_index = output.len();
-                for range in row_ranges {
-                    for slot in &mut row_to_bucket[range] {
-                        *slot = Some(bar_index);
-                    }
-                }
-                output.push(bar);
-            }
+            )
+        {
+            output.push(bar, &row_ranges, row_to_bucket);
         }
     }
 }

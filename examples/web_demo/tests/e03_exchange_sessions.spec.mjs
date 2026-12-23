@@ -213,6 +213,10 @@ test.describe("E03 exchange sessions and calendar aggregation", () => {
     expect(result.holWsBars.every((b) => b.tradingDate !== "2026-11-26")).toBe(true);
     expect(result.holWsBars[1].isGap).toBe(true);
     expect(result.holWsBars[1].sourceRows).toBe(0);
+    expect(result.holWsBars[1].open).toBeNull();
+    expect(result.holWsBars[1].high).toBeNull();
+    expect(result.holWsBars[1].low).toBeNull();
+    expect(result.holWsBars[1].close).toBeNull();
     const friLast = result.holWsBars.at(-1);
     expect(friLast.endTime - friLast.startTime).toBe(1800); // clamped 12:30-13:00 EST early close
     expect(result.clsHoliday.state).toBe("closed");
@@ -243,5 +247,136 @@ test.describe("E03 exchange sessions and calendar aggregation", () => {
 
     // 5. Display time zone and session_zones shading invariance
     expect(result.tzUnchanged).toBe(true);
+  });
+
+  test("preserves newest bars past the 200k ceiling and rejects foreign chart handles in add_mtf_indicator", async ({ page }) => {
+    await page.goto("/");
+    await page.waitForFunction(() => window.__chart?.backend?.() !== undefined);
+
+    const result = await page.evaluate(async () => {
+      const mod = await import("/dist/charts_financial.js");
+      const makeHost = () => {
+        const el = document.createElement("div");
+        el.style.width = "400px";
+        el.style.height = "240px";
+        document.body.appendChild(el);
+        return el;
+      };
+      const hostA = makeHost();
+      const hostB = makeHost();
+      const chartA = await mod.create_chart(hostA, { backend: "canvas2d" });
+      const chartB = await mod.create_chart(hostB, { backend: "canvas2d" });
+      try {
+        // Issue 2 regression: two charts with identical series IDs; foreign handles must reject.
+        const priceA = chartA.add_series("candlestick");
+        const volA = chartA.add_series("histogram");
+        const priceB = chartB.add_series("candlestick");
+        const volB = chartB.add_series("histogram");
+        priceA.set_data([
+          { time: 0, open: 12, high: 12, low: 12, close: 12 },
+          { time: 60, open: 12, high: 12, low: 12, close: 12 },
+        ]);
+        volA.set_data([
+          { time: 0, value: 10 },
+          { time: 60, value: 10 },
+        ]);
+        priceB.set_data([
+          { time: 0, open: 99, high: 99, low: 99, close: 99 },
+          { time: 60, open: 99, high: 99, low: 99, close: 99 },
+        ]);
+        volB.set_data([
+          { time: 0, value: 50 },
+          { time: 60, value: 50 },
+        ]);
+
+        const captureCode = (fn) => {
+          try {
+            fn();
+            return null;
+          } catch (error) {
+            return error?.code ?? String(error);
+          }
+        };
+        const foreignUtcCode = captureCode(() => chartA.add_mtf_indicator(priceB, 60, "sma", 1));
+        const foreignCalCode = captureCode(() =>
+          chartA.add_mtf_indicator(
+            priceB,
+            { mode: "calendar", period: "day", boundaries: [{ startTime: 0, endTime: 120, sessionId: 1 }] },
+            "sma",
+            1,
+          ),
+        );
+        const foreignVolCode = captureCode(() => chartA.add_mtf_indicator(priceA, 60, "volume", 1, 2, volB));
+        const chartASeriesCountAfterRejects = chartA.series_order().length;
+
+        // Issue 1 & 3 regression: 200,000-second whitespace gap span keeps newest bar + live append,
+        // and whitespace gap bars return null OHLC.
+        const cap = 200_000;
+        const src = chartA.add_series("candlestick", { visible: false });
+        const target = chartA.add_series("candlestick", { visible: false });
+        src.set_data([
+          { time: 0, open: 100, high: 100, low: 100, close: 100 },
+          { time: cap, open: 200, high: 200, low: 200, close: 200 },
+        ]);
+        chartA.configure_resampled_series(src, target, {
+          period: "intraday",
+          intervalSeconds: 1,
+          gapPolicy: "whitespace",
+          boundaries: [{ startTime: 0, endTime: cap + 1000, sessionId: 1 }],
+        });
+        const before = chartA.resampled_bars(target);
+        const beforeLen = before.length;
+        const beforeFirst = before[0];
+        const beforeLast = before.at(-1);
+
+        src.update({ time: cap + 5, open: 205, high: 205, low: 205, close: 205 });
+        const after = chartA.resampled_bars(target);
+        const afterLen = after.length;
+        const afterPrevReal = after[after.length - 6];
+        const afterLast = after.at(-1);
+
+        return {
+          sameIds: priceA.id === priceB.id && volA.id === volB.id,
+          foreignUtcCode,
+          foreignCalCode,
+          foreignVolCode,
+          chartASeriesCountAfterRejects,
+          beforeLen,
+          beforeFirst,
+          beforeLast,
+          afterLen,
+          afterPrevReal,
+          afterLast,
+        };
+      } finally {
+        chartA.remove();
+        chartB.remove();
+        hostA.remove();
+        hostB.remove();
+      }
+    });
+
+    expect(result.sameIds).toBe(true);
+    expect(result.foreignUtcCode).toBe("invalid_handle");
+    expect(result.foreignCalCode).toBe("invalid_handle");
+    expect(result.foreignVolCode).toBe("invalid_handle");
+    expect(result.chartASeriesCountAfterRejects).toBe(2);
+
+    expect(result.beforeLen).toBe(200_000);
+    expect(result.beforeFirst.startTime).toBe(1);
+    expect(result.beforeFirst.isGap).toBe(true);
+    expect(result.beforeFirst.open).toBeNull();
+    expect(result.beforeFirst.high).toBeNull();
+    expect(result.beforeFirst.low).toBeNull();
+    expect(result.beforeFirst.close).toBeNull();
+    expect(result.beforeLast.startTime).toBe(200_000);
+    expect(result.beforeLast.isGap).toBe(false);
+    expect(result.beforeLast.close).toBe(200);
+
+    expect(result.afterLen).toBe(200_000);
+    expect(result.afterPrevReal.startTime).toBe(200_000);
+    expect(result.afterPrevReal.close).toBe(200);
+    expect(result.afterLast.startTime).toBe(200_005);
+    expect(result.afterLast.close).toBe(205);
   });
 });
