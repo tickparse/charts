@@ -142,6 +142,9 @@ const RSI_REGION: SeriesThresholdRegion = SeriesThresholdRegion {
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum IndicatorKind {
+    Atr {
+        period: usize,
+    },
     Bollinger {
         period: usize,
         deviation: f64,
@@ -178,7 +181,7 @@ pub enum IndicatorKind {
 impl IndicatorKind {
     /// Native binding kinds with a schema in this build. Host plugins register separately.
     pub const BUILT_INS: &'static [&'static str] =
-        &["sma", "ema", "volume", "rsi", "macd", "bollinger"];
+        &["sma", "ema", "volume", "rsi", "macd", "bollinger", "atr"];
 
     pub(crate) fn valid_native_parameters(&self) -> bool {
         match *self {
@@ -190,6 +193,7 @@ impl IndicatorKind {
             }
             Self::Sma { period }
             | Self::Ema { period }
+            | Self::Atr { period }
             | Self::Rsi { period }
             | Self::Volume { period, .. } => period > 0,
             Self::Custom { .. } => false,
@@ -207,6 +211,7 @@ impl IndicatorKind {
             "bollinger" => Self::Bollinger { period, deviation },
             "sma" => Self::Sma { period },
             "ema" => Self::Ema { period },
+            "atr" => Self::Atr { period },
             "rsi" => Self::Rsi { period },
             "macd" => Self::Macd {
                 fast: 12,
@@ -705,9 +710,10 @@ fn indicator_default_color(
         },
         IndicatorKind::Bollinger { .. } => Some(MA_PALETTE[usize::from(output_index == 1)]),
         IndicatorKind::Macd { .. } if output_index < 2 => Some(MA_PALETTE[output_index]),
-        IndicatorKind::Macd { .. } | IndicatorKind::Rsi { .. } | IndicatorKind::Custom { .. } => {
-            None
-        }
+        IndicatorKind::Atr { .. }
+        | IndicatorKind::Macd { .. }
+        | IndicatorKind::Rsi { .. }
+        | IndicatorKind::Custom { .. } => None,
     }
 }
 
@@ -1105,6 +1111,7 @@ impl ChartEngine {
                         ),
                         IndicatorKind::Sma { period }
                         | IndicatorKind::Ema { period }
+                        | IndicatorKind::Atr { period }
                         | IndicatorKind::Rsi { period } => (
                             indicator_kind_name(&binding.kind),
                             period,
@@ -1369,6 +1376,11 @@ impl ChartEngine {
                     );
                 }
             }
+            IndicatorKind::Atr { .. } => {
+                if !ids.is_empty() {
+                    self.place_outputs_in_oscillator_pane(&ids);
+                }
+            }
             IndicatorKind::Rsi { .. } => {
                 if let Some(&id) = ids.first() {
                     self.place_outputs_in_oscillator_pane(&ids);
@@ -1444,6 +1456,7 @@ impl ChartEngine {
             }
             IndicatorKind::Sma { .. } if exponential.is_none() => IndicatorKind::Sma { period },
             IndicatorKind::Ema { .. } if exponential.is_none() => IndicatorKind::Ema { period },
+            IndicatorKind::Atr { .. } if exponential.is_none() => IndicatorKind::Atr { period },
             IndicatorKind::Rsi { .. } if exponential.is_none() => IndicatorKind::Rsi { period },
             IndicatorKind::Volume {
                 exponential: current,
@@ -1586,6 +1599,7 @@ impl ChartEngine {
             }
             IndicatorKind::Sma { period }
             | IndicatorKind::Ema { period }
+            | IndicatorKind::Atr { period }
             | IndicatorKind::Rsi { period } => parameters.push(integer("period", period)),
             IndicatorKind::Volume {
                 period,
@@ -1636,6 +1650,9 @@ impl ChartEngine {
             }
             IndicatorKind::Sma { period } | IndicatorKind::Ema { period } => {
                 ("trend", IndicatorPane::Source, vec![line(period)])
+            }
+            IndicatorKind::Atr { period } => {
+                ("volatility", IndicatorPane::Separate, vec![line(period)])
             }
             IndicatorKind::Rsi { period } => (
                 "momentum",
@@ -2538,6 +2555,7 @@ fn indicator_kind_name(kind: &IndicatorKind) -> &'static str {
     match kind {
         IndicatorKind::Sma { .. } => "sma",
         IndicatorKind::Ema { .. } => "ema",
+        IndicatorKind::Atr { .. } => "atr",
         IndicatorKind::Rsi { .. } => "rsi",
         IndicatorKind::Bollinger { .. } => "bollinger",
         IndicatorKind::Macd { .. } => "macd",
@@ -2553,6 +2571,7 @@ pub(crate) fn incremental_state(kind: &IndicatorKind) -> charts_indicators::Incr
         }
         IndicatorKind::Sma { period } => charts_indicators::IncrementalState::sma(period),
         IndicatorKind::Ema { period } => charts_indicators::IncrementalState::ema(period),
+        IndicatorKind::Atr { period } => charts_indicators::IncrementalState::atr(period),
         IndicatorKind::Rsi { period } => charts_indicators::IncrementalState::rsi(period),
         IndicatorKind::Macd { fast, slow, signal } => {
             charts_indicators::IncrementalState::macd(fast, slow, signal)
@@ -2638,6 +2657,7 @@ pub(crate) fn indicator_title(kind: &IndicatorKind, language: ChartLanguage) -> 
         IndicatorKind::Bollinger { period, deviation } => format!("BB {period} {deviation}"),
         IndicatorKind::Sma { period } => period_only(t::SMA, period),
         IndicatorKind::Ema { period } => period_only(t::EMA, period),
+        IndicatorKind::Atr { period } => format!("ATR {period}"),
         IndicatorKind::Rsi { period } => format!("RSI {period}"),
         IndicatorKind::Macd { fast, slow, signal } => format!("MACD {fast} {slow} {signal}"),
         IndicatorKind::Volume { .. } => t::VOLUME.text(language).to_string(),
@@ -2748,6 +2768,7 @@ fn indicator_output_name(kind: &IndicatorKind, output_index: usize) -> &'static 
     match kind {
         IndicatorKind::Sma { .. } => "SMA",
         IndicatorKind::Ema { .. } => "EMA",
+        IndicatorKind::Atr { .. } => "ATR",
         IndicatorKind::Rsi { .. } => "RSI",
         IndicatorKind::Bollinger { .. } => ["Upper", "Middle", "Lower"][output_index],
         IndicatorKind::Macd { .. } => ["MACD", "Signal", "Histogram"][output_index],
@@ -2864,6 +2885,7 @@ mod schema_mapping_tests {
         for (name, expected) in [
             ("sma", json!({"period":14})),
             ("ema", json!({"period":14})),
+            ("atr", json!({"period":14})),
             ("rsi", json!({"period":14})),
             ("bollinger", json!({"period":20,"deviation":2.0})),
             ("macd", json!({"fast":12,"slow":26,"signal":9})),

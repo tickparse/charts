@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Devraj Mahar (Tickparse). Additional terms apply; see NOTICE.
 
 //! Pure, allocation-contained built-in studies: simple and exponential moving averages, the
-//! relative strength index, MACD, Bollinger Bands, the volume histogram with its moving average, and volume profiles.
+//! relative strength index, MACD, Bollinger Bands, ATR, the volume histogram with its moving average, and volume profiles.
 //!
 //! This layer knows
 //! nothing about charts, panes, WebAssembly, or rendering. It consumes source columns and returns
@@ -191,6 +191,49 @@ fn ema_step(state: &mut EmaState, sample: f64, period: usize) -> Option<f64> {
         state.value = alpha * sample + (1.0 - alpha) * state.value;
         Some(state.value)
     }
+}
+
+/// Wilder ATR shared by the study and ATR-sized Renko. Use one period per state.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AtrState {
+    previous: Option<f64>,
+    seen: usize,
+    value: f64,
+}
+
+impl AtrState {
+    /// Missing bars leave the seed, average and previous price untouched.
+    pub fn step(&mut self, high: f64, low: f64, close: f64, period: usize) -> Option<f64> {
+        if period == 0 || !high.is_finite() || !low.is_finite() || !close.is_finite() {
+            return None;
+        }
+        let range = self.previous.replace(close).map_or(high - low, |previous| {
+            (high - low)
+                .max((high - previous).abs())
+                .max((low - previous).abs())
+        });
+        if self.seen < period {
+            self.value += range;
+            self.seen += 1;
+            if self.seen < period {
+                return None;
+            }
+            self.value /= period as f64;
+        } else {
+            self.value = (self.value * (period - 1) as f64 + range) / period as f64;
+        }
+        Some(self.value)
+    }
+}
+
+/// Average true range through the shortest input column.
+pub fn atr(high: &[f64], low: &[f64], close: &[f64], period: usize) -> Vec<Option<f64>> {
+    let mut state = AtrState::default();
+    high.iter()
+        .zip(low)
+        .zip(close)
+        .map(|((&h, &l), &c)| state.step(h, l, c, period))
+        .collect()
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -392,6 +435,10 @@ pub const MAX_OUTPUTS: usize = 5;
 
 #[derive(Clone, Debug)]
 enum IncrementalKind {
+    Atr {
+        period: usize,
+        state: RecursiveHistory<AtrState>,
+    },
     Bollinger {
         period: usize,
         deviation: f64,
@@ -473,6 +520,16 @@ impl IncrementalState {
         )
     }
 
+    pub fn atr(period: usize) -> Self {
+        Self::new(
+            IncrementalKind::Atr {
+                period,
+                state: RecursiveHistory::new(),
+            },
+            1,
+        )
+    }
+
     pub fn rsi(period: usize) -> Self {
         Self::new(
             IncrementalKind::Rsi {
@@ -535,6 +592,7 @@ impl IncrementalState {
         match &self.kind {
             IncrementalKind::Sma { .. } | IncrementalKind::Bollinger { .. } => 0,
             IncrementalKind::Ema { state, .. } => state.bytes(),
+            IncrementalKind::Atr { state, .. } => state.bytes(),
             IncrementalKind::Rsi { state, .. } => state.bytes(),
             IncrementalKind::Macd { state, .. } => state.bytes(),
             IncrementalKind::Volume { ema_state, .. } => {
@@ -626,6 +684,15 @@ impl IncrementalState {
                         }
                     });
             }
+            IncrementalKind::Atr { period, state } => {
+                self.last_work_rows =
+                    state.repair(&input.close[..n], requested, |s, row, close| {
+                        let value = s.step(input.high[row], input.low[row], close, *period);
+                        if row >= self.output_from[0] {
+                            self.outputs[0].push(value.unwrap_or(f64::NAN));
+                        }
+                    });
+            }
             IncrementalKind::Rsi { period, state } => {
                 self.last_work_rows = state.repair_line(
                     &input.close[..n],
@@ -691,9 +758,9 @@ impl IncrementalState {
 
 fn output_starts(kind: &IncrementalKind) -> [usize; MAX_OUTPUTS] {
     match kind {
-        IncrementalKind::Sma { period } | IncrementalKind::Ema { period, .. } => {
-            [period.saturating_sub(1), 0, 0, 0, 0]
-        }
+        IncrementalKind::Sma { period }
+        | IncrementalKind::Ema { period, .. }
+        | IncrementalKind::Atr { period, .. } => [period.saturating_sub(1), 0, 0, 0, 0],
         IncrementalKind::Bollinger { period, .. } => {
             let start = period.checked_sub(1).unwrap_or(usize::MAX);
             [start, start, start, 0, 0]
@@ -765,6 +832,20 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn atr_preserves_the_previous_valid_close_and_smooths_both_gap_directions() {
+        let high = [12., f64::NAN, 17., 16., 11., 10.];
+        let low = [10., f64::NAN, 15., 14., 10., 10.];
+        let close = [11., f64::NAN, 16., 15., 10., 10.];
+        // True ranges 2, missing, 6, 2, 5, 0.
+        let values = atr(&high, &low, &close, 3);
+        assert_eq!(values[..3], [None; 3]);
+        for (actual, expected) in values[3..].iter().zip([10. / 3., 35. / 9., 70. / 27.]) {
+            assert!((actual.unwrap() - expected).abs() < 1e-10);
+        }
+        assert_eq!(atr(&high, &low, &close, 1)[5], Some(0.));
     }
 
     #[test]

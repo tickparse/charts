@@ -169,6 +169,18 @@ constant window or zero multiplier. Windows containing whitespace remain blank.
 Volume and session boundaries do not reset the window. Reference tests use an
 absolute tolerance of 1e-10 price units.
 
+Both builds provide Wilder Average True Range in a separate pane.
+Use `const [atr] = chart.add_indicator(price, "atr", { period: 14 })`.
+
+The first valid bar contributes high minus low. Each later true range is the
+largest of that span and the absolute distances from high and low to the
+previous valid close. Choosing another `input_source` replaces the previous
+close reference only. The initial ATR averages *n* true ranges (default 14).
+Then `ATR = (previous ATR × (n − 1) + true range) / n`. Flat prices can
+produce zero. Whitespace emits no value and preserves the previous reference.
+Volume and session changes do not reset the average, so overnight gaps count.
+Independent vectors use a tolerance of 1e-10 price units.
+
 ## React Example
 
 ```tsx

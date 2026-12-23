@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-24. Start at **E07.9** for Wave 1 ATR.
+Updated 2026-12-24. Start at **E07.10** for Wave 1 session VWAP.
 
 ### Maintainer decisions recorded
 
@@ -197,7 +197,7 @@ Each study row delivers one working standard-build study, including its catalog 
 | E07.6b | Complete | Wave 1 · Wilder RSI with 30/70 guides, independent vectors, gap and repair coverage, SDK lifecycle, replay, restore and Target Q. Standard WASM 5,272,476 raw and 1,307,651 Brotli bytes fit v7. |
 | E07.7 | Complete | Wave 1 · MACD with signal and momentum histogram, independent vectors, three-period edits, gap and repair coverage, replay, restore and Target Q. Standard WASM 5,280,523 raw and 1,309,575 Brotli bytes fit v7. |
 | E07.8 | Complete | Wave 1 · Bollinger Bands with centered population variance, independent vectors, fractional deviation edits, gap and repair tests, MTF defaults, replay, restore and Target Q. Standard WASM 5,284,964 raw and 1,310,646 Brotli bytes fit v7. |
-| E07.9 | Pending | Wave 1 · ATR |
+| E07.9 | Complete | Wave 1 · Wilder ATR shared with Renko. Verified gap vectors, prior-price selection, correction, replay, restore and Target Q. Standard WASM 5,289,789 raw and 1,310,893 Brotli bytes fit v7. |
 | E07.10 | Pending | Wave 1 · Session VWAP with optional bands. Reuse existing VWAP calculations where applicable. |
 | E07.11 | Pending | Wave 1 · Stochastic |
 | E07.12 | Pending | Wave 1 · ADX with directional lines |

@@ -211,8 +211,7 @@ enum Direction {
 /// Transform state that is not derivable from the emitted bars.
 #[derive(Clone, Copy, Debug)]
 struct TransformState {
-    true_range_sum: f64,
-    atr: Option<f64>,
+    atr: charts_indicators::AtrState,
     /// Renko wick extremes observed since the previous brick; NaN while empty.
     wick_high: f64,
     wick_low: f64,
@@ -221,8 +220,7 @@ struct TransformState {
 impl Default for TransformState {
     fn default() -> Self {
         Self {
-            true_range_sum: 0.0,
-            atr: None,
+            atr: charts_indicators::AtrState::default(),
             wick_high: f64::NAN,
             wick_low: f64::NAN,
         }
@@ -534,19 +532,8 @@ impl SyntheticBarAggregator {
                 wicks,
             } => {
                 let period = period as usize;
-                let range = true_range(&self.source, index);
-                if index < period {
-                    self.state.true_range_sum += range;
-                    if index + 1 == period {
-                        self.state.atr = Some(self.state.true_range_sum / period as f64);
-                    }
-                } else {
-                    self.state.atr = self
-                        .state
-                        .atr
-                        .map(|previous| (previous * (period - 1) as f64 + range) / period as f64);
-                }
-                match self.state.atr {
+                let bar = self.source[index];
+                match self.state.atr.step(bar.high, bar.low, bar.close, period) {
                     Some(box_size) => self.renko_step(index, box_size, period - 1, source, wicks),
                     None => Ok(()),
                 }
@@ -1155,16 +1142,6 @@ fn output(
         kagi,
     });
     Ok(())
-}
-
-fn true_range(source: &[SyntheticSourceBar], index: usize) -> f64 {
-    let bar = source[index];
-    index.checked_sub(1).map_or(bar.high - bar.low, |prior| {
-        let previous = source[prior].close;
-        (bar.high - bar.low)
-            .max((bar.high - previous).abs())
-            .max((bar.low - previous).abs())
-    })
 }
 
 #[cfg(test)]

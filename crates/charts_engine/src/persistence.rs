@@ -659,7 +659,10 @@ fn drop_unsupported_indicators(envelope: &mut serde_json::Value) -> Vec<String> 
 fn incremental_output_count(kind: &IndicatorKind) -> usize {
     match kind {
         IndicatorKind::Custom { output_count, .. } => *output_count,
-        IndicatorKind::Sma { .. } | IndicatorKind::Ema { .. } | IndicatorKind::Rsi { .. } => 1,
+        IndicatorKind::Sma { .. }
+        | IndicatorKind::Ema { .. }
+        | IndicatorKind::Rsi { .. }
+        | IndicatorKind::Atr { .. } => 1,
         IndicatorKind::Volume { .. } => 2,
         IndicatorKind::Macd { .. } | IndicatorKind::Bollinger { .. } => 3,
     }

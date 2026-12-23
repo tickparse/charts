@@ -6699,6 +6699,7 @@ fn all_engine_indicator_kinds() -> Vec<IndicatorKind> {
         },
         IndicatorKind::Sma { period: 5 },
         IndicatorKind::Ema { period: 5 },
+        IndicatorKind::Atr { period: 5 },
         IndicatorKind::Rsi { period: 5 },
         IndicatorKind::Macd {
             fast: 3,
@@ -6732,6 +6733,9 @@ fn assert_indicator_binding_matches_full(chart: &ChartEngine, binding_index: usi
         }
         IndicatorKind::Sma { period } => vec![charts_indicators::sma(source[3], period)],
         IndicatorKind::Ema { period } => vec![charts_indicators::ema(source[3], period)],
+        IndicatorKind::Atr { period } => vec![charts_indicators::atr(
+            source[1], source[2], source[3], period,
+        )],
         IndicatorKind::Rsi { period } => vec![charts_indicators::rsi(source[3], period)],
         IndicatorKind::Macd { fast, slow, signal } => {
             charts_indicators::macd(source[3], fast, slow, signal).into()

@@ -551,6 +551,64 @@ test("E07.8 Bollinger Bands use population variance and preserve each line", asy
   expect(result.params).toMatchObject({ period: 2, deviation: 0.5 });
 });
 
+test("E07.9 ATR counts overnight gaps and repairs the following true range", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const host = document.createElement("div");
+    host.style.cssText = "width:600px;height:400px";
+    document.body.append(host);
+    const chart = await create_chart(host, { backend: "canvas2d" });
+    try {
+      const price = chart.add_series("candlestick");
+      const rows = [[12, 10, 11], [17, 15, 16], [16, 14, 15], [11, 10, 10]]
+        .map(([high, low, close], i) => ({ time: 1_700_000_000 + i * 86400, open: close, high, low, close }));
+      price.set_data(rows.slice(0, 2));
+      const [atr] = chart.add_indicator(price, "atr", { period: 2 });
+      const id = atr.indicator_info().binding_id;
+      const read = line => line.data().map(row => row.value);
+      rows.slice(2).forEach(row => price.update(row));
+      const appended = read(atr);
+      chart.set_indicator_input_source(atr, "high");
+      const priorHigh = read(atr);
+      chart.set_indicator_input_source(atr, "close");
+      price.update({ ...rows[3], open: 14, high: 15, low: 12, close: 14 });
+      const replaced = read(atr);
+      price.update(rows[3]);
+      price.update({ ...rows[1], open: 19, high: 20, low: 18, close: 19 });
+      const corrected = read(atr);
+      chart.set_replay_clock_micros(rows[2].time * 1e6);
+      const replay = read(atr);
+      chart.set_replay_clock_micros(null);
+      chart.update_indicator(id, { period: 3 });
+      const edited = read(atr);
+      const state = chart.export_state();
+      const pane = atr.pane_index();
+      chart.remove_indicator_binding(id);
+      chart.import_state(state);
+      const restored = chart.series_order().find(line => line.indicator_info());
+      return { appended, priorHigh, replaced, corrected, replay, edited, pane, restored: read(restored),
+        name: restored.indicator_info().output_name, catalog: chart.indicator_schema("atr").catalog };
+    } finally {
+      chart.remove();
+      host.remove();
+    }
+  });
+  expect(result.name).toBe("ATR");
+  expect(result.pane).toBeGreaterThan(0);
+  expect(result.catalog.plots).toEqual([{ plot_type: "line", warm_up_bars: 14 }]);
+  expect(result.appended).toEqual([4, 3, 4]);
+  expect(result.priorHigh).toEqual([3.5, 3.25, 4.625]);
+  expect(result.replaced).toEqual([4, 3, 3]);
+  // The corrected high and close make true ranges 2, 9, 5, 5.
+  expect(result.corrected).toEqual([5.5, 5.25, 5.125]);
+  expect(result.replay).toEqual([5.5, 5.25]);
+  expect(result.edited[0]).toBeCloseTo(16 / 3, 10);
+  expect(result.edited[1]).toBeCloseTo(47 / 9, 10);
+  expect(result.restored).toEqual(result.edited);
+});
+
 test("E06.2 rejected financial commands preserve state and emit no changes", async ({ page }) => {
   await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
   await wait_for_chart(page);
