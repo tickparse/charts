@@ -310,6 +310,26 @@ test("E07.5 multi-output faults and removal are binding-local", async ({ page })
   expect(result.tips).toEqual([4, 8, 8]);
 });
 
+test("E07.6a adding a study preserves the underlying drawing document", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const { plain, studies } = await page.evaluate(() => {
+    const chart = window.__chart;
+    chart.add_drawing("trend_line", [{ logical: 1, price: 1.125 }, { logical: 3, price: 2.25 }], {
+      color: "#ff0000", width: 3,
+    });
+    const plain = chart.export_state();
+    chart.add_ema(window.__main, 3);
+    return { plain, studies: chart.export_state() };
+  });
+  expect(plain.schema_version).toBe(1);
+  expect(plain.drawings).toHaveLength(1);
+  expect(studies.schema_version).toBe(3);
+  expect(studies.indicators).toHaveLength(1);
+  expect(studies.drawings).toEqual(plain.drawings);
+  expect(studies.panes).toEqual(plain.panes);
+});
+
 test("E06.2 rejected financial commands preserve state and emit no changes", async ({ page }) => {
   await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
   await wait_for_chart(page);

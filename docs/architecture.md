@@ -2403,8 +2403,9 @@ automatic 1-2-5 row-size policy. A product host supplies instrument/provider gen
 bar aggregation intent, current price metadata, and presentation preferences; it does not assemble
 or tear down the dependent chart graph itself. Preference changes reconfigure the installed graph
 in place, and older backfill pages join through the same presentation.
-Financial
-study persistence V3 stores binding definitions, dependency references, scalar inputs, volume inputs,
+All three chart-state versions share the typed pane and drawing snapshot from
+`export_base_state`. V2 and V3 extend that snapshot before a single JSON serialization.
+Financial study persistence V3 stores binding definitions, dependency references, scalar inputs, volume inputs,
 output styles, and optional customizable session / killzone definitions (`session_zones`, supporting up
 to 16 editable time windows with overnight wrap, High/Low range boxes, labels, and any valid IANA
 timezone via `IanaTimeZone` in `charts_core`) while leaving market history and ordinary series

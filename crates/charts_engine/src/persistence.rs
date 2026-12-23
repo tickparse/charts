@@ -786,16 +786,15 @@ impl ChartEngine {
         {
             return self.export_state_v2_json();
         }
-        self.export_state_v1_json()
+        serde_json::to_string(&self.export_base_state()?)
+            .map_err(|error| ChartError::new(ErrorCode::SerializationError, error.to_string()))
     }
 
     fn export_state_v3_json(&self) -> Result<String, ChartError> {
         if self.indicators.len() > PERSISTENCE_MAX_INDICATORS {
             return Err(resource("indicator count exceeds the persistence limit"));
         }
-        let base_json = self.export_state_v1_json()?;
-        let base: StateV1 = serde_json::from_str(&base_json)
-            .map_err(|error| ChartError::new(ErrorCode::SerializationError, error.to_string()))?;
+        let base = self.export_base_state()?;
         let indicators = self
             .indicators
             .iter()
@@ -891,7 +890,7 @@ impl ChartEngine {
         Ok(IndicatorSourceV3::Series { id: source })
     }
 
-    fn export_state_v1_json(&self) -> Result<String, ChartError> {
+    fn export_base_state(&self) -> Result<StateV1, ChartError> {
         let panes = self
             .panes
             .iter()
@@ -1097,18 +1096,16 @@ impl ChartEngine {
                 })
             })
             .collect::<Result<Vec<_>, ChartError>>()?;
-        serde_json::to_string(&StateV1 {
+        Ok(StateV1 {
             schema: "charts-state".to_string(),
             schema_version: PERSISTENCE_SCHEMA_VERSION,
             panes,
             drawings,
         })
-        .map_err(|error| ChartError::new(ErrorCode::SerializationError, error.to_string()))
     }
 
     fn export_state_v2_json(&self) -> Result<String, ChartError> {
-        let base: StateV1 = serde_json::from_str(&self.export_state_v1_json()?)
-            .map_err(|error| ChartError::new(ErrorCode::SerializationError, error.to_string()))?;
+        let base = self.export_base_state()?;
         let panes = base
             .panes
             .into_iter()
@@ -5199,6 +5196,32 @@ mod tests {
         let mut restored = ChartEngine::new(800.0, 500.0, 1.0);
         restored.import_state_json(&document.to_string()).unwrap();
         assert_eq!(restored.export_state_json(), baseline.export_state_json());
+    }
+
+    #[test]
+    fn every_export_version_preserves_the_same_panes_and_drawings() {
+        let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+        chart.import_state_json(ALL_DRAWINGS).unwrap();
+        let snapshot = |chart: &ChartEngine| {
+            serde_json::from_str::<serde_json::Value>(&chart.export_state_json().unwrap()).unwrap()
+        };
+        let plain = snapshot(&chart);
+        chart.set_general_transition_duration_ms(100.0).unwrap();
+        let general = snapshot(&chart);
+        chart.add_ema(0, 3).unwrap();
+        let studies = snapshot(&chart);
+        assert_eq!(plain["schema_version"], 1);
+        assert_eq!(general["schema_version"], 2);
+        assert_eq!(studies["schema_version"], 3);
+        for document in [&general, &studies] {
+            assert_eq!(document["drawings"], plain["drawings"]);
+            assert_eq!(document["panes"].as_array().unwrap().len(), 2);
+            for (index, pane) in plain["panes"].as_array().unwrap().iter().enumerate() {
+                for (key, value) in pane.as_object().unwrap() {
+                    assert_eq!(&document["panes"][index][key], value);
+                }
+            }
+        }
     }
 
     #[test]
