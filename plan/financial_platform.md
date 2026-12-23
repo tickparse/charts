@@ -9,15 +9,15 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-23.
+Updated 2026-12-23. Start at **E04.1** for the formatting audit.
 
 ### Maintainer decisions recorded
 
-- **E07 build placement:** Wave 1 and Wave 2 native studies ship in the **standard** build,
+- Wave 1 and Wave 2 native studies in E07 ship in the **standard** build,
   implemented compactly in `charts_indicators` / `charts_engine` so `@tickparse/charts` stays
   within the policy-v7 WASM package-size ceilings.
 
-| Batch | Priority | Scope | Status | Notes |
+| Milestone | Priority | Scope | Status | Notes |
 | --- | --- | --- | --- | --- |
 | E01 | P0 | Efficient historical merge and correction | **Complete** | Bulk `merge_history` / `merge_history_typed` (and camelCase aliases), half-open `[start, end)` replacement/deletion, single-reindex `DataLayer::merge_history` + split-timeline fix, sub-pixel-preserving `TimeScaleCore::update_timeline`, drawing/selection/crosshair rebasing, Target U perf gate, SDK example & Playwright E2E |
 | E02 | P0 | Consistent related series and study invalidation | **Complete** | Atomic multi-series `commit_series_patches` / `chart.commit_data` & monotonic `data_revision()`, unified single-pass invalidation across studies/MTF/resampled/profiles/TPO/HA/synthetics (`merge_synthetic_bar_source`), prepend-at-capacity + replay `max_points` + coupled OHLCV retention floor alignment & eviction bounds (`last_eviction`), SDK recipe & Playwright E2E |
@@ -33,12 +33,30 @@ Updated 2026-12-23.
 
 ## Delivery rules
 
-Work follows **Work cadence** and **Verification and delivery** in [AGENTS.md](../AGENTS.md):
-- Implement one complete batch (`E01`–`E10`) with focused checks while iterating.
-- Run the complete Rust, WASM, package, performance, and applicable Playwright/GPUI gates once at
-  batch end with zero warnings.
-- Update this plan and [architecture.md](../docs/architecture.md) in the same commit, then push
-  `main`.
+E01–E10 are milestones. Each row in the delivery tables below is a separate batch. E01–E03
+retain their completed history. Resume the **first unfinished row** in the earliest open milestone.
+Work in table order, finish P0 before P1, and keep P2 optional. The original requirements below
+each delivery table remain the acceptance criteria for the whole milestone.
+
+- Follow [AGENTS.md](../AGENTS.md#work-cadence) for every change. Budget **at most 1,500 added
+  plus deleted lines** across the entire batch, including tests, bindings, examples, docs, and
+  review fixes. Size each row before coding. If needed, replace it with smaller ordered rows
+  such as `E04.2a` and `E04.2b`, preserving scope, dependencies, and acceptance evidence.
+- Deliver one working outcome through all affected layers. Verify existing behavior before adding
+  code. Ship each new capability with Rust tests, WASM bindings, TypeScript declarations, structured
+  errors, a runnable SDK example, and a statement of which builds support it.
+- Use focused checks during development. Review the entire staged change separately, then run the
+  required [verification gates](../AGENTS.md#verification-and-delivery), including applicable
+  Playwright and GPUI checks. Fix, review again, and reverify any changed candidate before commit.
+- Update the row and milestone status in the same commit as the work. Keep
+  [architecture.md](../docs/architecture.md) synchronized with any changed claims. Record review
+  and verification evidence in that commit. A **Complete** row takes effect only after the reviewed
+  commit is pushed and its SHA is verified on the remote. Stop on any unresolved finding, failed
+  or missing required check, or unverified push. Never advance early.
+- Use **Pending**, **In progress**, **Blocked**, or **Complete** for active batches. Mark the
+  milestone **In progress** with its first batch and update the next-batch pointer above.
+  Mark it **Complete** only after all rows, acceptance criteria, and required manual evidence pass.
+  For conditional work, record the evidence supporting a decision to keep existing behavior.
 
 ---
 
@@ -71,21 +89,55 @@ The host supplies exchange calendars and corrections. The engine consumes determ
 
 ### E04 · Price increments and formatting — verify first
 
-- [ ] Exercise existing `price_format`, `min_move`, precision and custom formatters through axis ticks, crosshair, markers, drawings, snapping and exported numeric values. Preserve raw feed prices.
-- [ ] Where missing, support fractional display, rational increments and price-dependent tick tables. Define rounding at half ticks and tier boundaries. Expose a shared quantization and formatting path for consumer labels.
-- [ ] Test 0.01, 0.05, 0.25, 1/32, 1/64, 0.00000001, negative prices and a tick-table transition. Verify round trips and no accumulating drag drift.
+| Batch | Status | Deliverable and verification |
+| --- | --- | --- |
+| E04.1 | Pending | Trace existing formatters across ticks, crosshair, markers, drawings and exports. Prove raw feed values survive display changes. |
+| E04.2 | Pending | Share rational tick quantization and half-tick rounding. Cover signed decimal increments and high precision. |
+| E04.3 | Pending | Support fractional display and consumer labels using the shared path. Round-trip 1/32 and 1/64. |
+| E04.4 | Pending | Apply price-dependent tick tables. Test both directions and ties at tier boundaries. |
+| E04.5 | Pending | Verify snapping and repeated dragging against the same rules. Compare labels and numeric exports for drift. |
+
+**Acceptance criteria**
+
+- Exercise existing `price_format`, `min_move`, precision and custom formatters through axis ticks, crosshair, markers, drawings, snapping and exported numeric values. Preserve raw feed prices.
+- Where missing, support fractional display, rational increments and price-dependent tick tables. Define rounding at half ticks and tier boundaries. Expose a shared quantization and formatting path for consumer labels.
+- Test 0.01, 0.05, 0.25, 1/32, 1/64, 0.00000001, negative prices and a tick-table transition. Verify round trips and no accumulating drag drift.
 
 ### E05 · Replay correctness — verify first
 
-- [ ] Reuse the existing replay clock and stepping APIs. Document seconds for OHLC rows and microseconds for replay clocks. Ensure the visible projection consistently obeys the cutoff across chart readouts, autoscaling, indicators, profiles, drawings derived from data, synthetic bars and screenshots.
-- [ ] Define partial bars, closed sessions and missing bars. Provide a cutoff-aware read path distinct from raw history access. Ensure late live updates cannot change the replay view until applicable.
-- [ ] Seek forward, rewind, repeat, then exit to live. Compare each projection against a fresh chart limited to the same data. Add a huge future spike to expose leakage. Exercise two instruments with different calendars using one host timestamp.
+For each affected projection, use the same forward, rewind, repeat and live-exit sequence. Compare with a fresh chart limited to the same data and include a large future spike.
+
+| Batch | Status | Deliverable and verification |
+| --- | --- | --- |
+| E05.1 | Pending | Separate cutoff-aware reads from raw history. Check clock units, stepping, partial bars, closed sessions and missing bars. |
+| E05.2 | Pending | Verify readouts and autoscale with a future price spike and late live updates. |
+| E05.3 | Pending | Compare studies and higher-timeframe buckets against a cutoff-limited rebuild after seeks and corrections. |
+| E05.4 | Pending | Verify profile calculations and data-derived drawing anchors against the same cutoff. |
+| E05.5 | Pending | Check synthetic projections through forward seeks, rewind and repeated steps, then return to live. |
+| E05.6 | Pending | Exercise two calendars at one host timestamp. Compare rendered screenshots with fresh charts through replay and live exit. |
+
+**Acceptance criteria**
+
+- Reuse the existing replay clock and stepping APIs. Document seconds for OHLC rows and microseconds for replay clocks. Ensure the visible projection consistently obeys the cutoff across chart readouts, autoscaling, indicators, profiles, drawings derived from data, synthetic bars and screenshots.
+- Define partial bars, closed sessions and missing bars. Provide a cutoff-aware read path distinct from raw history access. Ensure late live updates cannot change the replay view until applicable.
+- Seek forward, rewind, repeat, then exit to live. Compare each projection against a fresh chart limited to the same data. Add a huge future spike to expose leakage. Exercise two instruments with different calendars using one host timestamp.
 
 ### E06 · SDK contract and lifecycle — verify first
 
-- [ ] For every new capability ship Rust tests, WASM bindings, TypeScript declarations, a runnable SDK example and structured errors. Identify standard versus complete availability. Reuse `build_variant()` and expose discoverable supported studies and transforms where missing.
-- [ ] Verify rejected operations leave chart state intact. Remove a source, cancel replay, destroy during startup and repeat chart creation/disposal. Track handles, listeners, GPU resources and live allocations separately from reserved WASM memory.
-- [ ] Verify Canvas2D and WebGPU separately, reporting the actual backend. Include fallback, resize, high DPI, touch, device loss and recovery. Publish workload, device, median and tail latency, retained counts and compressed build-size deltas.
+| Batch | Status | Deliverable and verification |
+| --- | --- | --- |
+| E06.1 | Pending | Verify build discovery and enumerate supported studies and transforms using `build_variant()` in both variants. |
+| E06.2 | Pending | Check structured errors and unchanged chart state for rejected operations through the public SDK. |
+| E06.3 | Pending | Verify source removal and replay cancellation. Check stale handles, listeners and callbacks. |
+| E06.4 | Pending | Destroy during startup and repeat creation and disposal. Separate live allocations, GPU resources and reserved WASM memory. |
+| E06.5 | Pending | Exercise Canvas2D and fallback with resize, high DPI and touch. Report the actual backend and measurements. |
+| E06.6 | Pending | Repeat on WebGPU, including device loss and recovery. Publish comparable latency, retention and build-size results. |
+
+**Acceptance criteria**
+
+- For every new capability ship Rust tests, WASM bindings, TypeScript declarations, a runnable SDK example and structured errors. Identify standard versus complete availability. Reuse `build_variant()` and expose discoverable supported studies and transforms where missing.
+- Verify rejected operations leave chart state intact. Remove a source, cancel replay, destroy during startup and repeat chart creation/disposal. Track handles, listeners, GPU resources and live allocations separately from reserved WASM memory.
+- Verify Canvas2D and WebGPU separately, reporting the actual backend. Include fallback, resize, high DPI, touch, device loss and recovery. Publish workload, device, median and tail latency, retained counts and compressed build-size deltas.
 
 ---
 
@@ -93,36 +145,113 @@ The host supplies exchange calendars and corrections. The engine consumes determ
 
 ### E07 · Native study catalog and binding lifecycle — extend
 
-- [ ] Extend the existing `indicator_schema`, `indicator_info`, `binding_id` and per-output styles. The published built-in `indicator_kind` union lists SMA, EMA and volume. Volume profile has its own API. Comments mentioning MACD or Bollinger do not establish callable support.
-- [ ] Expose a catalog with version, category, inputs, allowed sources, constraints, defaults, output names, plot types, recommended pane, levels, warm-up and volume requirements. Support creation by kind, inspection, parameter updates and removal by binding. Preserve output handles where compatible or return explicit remapping.
-- [ ] First wave — RSI, MACD with signal and histogram, Bollinger Bands, ATR, session VWAP with optional bands, stochastic and ADX with directional lines. Reuse anchored VWAP calculations where applicable.
-- [ ] Second wave — WMA, RMA, HMA, DEMA, TEMA, VWMA, Supertrend, Ichimoku, OBV, MFI, CCI, Williams %R, ROC, Donchian and Keltner channels.
-- [ ] Validate two EMAs on one source, study-on-study inputs, cycle rejection, multi-output ownership, source removal, independent visibility and persistence. Keep the existing custom-study API and isolate faults by binding.
-- [ ] Publish formula conventions for seeding, smoothing, variance, zero denominators, whitespace, zero volume and session resets. Test independent reference vectors, append versus batch, last-bar updates, correction, replay and restore. Document numerical tolerances per study.
+Each study row delivers one working standard-build study, including its catalog entry, binding lifecycle, formula conventions, numerical tolerances, independent reference vectors and every update mode listed below. Check policy-v7 package ceilings on each delivery. Finish Wave 1 before Wave 2.
+
+| Batch | Status | Deliverable and verification |
+| --- | --- | --- |
+| E07.1 | Pending | Expose catalog metadata for existing studies and verify actual callable support in the standard build. |
+| E07.2 | Pending | Verify creation, inspection and removal by binding with two EMAs on one source. |
+| E07.3 | Pending | Update parameters with output handle preservation or explicit remapping. Test styles, visibility and restore. |
+| E07.4 | Pending | Validate study-on-study dependencies, cycle rejection and source removal. |
+| E07.5 | Pending | Verify multi-output ownership and custom-study fault isolation without changing the custom API. |
+| E07.6 | Pending | Wave 1 · RSI |
+| E07.7 | Pending | Wave 1 · MACD with signal and histogram |
+| E07.8 | Pending | Wave 1 · Bollinger Bands |
+| E07.9 | Pending | Wave 1 · ATR |
+| E07.10 | Pending | Wave 1 · Session VWAP with optional bands. Reuse existing VWAP calculations where applicable. |
+| E07.11 | Pending | Wave 1 · Stochastic |
+| E07.12 | Pending | Wave 1 · ADX with directional lines |
+| E07.13 | Pending | Wave 2 · WMA |
+| E07.14 | Pending | Wave 2 · RMA |
+| E07.15 | Pending | Wave 2 · HMA |
+| E07.16 | Pending | Wave 2 · DEMA |
+| E07.17 | Pending | Wave 2 · TEMA |
+| E07.18 | Pending | Wave 2 · VWMA |
+| E07.19 | Pending | Wave 2 · Supertrend |
+| E07.20 | Pending | Wave 2 · Ichimoku |
+| E07.21 | Pending | Wave 2 · OBV |
+| E07.22 | Pending | Wave 2 · MFI |
+| E07.23 | Pending | Wave 2 · CCI |
+| E07.24 | Pending | Wave 2 · Williams %R |
+| E07.25 | Pending | Wave 2 · ROC |
+| E07.26 | Pending | Wave 2 · Donchian channels |
+| E07.27 | Pending | Wave 2 · Keltner channels |
+| E07.28 | Pending | Verify combined dependencies, independent visibility, correction, replay, persistence and standard-build size across both waves. |
+
+**Acceptance criteria**
+
+- Extend the existing `indicator_schema`, `indicator_info`, `binding_id` and per-output styles. The published built-in `indicator_kind` union lists SMA, EMA and volume. Volume profile has its own API. Comments mentioning MACD or Bollinger do not establish callable support.
+- Expose a catalog with version, category, inputs, allowed sources, constraints, defaults, output names, plot types, recommended pane, levels, warm-up and volume requirements. Support creation by kind, inspection, parameter updates and removal by binding. Preserve output handles where compatible or return explicit remapping.
+- First wave — RSI, MACD with signal and histogram, Bollinger Bands, ATR, session VWAP with optional bands, stochastic and ADX with directional lines. Reuse anchored VWAP calculations where applicable.
+- Second wave — WMA, RMA, HMA, DEMA, TEMA, VWMA, Supertrend, Ichimoku, OBV, MFI, CCI, Williams %R, ROC, Donchian and Keltner channels.
+- Validate two EMAs on one source, study-on-study inputs, cycle rejection, multi-output ownership, source removal, independent visibility and persistence. Keep the existing custom-study API and isolate faults by binding.
+- Publish formula conventions for seeding, smoothing, variance, zero denominators, whitespace, zero volume and session resets. Test independent reference vectors, append versus batch, last-bar updates, correction, replay and restore. Document numerical tolerances per study.
 
 ### E08 · Comparison and scale semantics — verify and fill gaps
 
-- [ ] Test multiple instruments using `add_series` and `add_price_scale`. Support independent precision, scale assignment and synchronized timestamps. Define exact-match, gap and optional carry-forward behavior.
-- [ ] Verify raw, percentage and indexed-to-100 comparison from a shared anchor. Document unavailable or zero baselines, disjoint calendars and nonpositive values on log scales. Keep original values available for readouts.
-- [ ] Test a 24/7 instrument against an equity across a weekend, different first bars, a missing session, anchor changes and removing one overlay.
+| Batch | Status | Deliverable and verification |
+| --- | --- | --- |
+| E08.1 | Pending | Verify independent precision and price-scale assignment across instruments, including overlay removal. |
+| E08.2 | Pending | Align timestamps using exact matches, gaps and optional carry-forward. Cover disjoint sessions and a weekend. |
+| E08.3 | Pending | Compare raw, percentage and indexed-to-100 values from a shared anchor. Change anchors and test missing and zero baselines. |
+| E08.4 | Pending | Verify nonpositive values on log scales and original readouts across scale changes. |
+
+**Acceptance criteria**
+
+- Test multiple instruments using `add_series` and `add_price_scale`. Support independent precision, scale assignment and synchronized timestamps. Define exact-match, gap and optional carry-forward behavior.
+- Verify raw, percentage and indexed-to-100 comparison from a shared anchor. Document unavailable or zero baselines, disjoint calendars and nonpositive values on log scales. Keep original values available for readouts.
+- Test a 24/7 instrument against an equity across a weekend, different first bars, a missing session, anchor changes and removing one overlay.
 
 ### E09 · Drawing identity, edits and synchronization — verify and fill gaps
 
-- [ ] Reuse existing drawing IDs, CRUD, groups, selection, undo/redo, state import/export and drawing sync. Establish which IDs survive restore and synchronization. If needed, expose persistent IDs or a restore mapping so consumers can maintain references.
-- [ ] Provide committed change events covering create, move, edit, group, visibility, lock, delete, selection, undo, redo and import. Include affected IDs, revision and source. Separate transient drag previews from final edits.
-- [ ] Test restored anchors after prepend and interval changes, repeated sync without echo, clipboard clone identity, group visibility and old payload migration. Preserve legacy pre-rename inputs.
+| Batch | Status | Deliverable and verification |
+| --- | --- | --- |
+| E09.1 | Pending | Trace identity through CRUD, export, restore and clipboard cloning. Supply persistent IDs or a mapping if needed. |
+| E09.2 | Pending | Emit committed create, move, edit and delete events. Verify affected IDs, revision and source without drag previews. |
+| E09.3 | Pending | Extend the same events to groups, visibility, locks and selection. Check group visibility. |
+| E09.4 | Pending | Verify undo, redo and import events, old payload migration and legacy names. |
+| E09.5 | Pending | Test synchronization without echo, stable references and restored anchors after prepends and interval changes. |
+
+**Acceptance criteria**
+
+- Reuse existing drawing IDs, CRUD, groups, selection, undo/redo, state import/export and drawing sync. Establish which IDs survive restore and synchronization. If needed, expose persistent IDs or a restore mapping so consumers can maintain references.
+- Provide committed change events covering create, move, edit, group, visibility, lock, delete, selection, undo, redo and import. Include affected IDs, revision and source. Separate transient drag previews from final edits.
+- Test restored anchors after prepend and interval changes, repeated sync without echo, clipboard clone identity, group visibility and old payload migration. Preserve legacy pre-rename inputs.
 
 ### E10 · Additional financial presentation modes — prototype first
 
-- [ ] Verify HLC bars through `open_visible: false`, HLC area through `hlc_area`, and columns through a histogram. Verify price scale, crosshair, legends, replay, style changes and restoration before adding dedicated types.
-- [ ] Verify high-low bars with both `open_visible` and `close_visible` false. Fill missing hollow-candle semantics. Define fill from open versus close and direction color from previous close where applicable. Test dojis, gaps and first bars.
-- [ ] Verify bar markers and `set_host_overlay` event markers. Add time-axis event lanes only if needed, with collision handling, hit testing, stable event IDs and accessible labels. The host supplies event data and tooltip content.
+| Batch | Status | Deliverable and verification |
+| --- | --- | --- |
+| E10.1 | Pending | Prototype HLC and high-low bars using existing visibility options. Verify the presentation checks below. |
+| E10.2 | Pending | Prototype HLC area and histogram columns. Run the same checks before considering dedicated types. |
+| E10.3 | Pending | Verify hollow-candle fill and direction independently on first bars, dojis and gaps. |
+| E10.4 | Pending | Compare bar markers with host overlays. Document whether a separate time-axis lane is needed. |
+| E10.5 | Pending | If E10.4 demonstrates a gap, implement event placement, stable IDs and collision handling with accessible interaction. Otherwise close with the prototype evidence. |
+
+**Acceptance criteria**
+
+- Verify HLC bars through `open_visible: false`, HLC area through `hlc_area`, and columns through a histogram. Verify price scale, crosshair, legends, replay, style changes and restoration before adding dedicated types.
+- Verify high-low bars with both `open_visible` and `close_visible` false. Fill missing hollow-candle semantics. Define fill from open versus close and direction color from previous close where applicable. Test dojis, gaps and first bars.
+- Verify bar markers and `set_host_overlay` event markers. Add time-axis event lanes only if needed, with collision handling, hit testing, stable event IDs and accessible labels. The host supplies event data and tooltip content.
 
 ---
 
 ## P2 · Optional specialist work
 
-- [ ] Financial range bars from ordered trades, with explicit gap and source-order rules. A general chart's `range_bar` is a different visualization.
-- [ ] Volume-width candles and richer profile presentations. Establish nonuniform spacing, hit testing and drawing-anchor behavior first.
-- [ ] Expand non-time transforms only when a fixture demonstrates a gap. Existing synthetic options include fixed/ATR Renko, line break, Kagi and point-and-figure. Test source timestamp mapping, multiple derived bars at one timestamp, live corrections, replay and projection changes.
-- [ ] Measure footprint, TPO and trade streams in both builds before altering packaging. Add optional accelerations only against recorded bottlenecks.
+Start only selected optional work. Apply the same batch limit, review and verification rules to each selected row and any follow-up.
+
+| Batch | Status | Deliverable and verification |
+| --- | --- | --- |
+| P2.1 | Optional | Validate ordered-trade range bars against gaps and out-of-order input. |
+| P2.2 | Optional | Establish nonuniform spacing, hit testing and drawing-anchor behavior before variable-width presentations. |
+| P2.3 | Optional | Verify volume-width candles against P2.2. |
+| P2.4 | Optional | Verify richer profile presentations against P2.2. |
+| P2.5 | Optional | Exercise synthetic mapping, live correction and replay fixtures. Schedule each demonstrated transform gap separately. |
+| P2.6 | Optional | Benchmark footprint, TPO and trade streams in both builds. Schedule each justified packaging or acceleration change separately. |
+
+**Acceptance criteria**
+
+- Financial range bars from ordered trades, with explicit gap and source-order rules. A general chart's `range_bar` is a different visualization.
+- Volume-width candles and richer profile presentations. Establish nonuniform spacing, hit testing and drawing-anchor behavior first.
+- Expand non-time transforms only when a fixture demonstrates a gap. Existing synthetic options include fixed/ATR Renko, line break, Kagi and point-and-figure. Test source timestamp mapping, multiple derived bars at one timestamp, live corrections, replay and projection changes.
+- Measure footprint, TPO and trade streams in both builds before altering packaging. Add optional accelerations only against recorded bottlenecks.

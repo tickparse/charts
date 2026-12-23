@@ -82,33 +82,67 @@ A passing unit test that bypasses the real host or executor path is not sufficie
 
 ## Work cadence
 
-Delivery speed matters. Work in large, coherent batches and verify each batch completely once,
-instead of stopping to run the complete gates after every small change.
+A milestone (phase) groups related outcomes. A batch delivers one independently testable outcome
+in one reviewed commit. Use the first unfinished delivery row in the active plan. Split a broad
+row before implementation, even if an older plan calls the whole milestone a batch. Apply the
+same limits to fixes, documentation, and work outside a plan.
 
-- **Batch.** A batch is one row of an active plan's status table, such as a `plan/plan.md` batch
-  (G1–G8). Each is a dependency-complete capability area, never a single option or item. Implement every slice in the batch before running the complete gates. Do not
-  pause between slices for complete gates, commits, or pushes.
-- **While implementing.** Run only focused checks for what changed: `cargo check`, unit tests and
-  `cargo clippy` for the touched crates, and the frame fixtures of the affected families. Write the
-  regression tests and fixtures for each slice as it is built so the batch gate exercises them.
-- **End of batch.** Run the complete gates below once, fix every failure, rerun until green, then
-  commit and push the batch. Never commit or push a batch with a failing or skipped required gate.
-- **Failure isolation.** When the batch gate fails and the cause is not obvious, rerun the focused
-  checks slice by slice to locate it rather than weakening or skipping the gate.
-- **Phase closure.** Manual evidence (themed and overflow screenshots, accessibility review,
-  competitor comparison, recorded benchmarks) is collected once when a plan phase closes, not per
-  batch.
+### Hard limit of 1,500 changed lines per batch
+
+- Estimate the whole diff before starting. Leave room for regression tests, fixtures, bindings,
+  examples, documentation, plan updates, and review fixes. All tracked changes in the batch count.
+- Count **additions plus deletions** against the starting commit. A replacement counts twice.
+  Include new files, generated text intended for commit, and formatting. Never offset additions
+  with deletions, minify code, omit tests, or split a batch across commits to evade the limit.
+- Inspect `git status --short` and `git diff --numstat HEAD` while working. Include untracked
+  task files in the estimate. Stage only the batch, then sum both numeric columns of
+  `git diff --cached --numstat HEAD` before review and again before commit. Inspect binary changes
+  separately for necessity, size, and provenance. Never hide text changes in binary files.
+- If the estimate or actual total exceeds 1,500, stop expanding scope. Split by observable behavior,
+  assign ordered child IDs in the plan, and retain every acceptance criterion. Each child must leave
+  a working, tested repository. Keep required tests and public contracts with their implementation.
+  Finish one child through remote verification before starting the next.
+
+### Review and delivery order
+
+1. Define the expected result and its regression case. Check dependencies and the starting tree.
+   While implementing, run focused checks such as `cargo check`, touched-crate tests and Clippy,
+   and affected frame fixtures. Include real host or executor evidence for behavior changes.
+2. Stage the complete candidate, including relevant plan and architecture updates. Inspect the
+   full staged diff and run `git diff --cached --check`. Confirm that unrelated or unstaged work
+   cannot influence verification. Preserve other people's changes.
+3. **Review every change before committing.** Make a separate review pass against the requirements
+   and actual diff, independent of the implementation walkthrough. Check failure paths, regressions,
+   ownership, compatibility, performance, and whether tests exercise the affected path. For docs,
+   compare old and new requirements and check links, paths, commands, and architectural claims.
+4. Run the applicable complete gates below on the reviewed candidate. Isolate failures with focused
+   checks. Resolve all findings and failures, restage, repeat review, and rerun applicable gates
+   after any change. Never commit or push an oversized, unreviewed, failing, or incompletely
+   verified batch. Report blockers and keep the batch open.
+5. Recheck the staged diff, line count, and status. Commit once with a structured message recording
+   the batch ID when applicable, outcome, changed-line total, review result, and verification evidence.
+   Confirm the commit matches the reviewed tree before pushing. Push `main` without force to the
+   configured GitHub upstream (`origin` in this checkout). Verify the remote branch SHA matches
+   `HEAD` and inspect `git status`. A failed push or SHA mismatch blocks advancement.
+6. Advance only after verified delivery. For milestone closure, check every acceptance criterion
+   and collect applicable themed and overflow screenshots, accessibility review, competitor
+   comparison, and recorded benchmarks once, before the closing commit. Report any outstanding
+   manual checks honestly. Do not close the milestone or start the next with required evidence missing.
 
 ## Verification and delivery
 
-Use focused checks while iterating, as described in **Work cadence**. At the end of each batch,
-before committing, run the applicable complete gates with zero warnings:
+Use focused checks while iterating, as described in **Work cadence**. At the end of each code batch,
+run the complete gates below with zero warnings before committing. These cover both build variants
+as described in [architecture.md](docs/architecture.md#verification).
 
 ```text
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo clippy -p charts_wasm --target wasm32-unknown-unknown -- -D warnings
-cargo test --workspace
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo clippy -p charts_wasm --target wasm32-unknown-unknown --locked -- -D warnings
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked --features charts_engine/complete -- -D warnings
+cargo clippy -p charts_wasm --target wasm32-unknown-unknown --locked --features complete -- -D warnings
+cargo test --workspace --locked --features charts_engine/complete
 cargo run -p charts_native --example perf_gate --release
 
 cd packages/charts
@@ -116,6 +150,10 @@ bun install --frozen-lockfile
 bun run lint
 bun run build
 bun run typecheck
+bun run check:api
+bun run check:release-gates
+bun run test:build-variant
+bun run test:react-ssr
 bun run test:pack
 ```
 
@@ -136,7 +174,5 @@ publishing and cryptographic provenance.
 - Bump minor versions (`0.1.x` -> `0.2.0`) only for major milestones or breaking changes.
 - Never bump the version automatically per commit; only bump `packages/charts/package.json`
   deliberately when cutting a release.
-
-When a batch is complete and its gates pass, review the diff, commit the batch once with a structured message describing the delivered capabilities and verification, push `main` to `github` without force, and report remaining manual verification honestly.
 
 Do not stop at a plan when implementation is authorized and safe. Do not claim completion while a required check is failing.

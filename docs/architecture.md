@@ -2182,7 +2182,7 @@ Licensing lives in `LICENSE` (AGPL-3.0-only), `NOTICE` (copyright, dual-license 
 
 ## Verification
 
-The standard gates mirror CI:
+Each batch follows the [review and delivery rules](../AGENTS.md#work-cadence), including the 1,500-line limit (additions plus deletions), pre-commit review, and remote verification before advancing. Documentation-only batches follow the documentation checks there. The standard code gates mirror [CI](../.github/workflows/ci.yml).
 
 ```text
 cargo fmt --all -- --check
@@ -2195,15 +2195,15 @@ cargo test --workspace --locked --features charts_engine/complete
 cargo run -p charts_native --example perf_gate --release
 
 cd packages/charts
-npm ci
-npm run lint
-npm run build
-npm run typecheck
-npm run check:api
-npm run check:release-gates
-npm run test:build-variant
-npm run test:react-ssr
-npm run test:pack
+bun install --frozen-lockfile
+bun run lint
+bun run build
+bun run typecheck
+bun run check:api
+bun run check:release-gates
+bun run test:build-variant
+bun run test:react-ssr
+bun run test:pack
 ```
 
 The release performance gate also measures a 100,000-visible-bar volume-profile refresh through frame construction and verifies that unchanged frames retain the calculation revision.
