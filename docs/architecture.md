@@ -1824,6 +1824,13 @@ before delivering the first removal callback. Listeners can identify the removed
 ID. Data reads, coordinate queries and new data subscriptions on those handles fail with
 `stale_handle`. Unsubscribing and repeated removal remain safe.
 
+Browser disposal clears crosshair action and custom study fault subscriptions along with
+the other chart listeners and releases the guarded WASM proxy. The Chromium disposal
+fixture counts reachable SDK handles, WASM wrappers, callbacks and WebGPU buffer and
+texture wrappers after collection. These counts exclude warmed shared GPU resources.
+`frame_stats().memory_bytes` measures reserved linear memory independently. Neither
+measurement reports live Rust heap bytes or physical GPU memory.
+
 After initialization, `financial_capabilities()` pairs `build_variant()` with the loaded
 module's `supported_studies` and `supported_transforms` exports. The engine owns these
 identifiers in `IndicatorKind::BUILT_INS` and `SyntheticBarOptions::KINDS`. They enumerate

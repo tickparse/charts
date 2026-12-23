@@ -4907,6 +4907,7 @@ export class chart_impl implements chart_api {
   }
 
   subscribe_crosshair_action(handler: crosshair_action_request_handler): void {
+    void this.wasm;
     this.crosshair_action_handlers.add(handler);
   }
 
@@ -6640,7 +6641,7 @@ export class chart_impl implements chart_api {
   }
 
   subscribe_custom_study_fault(callback: (event: custom_study_fault_event) => void): () => void {
-    if (this.in_custom_study_callback) throw new ChartError("reentrant_call", "chart API called during a custom study callback");
+    void this.wasm;
     this.custom_study_fault_subs.add(callback);
     return () => this.custom_study_fault_subs.delete(callback);
   }
@@ -9129,6 +9130,8 @@ export class chart_impl implements chart_api {
     this.layout_series_by_id.clear();
     this.layout_change_subscribers_by_id.clear();
     this.crosshair_subs.clear();
+    this.crosshair_action_handlers.clear();
+    this.custom_study_fault_subs.clear();
     this.click_subs.clear();
     this.chart_context_subs.clear();
     this.dbl_click_subs.clear();
@@ -9153,6 +9156,7 @@ export class chart_impl implements chart_api {
     // borrowed wrapper. The heavy resources are released above; free the wrapper after that
     // callback unwinds so wasm-bindgen never consumes a borrowed Rust value.
     queueMicrotask(() => wasm.free());
+    this.guarded_wasm = null;
     this.wasm_instance = null;
     this.gpu_pane.remove();
     this.fallback_pane.remove();

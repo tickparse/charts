@@ -168,3 +168,99 @@ test("E06.4a unmount during adapter acquisition releases the late chart", async 
   expect(result).toEqual({ during: 4, detached: true, ready: 0, remaining: 0 });
   expect(errors).toEqual([]);
 });
+
+for (const backend of ["canvas2d", "webgpu"]) {
+  test(`E06.4b ${backend} repeated disposal releases chart resources`, async ({ page }, info) => {
+    await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+    await wait_for_chart(page);
+    const session = await page.context().newCDPSession(page);
+    const samples = await page.evaluate(async backend => {
+      const { create_chart } = await import("/dist/charts_financial.js");
+      const tracked = { charts: [], wasm: [], series: [], listeners: [], buffers: [], textures: [] };
+      const retained = [];
+      const samples = [];
+      const rows = Array.from({ length: 512 }, (_, i) => ({
+        time: 1_700_000_000 + i * 60, open: 100, high: 105, low: 99, close: 100 + i % 5,
+      }));
+      async function cycle(track) {
+        const host = document.createElement("div");
+        host.style.cssText = "width:480px;height:300px";
+        document.body.append(host);
+        const chart = await create_chart(host, { backend, __force_webgpu_fallback_adapter: true });
+        const series = chart.add_series("candlestick");
+        series.set_data(rows);
+        chart.add_ema(series, 10);
+        const listeners = [() => {}, () => {}, () => {}, () => {}];
+        chart.subscribe_crosshair_action(listeners[0]);
+        chart.subscribe_custom_study_fault(listeners[1]);
+        chart.subscribe_replay_change(listeners[2]);
+        series.subscribe_data_changed(listeners[3]);
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        if (track) {
+          tracked.charts.push(new WeakRef(chart));
+          tracked.wasm.push(new WeakRef(chart.wasm));
+          tracked.series.push(new WeakRef(series));
+          for (const fn of listeners) tracked.listeners.push(new WeakRef(fn));
+          retained.push(chart);
+          samples.push({ backend: chart.backend(), reserved: chart.frame_stats().memory_bytes });
+        }
+        chart.remove();
+        chart.remove();
+        for (const subscribe of ["subscribe_custom_study_fault", "subscribe_crosshair_action"]) {
+          try {
+            chart[subscribe](() => {});
+            throw new Error("disposed chart accepted a listener");
+          } catch (error) {
+            if (error.code !== "disposed") throw error;
+          }
+        }
+        if (host.childElementCount) throw new Error("chart DOM survived disposal");
+        host.remove();
+      }
+      // Initialize shared device, atlases and renderers before tracking per-chart resources.
+      await cycle(false);
+      const restore = [];
+      try {
+        if (backend === "webgpu") {
+          for (const [method, key] of [["createBuffer", "buffers"], ["createTexture", "textures"]]) {
+            const original = GPUDevice.prototype[method];
+            GPUDevice.prototype[method] = function (...args) {
+              const resource = original.apply(this, args);
+              tracked[key].push(new WeakRef(resource));
+              return resource;
+            };
+            restore.push(() => { GPUDevice.prototype[method] = original; });
+          }
+        }
+        for (let i = 0; i < 8; i++) await cycle(true);
+      } finally {
+        for (const reset of restore) reset();
+      }
+      window.disposalProbe = {
+        release: () => { retained.length = 0; },
+        live: () => Object.fromEntries(Object.entries(tracked).map(([key, refs]) =>
+          [key, refs.filter(ref => ref.deref() !== undefined).length])),
+      };
+      return { samples, created: Object.fromEntries(Object.entries(tracked).map(([key, refs]) => [key, refs.length])) };
+    }, backend);
+    await session.send("HeapProfiler.collectGarbage");
+    const held = await page.evaluate(() => {
+      const counts = window.disposalProbe.live();
+      window.disposalProbe.release();
+      return counts;
+    });
+    await session.send("HeapProfiler.collectGarbage");
+    const released = await page.evaluate(() => window.disposalProbe.live());
+    await session.detach();
+    const report = JSON.stringify({ ...samples, held, released });
+    console.info(report);
+    await info.attach("disposal", { body: report, contentType: "application/json" });
+    expect(samples.samples.every(s => s.backend === backend && s.reserved > 0)).toBe(true);
+    if (backend === "webgpu") {
+      expect(samples.created.buffers).toBeGreaterThan(0);
+      expect(samples.created.textures).toBeGreaterThan(0);
+    }
+    expect(held).toEqual({ charts: 8, wasm: 0, series: 0, listeners: 0, buffers: 0, textures: 0 });
+    expect(released).toEqual({ ...held, charts: 0 });
+  });
+}
