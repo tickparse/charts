@@ -2072,6 +2072,37 @@ impl ChartInner {
             .series_quantize_price_with_rounding(id as SeriesId, value, mode))
     }
 
+    /// Quantize and format one consumer price label through the shared engine path.
+    pub fn series_format_price_label_json(
+        &self,
+        id: u32,
+        value: f64,
+        rounding: Option<&str>,
+    ) -> Result<String, JsValue> {
+        let mode = match rounding {
+            Some(name) => Some(charts_engine::TickRounding::parse(name).ok_or_else(|| {
+                JsValue::from_str(&format!("unsupported tick rounding mode '{name}'"))
+            })?),
+            None => None,
+        };
+        let Some(label) = self
+            .engine
+            .series_format_price_label(id as SeriesId, value, mode)
+        else {
+            return Ok(String::new());
+        };
+        Ok(serde_json::json!({
+            "price": label.price,
+            "text": label.text,
+        })
+        .to_string())
+    }
+
+    /// Parse a formatted price label back into its exact `f64` value.
+    pub fn series_parse_price(&self, id: u32, text: &str) -> Option<f64> {
+        self.engine.series_parse_price(id as SeriesId, text)
+    }
+
     /// reference `chart.setCrosshairPosition(price, time, series)`: position the crosshair at a
     /// data point with no DOM event; the next render draws it (the TS layer emits its
     /// crosshair-move event). False when the time is not a bar or the series/scale can't

@@ -446,6 +446,13 @@ impl ChartEngine {
             PriceFormatKind::Percent => Some(
                 PercentageFormatter::with_price_scale(10i64.pow(format.precision)).format(value),
             ),
+            PriceFormatKind::Fractional => crate::FractionalFormatter::new(
+                format.effective_increment(),
+                format.fractional_denominator,
+                format.fractional_style,
+                format.rounding,
+            )
+            .map(|formatter| formatter.format(value)),
             PriceFormatKind::Price => {
                 if format.is_reference_default() {
                     None

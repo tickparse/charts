@@ -2331,6 +2331,24 @@ impl Chart {
             .series_quantize_price_with_rounding(id, value, rounding)
     }
 
+    /// Quantize and format a consumer price label (`{"price": number, "text": string}`) through
+    /// the series' single shared path (`""` for unknown id or non-finite value).
+    pub fn series_format_price_label_json(
+        &self,
+        id: u32,
+        value: f64,
+        rounding: Option<String>,
+    ) -> Result<String, JsValue> {
+        self.inner
+            .borrow()
+            .series_format_price_label_json(id, value, rounding.as_deref())
+    }
+
+    /// Parse a formatted decimal or fractional price label back into its exact finite `f64` value.
+    pub fn series_parse_price(&self, id: u32, text: &str) -> Option<f64> {
+        self.inner.borrow().series_parse_price(id, text)
+    }
+
     /// Series ids in current render order (topmost LAST) as a JSON array — reference
     /// `chart.seriesOrder()` backing.
     pub fn series_order_json(&self) -> String {

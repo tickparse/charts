@@ -319,6 +319,7 @@ impl ChartEngine {
             "price" => PriceFormatKind::Price,
             "volume" => PriceFormatKind::Volume,
             "percent" => PriceFormatKind::Percent,
+            "fractional" => PriceFormatKind::Fractional,
             "custom" => PriceFormatKind::Custom,
             _ => {
                 return Err(ChartError::new(
@@ -417,6 +418,42 @@ impl ChartEngine {
                 Some(mode)
             }
         };
+        let parsed_denominator = match patch.get("denominator") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(v) => {
+                let d = v.as_u64().ok_or_else(|| {
+                    ChartError::new(
+                        ErrorCode::InvalidOptions,
+                        "price_format.denominator must be an integer in 2..=1024",
+                    )
+                })?;
+                if !(2..=u64::from(MAX_FRACTIONAL_DENOMINATOR)).contains(&d) {
+                    return Err(ChartError::new(
+                        ErrorCode::InvalidOptions,
+                        "price_format.denominator must be in 2..=1024",
+                    ));
+                }
+                Some(d as u32)
+            }
+        };
+        let parsed_style = match patch.get("style") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(v) => {
+                let name = v.as_str().ok_or_else(|| {
+                    ChartError::new(
+                        ErrorCode::InvalidOptions,
+                        "price_format.style must be 'slash' or 'quote'",
+                    )
+                })?;
+                let style = FractionalStyle::parse(name).ok_or_else(|| {
+                    ChartError::new(
+                        ErrorCode::InvalidOptions,
+                        format!("unsupported price_format.style '{name}'"),
+                    )
+                })?;
+                Some(style)
+            }
+        };
 
         let s = self
             .series
@@ -426,12 +463,31 @@ impl ChartEngine {
         if let Some(precision) = parsed_precision {
             s.price_format.precision = precision;
         }
+        if let Some(denominator) = parsed_denominator {
+            s.price_format.fractional_denominator = denominator;
+        } else if kind == PriceFormatKind::Fractional {
+            let inferred =
+                parsed_increment.or_else(|| parsed_min_move.and_then(PriceIncrement::from_decimal));
+            if let Some(inc) = inferred
+                && (2..=u64::from(MAX_FRACTIONAL_DENOMINATOR)).contains(&inc.denominator())
+            {
+                s.price_format.fractional_denominator = inc.denominator() as u32;
+            }
+        }
+        if let Some(style) = parsed_style {
+            s.price_format.fractional_style = style;
+        }
         if let Some(inc) = parsed_increment {
             s.price_format.increment = Some(inc);
             s.price_format.min_move = inc.as_f64();
         } else if let Some(min_move) = parsed_min_move {
             s.price_format.increment = None;
             s.price_format.min_move = min_move;
+        } else if kind == PriceFormatKind::Fractional {
+            let inc = PriceIncrement::rational(1, u64::from(s.price_format.fractional_denominator))
+                .expect("validated fractional denominator");
+            s.price_format.increment = Some(inc);
+            s.price_format.min_move = inc.as_f64();
         }
         if let Some(rounding) = parsed_rounding {
             s.price_format.rounding = rounding;
@@ -504,6 +560,12 @@ impl ChartEngine {
                     "type": "percent",
                     "precision": s.price_format.precision,
                 }),
+                PriceFormatKind::Fractional => serde_json::json!({
+                    "type": "fractional",
+                    "denominator": s.price_format.fractional_denominator,
+                    "style": s.price_format.fractional_style.as_str(),
+                    "min_move": s.price_format.min_move,
+                }),
                 PriceFormatKind::Custom => serde_json::json!({
                     "type": "custom",
                     "min_move": s.price_format.min_move,
@@ -511,7 +573,7 @@ impl ChartEngine {
             };
             if matches!(
                 s.price_format.kind,
-                PriceFormatKind::Price | PriceFormatKind::Custom
+                PriceFormatKind::Price | PriceFormatKind::Fractional | PriceFormatKind::Custom
             ) && let serde_json::Value::Object(map) = &mut pf
             {
                 if let Some(inc) = s.price_format.increment {
@@ -974,6 +1036,68 @@ impl ChartEngine {
                 .effective_increment()
                 .quantize(value, rounding),
         )
+    }
+
+    /// Quantize `value` and format its consumer label through the series' single shared path so
+    /// consumer overlays, order tickets, and readouts never diverge between numeric value and
+    /// displayed text. Returns `None` for an unknown/removed id or non-finite value.
+    pub fn series_format_price_label(
+        &self,
+        id: SeriesId,
+        value: f64,
+        rounding: Option<TickRounding>,
+    ) -> Option<FormattedPriceLabel> {
+        if !value.is_finite() {
+            return None;
+        }
+        let series = self.series.iter().find(|s| s.id == id && !s.removed)?;
+        let mode = rounding.unwrap_or(series.price_format.rounding);
+        let quantized = series
+            .price_format
+            .effective_increment()
+            .quantize(value, mode);
+        let text = self.format_series_resolved(series, quantized);
+        Some(FormattedPriceLabel {
+            price: quantized,
+            text,
+        })
+    }
+
+    /// Parse a formatted price label (decimal, slash fraction, Treasury/CBOT quote, percent, or
+    /// volume suffix) back into its finite `f64` value using the series' active format.
+    pub fn series_parse_price(&self, id: SeriesId, text: &str) -> Option<f64> {
+        let series = self.series.iter().find(|s| s.id == id && !s.removed)?;
+        match series.price_format.kind {
+            PriceFormatKind::Fractional => FractionalFormatter::new(
+                series.price_format.effective_increment(),
+                series.price_format.fractional_denominator,
+                series.price_format.fractional_style,
+                series.price_format.rounding,
+            )?
+            .parse(text),
+            PriceFormatKind::Percent => {
+                let trimmed = text.trim();
+                let stripped = trimmed.strip_suffix('%').unwrap_or(trimmed);
+                parse_decimal_price(stripped)
+            }
+            PriceFormatKind::Volume => {
+                let trimmed = text.trim();
+                let (body, mult) = if let Some(b) = trimmed.strip_suffix('B') {
+                    (b, 1_000_000_000.0)
+                } else if let Some(b) = trimmed.strip_suffix('M') {
+                    (b, 1_000_000.0)
+                } else if let Some(b) = trimmed.strip_suffix('K') {
+                    (b, 1_000.0)
+                } else {
+                    (trimmed, 1.0)
+                };
+                let v = parse_decimal_price(body)?;
+                let out = v * mult;
+                out.is_finite()
+                    .then_some(if out == 0.0 { 0.0 } else { out })
+            }
+            PriceFormatKind::Price | PriceFormatKind::Custom => parse_decimal_price(text),
+        }
     }
 
     /// The shared series price-format resolution chain (custom fn / built-in series format →

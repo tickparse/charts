@@ -427,4 +427,106 @@ test.describe("E04.1 price formatters trace and raw feed survival", () => {
     expect(report.badRoundingCode).toBe("invalid_options");
     expect(report.after).toEqual(report.before);
   });
+
+  test("E04.3 fractional display (1/32 and 1/64 slash/quote), shared consumer labels, and bit-exact round-trip parsing", async ({ page }) => {
+    await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d&forceFallbackAdapter=1");
+    await wait_for_chart(page);
+
+    const report = await page.evaluate(() => {
+      const main = window.__main;
+      const raw = [
+        { time: 1_700_000_000, open: 118 + 1 / 32, high: 119, low: 117.5, close: 118 + 1 / 32 },
+        { time: 1_700_000_060, open: 118 + 1 / 32, high: 119, low: 118, close: 118 + 33 / 64 },
+      ];
+      main.set_data(raw);
+
+      // 1/32 slash style
+      main.apply_options({ price_format: { type: "fractional", denominator: 32, style: "slash" } });
+      const slash32Opts = main.options().price_format;
+      const slash32Pos = main.format_price_label(118 + 1 / 32);
+      const slash32Neg = main.formatPriceLabel(-(118 + 1 / 32));
+      const slash32HalfEven = main.format_price_label(118 + 1 / 64, "half_to_even");
+      const slash32Parsed = main.parse_price(slash32Pos.text);
+      const slash32NegParsed = main.parsePrice(slash32Neg.text);
+
+      // 1/32 quote style
+      main.apply_options({ price_format: { type: "fractional", denominator: 32, style: "quote" } });
+      const quote32Pos = main.format_price_label(118 + 16 / 32);
+      const quote32Parsed = main.parse_price(quote32Pos.text);
+
+      // 1/64 quote + slash round-trips (including CME half-32nds)
+      main.apply_options({ price_format: { type: "fractional", denominator: 64, style: "quote" } });
+      const quote64Half = main.format_price_label(110 + 33 / 64);
+      const quote64Neg = main.format_price_label(-(110 + 1 / 64));
+      const quote64Parsed = main.parse_price(quote64Half.text);
+      const quote64NegParsed = main.parse_price(quote64Neg.text);
+
+      main.apply_options({ price_format: { type: "fractional", denominator: 64, style: "slash" } });
+      const slash64 = main.format_price_label(110 + 33 / 64);
+      const slash64Parsed = main.parse_price(slash64.text);
+
+      // Atomic error rejection on invalid fractional options
+      const before = main.options().price_format;
+      const badCodes = [];
+      for (const bad of [
+        { type: "fractional", denominator: 1 },
+        { type: "fractional", denominator: 2048 },
+        { type: "fractional", style: "unknown" },
+      ]) {
+        try {
+          main.apply_options({ price_format: bad });
+        } catch (err) {
+          badCodes.push(err.code ?? null);
+        }
+      }
+      const after = main.options().price_format;
+      const rawPreserved = main.data();
+
+      return {
+        slash32Opts,
+        slash32Pos,
+        slash32Neg,
+        slash32HalfEven,
+        slash32Parsed,
+        slash32NegParsed,
+        quote32Pos,
+        quote32Parsed,
+        quote64Half,
+        quote64Neg,
+        quote64Parsed,
+        quote64NegParsed,
+        slash64,
+        slash64Parsed,
+        badCodes,
+        before,
+        after,
+        raw,
+        rawPreserved,
+      };
+    });
+
+    expect(report.slash32Opts.type).toBe("fractional");
+    expect(report.slash32Opts.denominator).toBe(32);
+    expect(report.slash32Opts.style).toBe("slash");
+    expect(report.slash32Pos).toEqual({ price: 118 + 1 / 32, text: "118 1/32" });
+    expect(report.slash32Neg).toEqual({ price: -(118 + 1 / 32), text: "\u2212118 1/32" });
+    expect(report.slash32HalfEven).toEqual({ price: 118, text: "118" });
+    expect(report.slash32Parsed).toBe(118 + 1 / 32);
+    expect(report.slash32NegParsed).toBe(-(118 + 1 / 32));
+
+    expect(report.quote32Pos).toEqual({ price: 118.5, text: "118'16" });
+    expect(report.quote32Parsed).toBe(118.5);
+
+    expect(report.quote64Half).toEqual({ price: 110 + 33 / 64, text: "110'165" });
+    expect(report.quote64Neg).toEqual({ price: -(110 + 1 / 64), text: "\u2212110'005" });
+    expect(report.quote64Parsed).toBe(110 + 33 / 64);
+    expect(report.quote64NegParsed).toBe(-(110 + 1 / 64));
+
+    expect(report.slash64).toEqual({ price: 110 + 33 / 64, text: "110 33/64" });
+    expect(report.slash64Parsed).toBe(110 + 33 / 64);
+
+    expect(report.badCodes).toEqual(["invalid_options", "invalid_options", "invalid_options"]);
+    expect(report.after).toEqual(report.before);
+    expect(report.rawPreserved).toEqual(report.raw);
+  });
 });

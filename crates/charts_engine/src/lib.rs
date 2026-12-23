@@ -314,7 +314,10 @@ pub use trading::{
 pub use workspace::{SplitDirection, Workspace, WorkspaceError, WorkspaceLayout};
 
 use charts_core::TimePointIndex;
-use charts_core::format::price_formatter::PriceFormatter;
+pub use charts_core::format::price_formatter::{
+    FractionalFormatter, FractionalStyle, MAX_FRACTIONAL_DENOMINATOR, PriceFormatter,
+    parse_decimal_price,
+};
 pub use charts_core::format::tick::{PriceIncrement, TickRounding};
 use charts_core::format::time_formatter::{
     DEFAULT_DATE_FORMAT, MonthNames, format_clock, format_date_preset_sample,
@@ -554,7 +557,15 @@ pub enum PriceFormatKind {
     Price,
     Volume,
     Percent,
+    Fractional,
     Custom,
+}
+
+/// Result of the shared consumer quantization + formatting path (`series_format_price_label`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct FormattedPriceLabel {
+    pub price: f64,
+    pub text: String,
 }
 
 /// Per-series price format (reference series option `priceFormat`; series-options-defaults.ts:26-30
@@ -570,6 +581,10 @@ pub struct SeriesPriceFormat {
     pub increment: Option<PriceIncrement>,
     /// Shared half-tick tie-breaking and directed rounding policy.
     pub rounding: TickRounding,
+    /// Display denominator for [`PriceFormatKind::Fractional`] (`2..=1024`, default `32`).
+    pub fractional_denominator: u32,
+    /// Presentation style for [`PriceFormatKind::Fractional`] (`slash` or `quote`).
+    pub fractional_style: FractionalStyle,
     pub formatter: Option<PriceFormatterFn>,
 }
 
@@ -581,6 +596,8 @@ impl Default for SeriesPriceFormat {
             min_move: 0.01,
             increment: None,
             rounding: TickRounding::HalfAwayFromZero,
+            fractional_denominator: 32,
+            fractional_style: FractionalStyle::Slash,
             formatter: None,
         }
     }
@@ -601,8 +618,13 @@ impl SeriesPriceFormat {
     /// Resolve the shared rational tick increment for quantization, snapping, and formatting.
     pub fn effective_increment(&self) -> PriceIncrement {
         self.increment.unwrap_or_else(|| {
-            PriceIncrement::from_decimal(self.min_move)
-                .unwrap_or_else(|| PriceIncrement::from_decimal_precision(self.precision))
+            if self.kind == PriceFormatKind::Fractional {
+                PriceIncrement::rational(1, u64::from(self.fractional_denominator.max(2)))
+                    .unwrap_or_default()
+            } else {
+                PriceIncrement::from_decimal(self.min_move)
+                    .unwrap_or_else(|| PriceIncrement::from_decimal_precision(self.precision))
+            }
         })
     }
 
@@ -611,8 +633,8 @@ impl SeriesPriceFormat {
         self.effective_increment().quantize(price, self.rounding)
     }
 
-    /// Clone declarative fields (`kind`, `precision`, `min_move`, `increment`, `rounding`)
-    /// without cloning any custom host callback.
+    /// Clone declarative fields (`kind`, `precision`, `min_move`, `increment`, `rounding`,
+    /// `fractional_denominator`, `fractional_style`) without cloning any custom host callback.
     pub(crate) fn clone_declarative(&self) -> Self {
         Self {
             kind: self.kind,
@@ -620,6 +642,8 @@ impl SeriesPriceFormat {
             min_move: self.min_move,
             increment: self.increment,
             rounding: self.rounding,
+            fractional_denominator: self.fractional_denominator,
+            fractional_style: self.fractional_style,
             formatter: None,
         }
     }

@@ -12684,3 +12684,183 @@ fn e04_2_shared_rational_quantization_half_tick_rounding_and_high_precision() {
     assert_eq!(chart.series_quantize_price(0, f64::INFINITY), None);
     assert_eq!(chart.series_quantize_price(999, 1.0), None);
 }
+
+#[test]
+fn e04_3_fractional_display_consumer_labels_and_round_trips() {
+    let mut chart = ChartEngine::new(900.0, 500.0, 1.0);
+    let p0 = 118.0 + 1.0 / 32.0;
+    let p1 = 118.0 + 16.0 / 32.0;
+    let p2 = 118.0 + 31.0 / 32.0;
+    chart
+        .set_series_data(
+            0,
+            &[1_700_000_000.0, 1_700_000_060.0, 1_700_000_120.0],
+            &[p0, p1, p2],
+            &[p2, p2, p2],
+            &[p0, p0, p0],
+            &[p0, p1, p2],
+        )
+        .unwrap();
+    let hline = chart
+        .add_drawing(
+            DrawingKind::HorizontalLine,
+            0,
+            vec![DrawingPoint {
+                logical: 1.0,
+                price: p1,
+            }],
+            None,
+        )
+        .unwrap();
+    let price_label = chart
+        .add_drawing(
+            DrawingKind::PriceLabel,
+            0,
+            vec![DrawingPoint {
+                logical: 0.0,
+                price: p0,
+            }],
+            None,
+        )
+        .unwrap();
+    assert!(hline > 0 && price_label > 0);
+
+    chart.time_scale.set_width(760.0);
+    chart.fit_content();
+
+    // 1. 1/32 slash style across ticks, last-value, hline, drawing body, value_snapshot,
+    //    consumer label helper, and bit-exact round-trip parse.
+    assert!(
+        chart
+            .series_apply_price_format_checked(
+                0,
+                r#"{"type":"fractional","denominator":32,"style":"slash"}"#,
+            )
+            .is_ok()
+    );
+    let opts: serde_json::Value =
+        serde_json::from_str(&chart.series_options_json(0).unwrap()).unwrap();
+    assert_eq!(opts["price_format"]["type"], "fractional");
+    assert_eq!(opts["price_format"]["denominator"], 32);
+    assert_eq!(opts["price_format"]["style"], "slash");
+    assert_eq!(opts["price_format"]["min_move"], 1.0 / 32.0);
+
+    let frame = chart.build_frame();
+    let axis = chart.build_axis_frame(
+        100.0,
+        |t, _| t.len() as f64 * 7.0,
+        |t, _| t.len() as f64 * 6.0,
+    );
+    let axis_texts: Vec<String> = axis.labels.iter().map(|l| l.text.clone()).collect();
+    let pane_texts: Vec<String> = frame.panes[0]
+        .main
+        .iter()
+        .filter_map(|p| match p {
+            charts_render::draw_list::Prim::Text { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        axis_texts.iter().any(|t| t == "118 31/32"),
+        "last-value label in 1/32 slash: {axis_texts:?}"
+    );
+    assert!(
+        axis_texts.iter().any(|t| t == "118 16/32"),
+        "hline label in 1/32 slash: {axis_texts:?}"
+    );
+    assert!(
+        axis_texts.iter().any(|t| t.contains("/32")),
+        "axis ticks must format in 32nds: {axis_texts:?}"
+    );
+    assert!(
+        pane_texts.iter().any(|t| t == "118 1/32"),
+        "drawing PriceLabel body in 1/32 slash: {pane_texts:?}"
+    );
+    assert_eq!(
+        chart.value_snapshot(Some(0))[0].formatted_close.as_deref(),
+        Some("118 1/32")
+    );
+
+    // Consumer shared label + round-trip parse for 1/32 slash (including half-tick override & negatives).
+    let lbl = chart
+        .series_format_price_label(0, 118.0 + 1.0 / 64.0, Some(TickRounding::HalfAwayFromZero))
+        .unwrap();
+    assert_eq!(lbl.price, 118.0 + 1.0 / 32.0);
+    assert_eq!(lbl.text, "118 1/32");
+    assert_eq!(chart.series_parse_price(0, &lbl.text), Some(lbl.price));
+
+    let lbl_even = chart
+        .series_format_price_label(0, 118.0 + 1.0 / 64.0, Some(TickRounding::HalfToEven))
+        .unwrap();
+    assert_eq!(lbl_even.price, 118.0);
+    assert_eq!(lbl_even.text, "118");
+    assert_eq!(chart.series_parse_price(0, &lbl_even.text), Some(118.0));
+
+    let neg_lbl = chart
+        .series_format_price_label(0, -(118.0 + 1.0 / 32.0), None)
+        .unwrap();
+    assert_eq!(neg_lbl.text, "\u{2212}118 1/32");
+    assert_eq!(
+        chart.series_parse_price(0, &neg_lbl.text),
+        Some(-(118.0 + 1.0 / 32.0))
+    );
+
+    // 2. 1/32 quote style & 1/64 quote + slash round-trips (including CME ZN half-32nds).
+    assert!(
+        chart
+            .series_apply_price_format_checked(
+                0,
+                r#"{"type":"fractional","denominator":32,"style":"quote"}"#,
+            )
+            .is_ok()
+    );
+    let q32 = chart.series_format_price_label(0, p0, None).unwrap();
+    assert_eq!(q32.text, "118'01");
+    assert_eq!(chart.series_parse_price(0, &q32.text), Some(p0));
+
+    assert!(
+        chart
+            .series_apply_price_format_checked(
+                0,
+                r#"{"type":"fractional","denominator":64,"style":"quote"}"#,
+            )
+            .is_ok()
+    );
+    for num in [0_i32, 1, 2, 32, 33, 63] {
+        let pos = 110.0 + num as f64 / 64.0;
+        let lbl = chart.series_format_price_label(0, pos, None).unwrap();
+        assert_eq!(
+            chart.series_parse_price(0, &lbl.text).unwrap().to_bits(),
+            pos.to_bits()
+        );
+        let neg = -(110.0 + num as f64 / 64.0);
+        let nlbl = chart.series_format_price_label(0, neg, None).unwrap();
+        assert_eq!(
+            chart.series_parse_price(0, &nlbl.text).unwrap().to_bits(),
+            neg.to_bits()
+        );
+    }
+    assert_eq!(
+        chart
+            .series_format_price_label(0, 110.0 + 33.0 / 64.0, None)
+            .unwrap()
+            .text,
+        "110'165"
+    );
+
+    // 3. Atomic validation rejects invalid denominator / style without mutating state.
+    let before = chart.series_options_json(0).unwrap();
+    for bad in [
+        r#"{"type":"fractional","denominator":1}"#,
+        r#"{"type":"fractional","denominator":2048}"#,
+        r#"{"type":"fractional","style":"decimal"}"#,
+    ] {
+        let err = chart
+            .series_apply_price_format_checked(0, bad)
+            .expect_err(bad);
+        assert_eq!(err.code, ErrorCode::InvalidOptions, "{bad}");
+    }
+    assert_eq!(chart.series_options_json(0).unwrap(), before);
+    // Raw feed values remain completely untouched.
+    assert_eq!(chart.series_data(0)[0].close.to_bits(), p0.to_bits());
+}

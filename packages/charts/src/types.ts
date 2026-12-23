@@ -2682,7 +2682,17 @@ export interface series_options {
    */
   price_format?:
     | series_options_price_format_built_in
+    | series_options_price_format_fractional
     | series_options_price_format_custom;
+}
+
+/** Presentation style for fractional price labels (`"slash"` e.g. `118 1/32`, `"quote"` e.g. `118'01` / `110'165`). */
+export type fractional_style = "slash" | "quote";
+
+/** Quantized numeric price paired with its formatted consumer label from the shared engine path. */
+export interface formatted_price_label {
+  price: number;
+  text: string;
 }
 
 /** Half-tick tie-breaking and directed rounding policy for rational tick quantization. */
@@ -2708,6 +2718,17 @@ export interface series_options_price_format_built_in {
   /** Exact rational increment (`numerator / denominator`); updates `min_move` to `numerator / denominator`. */
   increment?: rational_increment;
   /** Shared half-tick tie-breaking / rounding rule (default `"half_away_from_zero"`). */
+  rounding?: tick_rounding;
+}
+
+export interface series_options_price_format_fractional {
+  type: "fractional";
+  /** Fractional denominator (`2..=1024`, e.g. `32`, `64`, `128`, `8`). */
+  denominator?: number;
+  /** Display notation: `"slash"` (`118 1/32`, `110 33/64`) or `"quote"` (`118'01`, `110'165`). */
+  style?: fractional_style;
+  min_move?: number;
+  increment?: rational_increment;
   rounding?: tick_rounding;
 }
 
@@ -3945,6 +3966,8 @@ export interface series_api {
   moveToPane: series_api["move_to_pane"];
   priceScale: series_api["price_scale"];
   quantizePrice: series_api["quantize_price"];
+  formatPriceLabel: series_api["format_price_label"];
+  parsePrice: series_api["parse_price"];
   /** Replace the series' data. Accepts OHLC or single-value points; packed to typed arrays here. */
   set_data(data: readonly series_data[]): void;
   /** Diagnostics from the most recent set/update call; `null` is the allocation-free clean case. */
@@ -4087,6 +4110,18 @@ export interface series_api {
    * non-finite prices. Available in both standard and complete builds.
    */
   quantize_price(price: number, rounding?: tick_rounding): number | null;
+  /**
+   * Quantize and format `price` in one shared engine call for consumer overlays, order tickets,
+   * and DOM labels so numeric values and display strings never drift. Available in both standard
+   * and complete builds.
+   */
+  format_price_label(price: number, rounding?: tick_rounding): formatted_price_label | null;
+  /**
+   * Parse a formatted decimal or fractional label (`"118 1/32"`, `"118'01"`, `"110'165"`,
+   * `"1,234.56"`) back into its exact finite number using this series' active format. Available
+   * in both standard and complete builds.
+   */
+  parse_price(text: string): number | null;
   /** Current pane index of this live series. */
   pane_index(): number;
   /** Apply series options (currently: `color`). */

@@ -47,7 +47,7 @@ import type {
   persistence_restore_result, price_range, price_scale_api, price_scale_create_options,
   price_scale_info, price_scale_options, ring_source_layout,
   series_api, series_change_handler, series_data, series_kind,
-  series_marker, series_marker_options, series_options, single_value_data, size_change_handler, tick_rounding, time, time_range,
+  series_marker, series_marker_options, series_options, single_value_data, size_change_handler, tick_rounding, formatted_price_label, time, time_range,
   replay_change_handler, replay_clock_stats, replay_seek_stats, replay_state, replay_step, resample_boundary, resample_options, resampled_bar, mtf_config, session_filter, session_timestamp_status, synthetic_bar, synthetic_bar_options, trade_stream_stats,
   profile_source, profile_request, profile_snapshot, naked_profile_level, tpo_request, tpo_snapshot, tpo_series_api, tpo_series_options,
   periodic_profile_presentation_request, periodic_profile_presentation_options,
@@ -2151,6 +2151,8 @@ class series_impl implements series_api {
   moveToPane(...args: Parameters<series_api["move_to_pane"]>): void { this.move_to_pane(...args); }
   priceScale(): price_scale_api { return this.price_scale(); }
   quantizePrice(...args: Parameters<series_api["quantize_price"]>): number | null { return this.quantize_price(...args); }
+  formatPriceLabel(...args: Parameters<series_api["format_price_label"]>): formatted_price_label | null { return this.format_price_label(...args); }
+  parsePrice(...args: Parameters<series_api["parse_price"]>): number | null { return this.parse_price(...args); }
   protected readonly data_changed_subs = new Set<data_changed_handler>();
   private removed = false;
   private last_ingestion: ingestion_diagnostics | null = null;
@@ -2470,6 +2472,22 @@ class series_impl implements series_api {
     }
   }
 
+  format_price_label(price: number, rounding?: tick_rounding): formatted_price_label | null {
+    this.assert_live();
+    try {
+      const json = this.chart.wasm.series_format_price_label_json(this.id, price, rounding);
+      return json === "" ? null : JSON.parse(json) as formatted_price_label;
+    } catch (error) {
+      const message = typeof error === "string" ? error : error instanceof Error ? error.message : String(error);
+      throw new ChartError("invalid_options", message);
+    }
+  }
+
+  parse_price(text: string): number | null {
+    this.assert_live();
+    return undef_to_null(this.chart.wasm.series_parse_price(this.id, text));
+  }
+
   apply_options(options: Partial<any_series_options>): void {
     this.assert_live();
     if (options.max_points !== undefined) {
@@ -2569,13 +2587,22 @@ class series_impl implements series_api {
       }
       const patch = pf.type === "custom"
         ? { type: "custom", min_move: pf.min_move, increment: pf.increment, rounding: pf.rounding }
-        : {
-          type: pf.type,
-          precision: pf.precision,
-          min_move: pf.min_move,
-          increment: pf.increment,
-          rounding: pf.rounding,
-        };
+        : pf.type === "fractional"
+          ? {
+            type: "fractional",
+            denominator: pf.denominator,
+            style: pf.style,
+            min_move: pf.min_move,
+            increment: pf.increment,
+            rounding: pf.rounding,
+          }
+          : {
+            type: pf.type,
+            precision: pf.precision,
+            min_move: pf.min_move,
+            increment: pf.increment,
+            rounding: pf.rounding,
+          };
       try {
         this.chart.wasm.try_series_apply_price_format_json(this.id, JSON.stringify(patch));
       } catch (error) {
