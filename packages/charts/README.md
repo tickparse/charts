@@ -113,6 +113,15 @@ chart.update_indicator(slow!.indicator_info()!.binding_id, { period: 4 });
 console.log(slow!.data().at(-1)); // Same handle, new EMA seed = 13.5
 ```
 
+A study output can feed a later study. For example, on the same chart, smooth the
+slow EMA and remove both by deleting the upstream binding. The price series stays live.
+
+```ts
+const [smoothed] = chart.add_indicator(slow!, "sma", { period: 2 });
+console.log(smoothed!.indicator_info()!.source === slow);
+chart.remove_indicator_binding(slow!.indicator_info()!.binding_id);
+```
+
 ## React Example
 
 ```tsx

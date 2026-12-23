@@ -191,6 +191,67 @@ test("E07.3 parameter edits preserve handles, styles and restored state", async 
   expect(result.roundTrip).toEqual(result.after);
 });
 
+test("E07.4 study chains reject cycles before restore and cascade on removal", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const charts = [];
+    const make = async () => {
+      const host = document.createElement("div");
+      host.style.cssText = "width:600px;height:400px";
+      document.body.append(host);
+      const chart = await create_chart(host, { backend: "canvas2d" });
+      charts.push({ host, chart });
+      const source = chart.add_series("line");
+      source.set_data([10, 12, 14, 18].map((value, i) => ({ time: 1_700_000_000 + 60 * i, value })));
+      return { chart, source };
+    };
+    try {
+      const { chart, source } = await make();
+      const sma = chart.add_sma(source, 2);
+      const ema = chart.add_ema(sma, 2);
+      const [bars, average] = chart.add_volume(sma, 2, sma);
+      const sibling = chart.add_ema(source, 2);
+      const state = chart.export_state();
+      const target = await make();
+      const before = JSON.stringify(target.chart.export_state());
+      const rejected = [];
+      for (const [index, key, study] of [[0, "source", 0], [0, "source", 1], [2, "volume_source", 2]]) {
+        const bad = structuredClone(state);
+        bad.indicators[index][key] = { kind: "output", study, output: 0 };
+        try { target.chart.import_state(bad); } catch (error) {
+          rejected.push([error.code, JSON.stringify(target.chart.export_state()) === before]);
+        }
+      }
+      target.chart.import_state(state);
+      const restored = target.chart.series_order().filter(output => output.indicator_info());
+      const snapshot = series => series.map(output => output.data().at(-1).value);
+      const initial = snapshot([sma, ema, bars, average, sibling]);
+      const roundTrip = snapshot(restored);
+      source.update({ time: 1_700_000_060, value: 18 });
+      const corrected = snapshot([sma, ema, bars, average, sibling]);
+      const removed = [];
+      chart.subscribe_series_removed(({ series }) => removed.push(series.id));
+      chart.remove_indicator_binding(sma.id);
+      return {
+        rejected, initial, roundTrip, corrected, removed,
+        expected: [sma, ema, bars, average].map(output => output.id),
+        live: chart.series_order().map(output => output.id), retained: [source.id, sibling.id],
+      };
+    } finally {
+      for (const { chart, host } of charts) { chart.remove(); host.remove(); }
+    }
+  });
+  expect(result.rejected).toEqual(Array(3).fill(["invalid_data", true]));
+  expect(result.roundTrip).toEqual(result.initial);
+  expect(result.initial[1]).toBeCloseTo(44 / 3, 10);
+  expect(result.corrected[1]).toBeCloseTo(47 / 3, 10);
+  expect(result.corrected[3]).toBeCloseTo(47 / 3, 10);
+  expect(result.removed.sort()).toEqual(result.expected.sort());
+  expect(result.live).toEqual(result.retained);
+});
+
 test("E06.2 rejected financial commands preserve state and emit no changes", async ({ page }) => {
   await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
   await wait_for_chart(page);

@@ -140,7 +140,7 @@ struct StateV3 {
     general_transition_duration_ms: Option<f64>,
 }
 
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum IndicatorSourceV3 {
     Series { id: SeriesId },
@@ -716,41 +716,9 @@ fn indicator_kind_is_valid(kind: &IndicatorKind) -> bool {
     }
 }
 
-fn source_refs_equal(left: &IndicatorSourceV3, right: &IndicatorSourceV3) -> bool {
-    match (left, right) {
-        (IndicatorSourceV3::Series { id: left }, IndicatorSourceV3::Series { id: right }) => {
-            left == right
-        }
-        (
-            IndicatorSourceV3::Output {
-                study: left_study,
-                output: left_output,
-            },
-            IndicatorSourceV3::Output {
-                study: right_study,
-                output: right_output,
-            },
-        ) => left_study == right_study && left_output == right_output,
-        _ => false,
-    }
-}
-
-fn source_is_scalar(chart: &ChartEngine, source: SeriesId) -> bool {
-    chart.series_entry(source).is_some_and(|series| {
-        matches!(
-            series.kind,
-            crate::SeriesKind::Line
-                | crate::SeriesKind::Area
-                | crate::SeriesKind::Histogram
-                | crate::SeriesKind::Baseline
-        )
-    })
-}
-
 fn resolve_indicator_source(
     source: &IndicatorSourceV3,
-    study: usize,
-    expected_outputs: &[Vec<SeriesId>],
+    earlier: &[IndicatorV3],
     chart: &ChartEngine,
 ) -> Result<SeriesId, ChartError> {
     match source {
@@ -764,12 +732,13 @@ fn resolve_indicator_source(
             study: source_study,
             output,
         } => {
-            if *source_study >= study || *source_study >= expected_outputs.len() {
+            let Some(parent) = earlier.get(*source_study) else {
                 return Err(invalid(
                     "indicator output source must reference an earlier study",
                 ));
-            }
-            if *output >= expected_outputs[*source_study].len() {
+            };
+            // The earlier study already passed the exact one-style-per-output check.
+            if *output >= parent.styles.len() {
                 return Err(invalid("indicator output source index is out of range"));
             }
             Ok(u32::MAX)
@@ -2564,7 +2533,6 @@ impl ChartEngine {
             drawings: state.drawings,
         })?;
         let mut resolved = Vec::with_capacity(state.indicators.len());
-        let mut expected_outputs = Vec::with_capacity(state.indicators.len());
         if state
             .indicators
             .iter()
@@ -2603,28 +2571,28 @@ impl ChartEngine {
                     "indicator {study} has invalid custom parameters"
                 )));
             }
-            let source =
-                resolve_indicator_source(&indicator.source, study, &expected_outputs, self)?;
+            let earlier = &state.indicators[..study];
+            let source = resolve_indicator_source(&indicator.source, earlier, self)?;
             let volume_source = indicator
                 .volume_source
                 .as_ref()
-                .map(|source| resolve_indicator_source(source, study, &expected_outputs, self))
+                .map(|source| resolve_indicator_source(source, earlier, self))
                 .transpose()?;
-            if let Some(volume_source) = volume_source {
-                if source_refs_equal(&indicator.source, indicator.volume_source.as_ref().unwrap()) {
-                    return Err(invalid(format!(
-                        "indicator {study} volume source duplicates its price source"
-                    )));
+            // Native Volume may use the same scalar output for price and volume.
+            let valid_volume = match indicator.kind {
+                IndicatorKind::Volume { .. } => volume_source.is_some(),
+                IndicatorKind::Custom { .. } => {
+                    indicator.volume_source.as_ref() != Some(&indicator.source)
                 }
-                if matches!(
-                    indicator.volume_source.as_ref(),
-                    Some(IndicatorSourceV3::Series { .. })
-                ) && !source_is_scalar(self, volume_source)
-                {
-                    return Err(invalid(format!(
-                        "indicator {study} volume source must be scalar"
-                    )));
-                }
+                _ => volume_source.is_none(),
+            };
+            if !valid_volume
+                || matches!(indicator.volume_source, Some(IndicatorSourceV3::Series { id })
+                if self.series_entry(id).is_none_or(|entry| !entry.kind.stores_scalar_values()))
+            {
+                return Err(invalid(format!(
+                    "indicator {study} has an invalid volume source"
+                )));
             }
             let expected = incremental_output_count(&indicator.kind);
             if indicator.styles.len() != expected {
@@ -2652,7 +2620,6 @@ impl ChartEngine {
                 volume_source,
                 indicator.styles.clone(),
             ));
-            expected_outputs.push(vec![u32::MAX; expected]);
         }
         // Validate transforms before any state installs. The owner itself is attached after the
         // base install; its projection stays empty until the host installs the canonical source.
@@ -3142,6 +3109,34 @@ mod tests {
             ]
         );
         assert_eq!(bindings[2].source, bindings[1].outputs[0]);
+    }
+
+    #[test]
+    fn study_dependencies_must_be_earlier_outputs_and_restore_atomically() {
+        let mut chart = settled_chart();
+        let sma = chart.add_sma(0, 2).unwrap();
+        chart.add_ema(sma, 2).unwrap();
+        chart.add_volume(sma, sma, 2);
+        let state = chart.export_state_json().unwrap();
+        let mut target = settled_chart();
+        let before = target.export_state_json().unwrap();
+        for (index, field, parent, slot) in [
+            (0, "source", 0, 0),
+            (0, "source", 1, 0),
+            (1, "source", 0, 1),
+            (1, "volume_source", 0, 0),
+            (2, "volume_source", 2, 0),
+        ] {
+            let mut bad: serde_json::Value = serde_json::from_str(&state).unwrap();
+            bad["indicators"][index][field] = serde_json::json!({
+                "kind":"output", "study": parent, "output": slot
+            });
+            let error = target.import_state_json(&bad.to_string()).unwrap_err();
+            assert_eq!(error.code(), ErrorCode::InvalidData);
+            assert_eq!(target.export_state_json().unwrap(), before);
+        }
+        target.import_state_json(&state).unwrap();
+        assert_eq!(target.indicator_bindings(), chart.indicator_bindings());
     }
 
     #[test]
