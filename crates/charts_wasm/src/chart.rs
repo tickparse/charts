@@ -2496,6 +2496,18 @@ impl Chart {
         self.inner.borrow_mut().set_session_zones_json(config_json)
     }
 
+    pub fn update_indicator(
+        &mut self,
+        binding_id: u32,
+        period: u32,
+        exponential: Option<bool>,
+    ) -> bool {
+        self.inner
+            .borrow_mut()
+            .engine
+            .update_indicator(binding_id, period as usize, exponential)
+    }
+
     pub fn set_indicator_input_source(&mut self, id: u32, source: &str) -> bool {
         self.inner
             .borrow_mut()

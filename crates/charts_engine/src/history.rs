@@ -512,7 +512,7 @@ impl ChartEngine {
 
     // --- indicator bindings ---
 
-    fn indicator_index(&self, binding: SeriesId) -> Option<usize> {
+    pub(crate) fn indicator_index(&self, binding: SeriesId) -> Option<usize> {
         self.indicators
             .iter()
             .position(|indicator| indicator.outputs.first() == Some(&binding))

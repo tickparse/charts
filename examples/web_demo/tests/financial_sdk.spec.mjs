@@ -126,6 +126,71 @@ test("E07.2 binding ids distinguish two EMAs on one source", async ({ page }) =>
   expect(result.errors).toEqual(["invalid_handle", "invalid_options", "invalid_options", "invalid_options"]);
 });
 
+test("E07.3 parameter edits preserve handles, styles and restored state", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const hosts = [];
+    const make = async () => {
+      const host = document.createElement("div");
+      host.style.cssText = "width:600px;height:400px";
+      document.body.append(host);
+      const chart = await create_chart(host, { backend: "canvas2d" });
+      hosts.push({ chart, host });
+      const price = chart.add_series("line");
+      const volume = chart.add_series("histogram");
+      const rows = [10, 12, 14, 18].map((value, i) => ({ time: 1_700_000_000 + 60 * i, value }));
+      price.set_data(rows);
+      volume.set_data(rows);
+      return { chart, price, volume };
+    };
+    try {
+      const { chart, price, volume } = await make();
+      const ema = chart.add_ema(price, 2, { title: "Mine" });
+      const [histogram, average] = chart.add_volume(price, 2, volume);
+      ema.set_indicator_output_style({ line_color: "#ff0000", line_width: 3, visible: false });
+      histogram.set_indicator_output_style({ visible: false });
+      const snapshot = series => series.map(output => {
+        const { parameters, style } = output.indicator_info();
+        return { parameters, style, tip: output.data().at(-1).value };
+      });
+      const outputs = [ema, histogram, average];
+      const before = snapshot(outputs);
+      const id = ema.indicator_info().binding_id;
+      const errors = [];
+      for (const [binding, patch] of [
+        [id, { period: 0 }], [id, { period: 1.5 }], [id, { exponential: false }],
+        [average.id, { period: 3 }], [id + 2 ** 32, { period: 3 }],
+      ]) {
+        try { chart.update_indicator(binding, patch); } catch (error) { errors.push(error.code); }
+      }
+      const rejected = snapshot(outputs);
+      chart.update_indicator(id, { period: 3 });
+      chart.update_indicator(histogram.id, { period: 3, exponential: false });
+      const after = snapshot(outputs);
+      const stable = outputs.every(output => chart.series_order().includes(output));
+      const restored = (await make()).chart;
+      restored.import_state(chart.export_state());
+      const roundTrip = snapshot(restored.series_order().filter(output => output.indicator_info()));
+      return { before, errors, rejected, after, stable, roundTrip, title: ema.options().title };
+    } finally {
+      for (const { chart, host } of hosts) { chart.remove(); host.remove(); }
+    }
+  });
+  expect(result.errors).toEqual(["invalid_options", "invalid_options", "invalid_options", "invalid_handle", "invalid_handle"]);
+  expect(result.rejected).toEqual(result.before);
+  expect(result.stable).toBe(true);
+  expect(result.title).toBe("Mine");
+  expect(result.after.map(output => output.style)).toEqual(result.before.map(output => output.style));
+  expect(result.after.map(output => output.style.visible)).toEqual([false, false, true]);
+  expect(result.after.map(output => output.parameters.period)).toEqual([3, 3, 3]);
+  expect(result.after[2].parameters.exponential).toBe(false);
+  expect(result.after[0].tip).toBe(15);
+  expect(result.after[2].tip).toBeCloseTo(44 / 3, 10);
+  expect(result.roundTrip).toEqual(result.after);
+});
+
 test("E06.2 rejected financial commands preserve state and emit no changes", async ({ page }) => {
   await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
   await wait_for_chart(page);

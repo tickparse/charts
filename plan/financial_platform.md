@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-24. Start at **E07.3** for parameter updates.
+Updated 2026-12-24. Start at **E07.4** for study dependencies and cycle rejection.
 
 ### Maintainer decisions recorded
 
@@ -190,7 +190,7 @@ Each study row delivers one working standard-build study, including its catalog 
 | --- | --- | --- |
 | E07.1 | Complete | Versioned native metadata on the existing schema. Verify SMA, EMA and Volume plot order, placement and first valid bars against callable SDK outputs. Standard WASM 5,309,611 raw and 1,316,170 Brotli bytes fit v7. |
 | E07.2 | Complete | SDK creation by kind, inspection and tracked removal by binding. Two EMAs on one source remain independent. Shared WASM creation path fits v7 at 5,308,730 raw and 1,316,651 Brotli bytes. |
-| E07.3 | Pending | Update parameters with output handle preservation or explicit remapping. Test styles, visibility and restore. |
+| E07.3 | Complete | In-place period and Volume averaging edits preserve handles, styles, visibility and host titles. Verify dependent recalculation, MTF titles, V3 restore and v7 standard WASM (5,309,234 raw and 1,316,473 Brotli bytes). |
 | E07.4 | Pending | Validate study-on-study dependencies, cycle rejection and source removal. |
 | E07.5 | Pending | Verify multi-output ownership and custom-study fault isolation without changing the custom API. |
 | E07.6 | Pending | Wave 1 · RSI |

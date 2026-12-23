@@ -3820,38 +3820,11 @@ impl ChartEngine {
         self.invalidate_frame_all();
     }
 
-    /// Re-title the series whose title the engine generated in the previous language: indicator
-    /// outputs (a host override through the series `title` option survives), and the
-    /// engine-owned options-volume and delta-histogram series.
     fn retitle_language_owned_series(&mut self, previous: ChartLanguage) {
-        let language = self.language;
-        let mut retitle: Vec<(SeriesId, String)> = Vec::new();
-        for binding in &self.indicators {
-            for (index, &id) in binding.outputs.iter().enumerate() {
-                let format_title = |lang: ChartLanguage| {
-                    let base = indicators::indicator_output_title(&binding.kind, index, lang);
-                    if let Some(config) = binding.mtf_config.as_ref() {
-                        format!("{base} ({})", indicators::format_mtf_config_badge(config))
-                    } else if let Some(interval) = binding.mtf_interval_seconds {
-                        format!("{base} ({})", indicators::format_mtf_badge(interval))
-                    } else {
-                        base
-                    }
-                };
-                if let Some(entry) = self.series_entry(id)
-                    && entry.title == format_title(previous)
-                {
-                    retitle.push((id, format_title(language)));
-                }
-            }
-        }
-        for (id, title) in retitle {
-            if let Some(entry) = self.series_entry_mut(id) {
-                entry.title = title;
-            }
+        for index in 0..self.indicators.len() {
+            self.retitle_indicator(index, previous, None);
         }
     }
-
     /// Add a series to the headless chart. The returned id is stable for the instance lifetime.
     pub fn add_series(&mut self, kind: SeriesKind) -> SeriesId {
         let id = self.data.add_series();

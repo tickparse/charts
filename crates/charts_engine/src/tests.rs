@@ -7204,6 +7204,47 @@ fn axis_borders_and_pane_separators_are_one_css_px() {
 }
 
 #[test]
+fn indicator_parameter_edits_rebuild_dependents_and_refresh_generated_titles() {
+    let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+    let price = [10.0, 12.0, 14.0, 18.0, 16.0];
+    chart
+        .set_series_data(
+            0,
+            &[60.0, 120.0, 180.0, 240.0, 300.0],
+            &price,
+            &price,
+            &price,
+            &price,
+        )
+        .unwrap();
+    let ema = chart.add_ema(0, 2).unwrap();
+    let dependent = chart.add_sma(ema, 2).unwrap();
+    let initial = chart.data.series_generation(dependent);
+    assert!(!chart.update_indicator(ema, 0, None));
+    assert!(!chart.update_indicator(ema, 3, Some(false)));
+    assert!(chart.update_indicator(ema, 2, None));
+    assert_eq!(chart.data.series_generation(dependent), initial);
+
+    assert!(chart.update_indicator(ema, 3, None));
+    assert_eq!(chart.series_entry(ema).unwrap().title, "EMA 3");
+    assert_ne!(chart.data.series_generation(dependent), initial);
+    for index in 0..2 {
+        assert_indicator_binding_matches_full(&chart, index);
+    }
+    chart.update_series_bar(0, 360.0, [28.0; 4]);
+    for index in 0..2 {
+        assert_indicator_binding_matches_full(&chart, index);
+    }
+
+    let mtf = chart.add_mtf_indicator(0, 60, IndicatorKind::Sma { period: 2 }, None)[0];
+    chart.series_entry_mut(ema).unwrap().title = "Mine".into();
+    chart.set_language(ChartLanguage::German);
+    assert!(chart.update_indicator(mtf, 4, None));
+    assert!(chart.series_entry(mtf).unwrap().title.ends_with("4 (1m)"));
+    assert_eq!(chart.series_entry(ema).unwrap().title, "Mine");
+}
+
+#[test]
 fn chained_indicators_propagate_every_source_change_and_remove_together() {
     let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
     let times = (0..20).map(|index| index as f64 * 60.0).collect::<Vec<_>>();

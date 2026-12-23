@@ -5034,6 +5034,8 @@ export interface chart_api {
   add_indicator(source: series_api, kind: indicator_kind, options?: indicator_options): series_api[];
   /** First output's information for a live chart-local binding, otherwise null. */
   indicator_binding(binding_id: number): indicator_info | null;
+  /** Change native parameters in place. Only Volume accepts exponential. */
+  update_indicator(binding_id: number, patch: { period?: number; exponential?: boolean }): void;
   /** Remove a binding and dependent studies. Returns false for an unknown binding. */
   remove_indicator_binding(binding_id: number): boolean;
   /** Add a Rust-native simple moving-average line derived from an existing series. */

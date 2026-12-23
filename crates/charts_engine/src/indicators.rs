@@ -1324,20 +1324,86 @@ impl ChartEngine {
         if self.indicators[index].source_input == source_input {
             return true;
         }
-        let kind = self.indicators[index].kind.clone();
         self.indicators[index].source_input = source_input;
-        match &mut self.indicators[index].runtime {
-            BindingRuntime::Custom(custom) => custom.state = CustomBindingState::Pending,
-            runtime @ BindingRuntime::BuiltIn(_) => {
-                *runtime = BindingRuntime::BuiltIn(Box::new(incremental_state(&kind)));
+        if let BindingRuntime::Custom(custom) = &mut self.indicators[index].runtime {
+            custom.state = CustomBindingState::Pending;
+        }
+        self.refresh_indicator(index);
+        true
+    }
+
+    /// Edit a native study in place. Only Volume accepts an averaging mode.
+    pub fn update_indicator(
+        &mut self,
+        binding_id: SeriesId,
+        period: usize,
+        exponential: Option<bool>,
+    ) -> bool {
+        let Some(index) = self.indicator_index(binding_id) else {
+            return false;
+        };
+        if !(1..=1_000_000).contains(&period) {
+            return false;
+        }
+        let binding = &self.indicators[index];
+        let kind = match binding.kind {
+            IndicatorKind::Sma { .. } if exponential.is_none() => IndicatorKind::Sma { period },
+            IndicatorKind::Ema { .. } if exponential.is_none() => IndicatorKind::Ema { period },
+            IndicatorKind::Volume {
+                exponential: current,
+                ..
+            } => IndicatorKind::Volume {
+                period,
+                exponential: exponential.unwrap_or(current),
+            },
+            _ => return false,
+        };
+        if binding.kind == kind {
+            return true;
+        }
+        self.retitle_indicator(index, self.language, Some(&kind));
+        self.indicators[index].kind = kind;
+        self.refresh_indicator(index);
+        true
+    }
+
+    /// Refresh only generated titles when the language or definition changes.
+    pub(super) fn retitle_indicator(
+        &mut self,
+        index: usize,
+        previous: ChartLanguage,
+        replacement: Option<&IndicatorKind>,
+    ) {
+        let binding = &self.indicators[index];
+        for (slot, &id) in binding.outputs.iter().enumerate() {
+            let Some(entry) = self
+                .data
+                .series_slot(id)
+                .and_then(|i| self.series.get_mut(i))
+            else {
+                continue;
+            };
+            let title = |kind: &IndicatorKind, language| {
+                indicator_series_title(
+                    kind,
+                    slot,
+                    language,
+                    binding.mtf_config.as_ref(),
+                    binding.mtf_interval_seconds,
+                )
+            };
+            if entry.title == title(&binding.kind, previous) {
+                entry.title = title(replacement.unwrap_or(&binding.kind), self.language);
             }
         }
+    }
+
+    fn refresh_indicator(&mut self, index: usize) {
         self.indicator_changes.clear();
         let changes = self.rebuild_indicator(index, 0, true);
         self.indicator_changes.extend(changes.into_iter().flatten());
         self.propagate_indicator_changes();
         self.sync_time_points();
-        true
     }
 
     /// Return the bounded typed editor schema for an indicator definition.
@@ -1569,15 +1635,13 @@ impl ChartEngine {
                 s.title_visible = self.indicator_chrome.name_labels_visible;
                 s.last_value_visible = self.indicator_chrome.value_labels_visible;
                 s.price_line_visible = self.indicator_chrome.price_lines_visible;
-                s.title = if let Some(config) = mtf_config.as_ref() {
-                    format!(
-                        "{} ({})",
-                        indicator_output_title(&kind, output_index, self.language),
-                        format_mtf_config_badge(config)
-                    )
-                } else {
-                    indicator_output_title(&kind, output_index, self.language)
-                };
+                s.title = indicator_series_title(
+                    &kind,
+                    output_index,
+                    self.language,
+                    mtf_config.as_ref(),
+                    mtf_interval_seconds,
+                );
                 if mtf_config.is_some() {
                     s.line_type = LineType::WithSteps;
                 }
@@ -2415,6 +2479,23 @@ pub(crate) fn indicator_title(kind: &IndicatorKind, language: ChartLanguage) -> 
         IndicatorKind::Ema { period } => period_only(t::EMA, period),
         IndicatorKind::Volume { .. } => t::VOLUME.text(language).to_string(),
         IndicatorKind::Custom { type_id, .. } => type_id.clone(),
+    }
+}
+
+pub(crate) fn indicator_series_title(
+    kind: &IndicatorKind,
+    slot: usize,
+    language: ChartLanguage,
+    config: Option<&MtfConfig>,
+    interval: Option<u32>,
+) -> String {
+    let base = indicator_output_title(kind, slot, language);
+    if let Some(config) = config {
+        format!("{base} ({})", format_mtf_config_badge(config))
+    } else if let Some(interval) = interval {
+        format!("{base} ({})", format_mtf_badge(interval))
+    } else {
+        base
     }
 }
 

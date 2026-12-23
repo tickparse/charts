@@ -6836,6 +6836,22 @@ export class chart_impl implements chart_api {
     return info && info.binding_id === binding_id ? info : null;
   }
 
+  update_indicator(binding_id: number, patch: { period?: number; exponential?: boolean }): void {
+    const info = this.indicator_binding(binding_id);
+    if (!info) throw new ChartError("invalid_handle", "expected a live indicator binding");
+    if (!patch || typeof patch !== "object" || Array.isArray(patch)
+      || Object.keys(patch).some(key => key !== "period" && key !== "exponential")) {
+      throw new ChartError("invalid_options", "expected native indicator parameters");
+    }
+    const { period = info.parameters.period, exponential } = patch;
+    if (typeof period !== "number" || !Number.isInteger(period) || period < 1 || period > 0xffff_ffff
+      || (exponential !== undefined && typeof exponential !== "boolean")
+      || !this.wasm.update_indicator(binding_id, period, exponential)) {
+      throw new ChartError("invalid_options", "invalid parameters for this study");
+    }
+    this.repaint();
+  }
+
   remove_indicator_binding(binding_id: number): boolean {
     const output = this.series_by_id.get(binding_id);
     if (!output || !this.indicator_binding(binding_id)) return false;

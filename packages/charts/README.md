@@ -109,6 +109,8 @@ console.log(chart.indicator_binding(binding)?.parameters);
 chart.remove_indicator_binding(binding);
 price.update({ time: 1_700_000_180, value: 18 });
 console.log(slow!.data().at(-1)); // EMA = 15
+chart.update_indicator(slow!.indicator_info()!.binding_id, { period: 4 });
+console.log(slow!.data().at(-1)); // Same handle, new EMA seed = 13.5
 ```
 
 ## React Example
