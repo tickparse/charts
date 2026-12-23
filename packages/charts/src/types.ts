@@ -1899,7 +1899,7 @@ export interface comparison_legend_entry {
 
 /** Scalar input accepted by a built-in indicator. The source series may itself be an indicator output. */
 export type indicator_input_source = "open" | "high" | "low" | "close" | "hl2" | "hlc3" | "ohlc4" | "hlcc4";
-export type indicator_kind = "sma" | "ema" | "volume";
+export type indicator_kind = "sma" | "ema" | "volume" | "rsi";
 /** One customizable trading session or killzone window (minutes since midnight in the chosen IANA timezone). */
 export interface session_zone_definition {
   id: string;
@@ -1979,7 +1979,7 @@ export interface indicator_options {
 /** Built-in catalog entry for the requested parameters, in both package builds. */
 export interface indicator_catalog {
   version: number;
-  category: "trend" | "volume";
+  category: "trend" | "volume" | "momentum";
   allowed_sources: indicator_input_source[];
   recommended_pane: "source" | "separate";
   requires_volume: boolean;

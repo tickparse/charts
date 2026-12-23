@@ -34,7 +34,7 @@ const MAX_COLOR_BYTES: usize = 256;
 const MAX_STYLE_NUMBER: f64 = 1_000.0;
 /// Built-in study kinds the engine ships. A saved layout may name any other kind (retired
 /// built-ins are now platform scripts); import skips those and reports them.
-const SUPPORTED_INDICATOR_KINDS: [&str; 4] = ["sma", "ema", "volume", "custom"];
+const SUPPORTED_INDICATOR_KINDS: [&str; 5] = ["sma", "ema", "volume", "custom", "rsi"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PersistenceRestoreResult {
@@ -662,7 +662,7 @@ fn drop_unsupported_indicators(envelope: &mut serde_json::Value) -> Vec<String> 
 fn incremental_output_count(kind: &IndicatorKind) -> usize {
     match kind {
         IndicatorKind::Custom { output_count, .. } => *output_count,
-        IndicatorKind::Sma { .. } | IndicatorKind::Ema { .. } => 1,
+        IndicatorKind::Sma { .. } | IndicatorKind::Ema { .. } | IndicatorKind::Rsi { .. } => 1,
         IndicatorKind::Volume { .. } => 2,
     }
 }
@@ -712,6 +712,7 @@ fn indicator_kind_is_valid(kind: &IndicatorKind) -> bool {
         }
         IndicatorKind::Sma { period }
         | IndicatorKind::Ema { period }
+        | IndicatorKind::Rsi { period }
         | IndicatorKind::Volume { period, .. } => *period > 0,
     }
 }
@@ -3074,25 +3075,25 @@ mod tests {
             serde_json::from_str(&chart.export_state_json().unwrap()).unwrap();
         let saved = document["indicators"].as_array().unwrap().clone();
         assert_eq!(saved[2]["source"]["study"], serde_json::json!(1));
-        let mut rsi = saved[0].clone();
-        rsi["kind"] = serde_json::json!({"kind": "rsi", "period": 14});
+        let mut aroon = saved[0].clone();
+        aroon["kind"] = serde_json::json!({"kind": "aroon", "period": 14});
         let mut ribbon = saved[0].clone();
         ribbon["kind"] = serde_json::json!({"kind": "ema_ribbon", "periods": [5, 10]});
         ribbon["styles"] = serde_json::Value::Array(vec![saved[0]["styles"][0].clone(); 2]);
-        let mut rsi_sma = saved[2].clone();
-        rsi_sma["source"]["study"] = serde_json::json!(0);
-        // Study order: removed rsi, sma, removed ribbon, ema, sma sourced from the removed rsi,
+        let mut aroon_sma = saved[2].clone();
+        aroon_sma["source"]["study"] = serde_json::json!(0);
+        // Study order: removed aroon, sma, removed ribbon, ema, sma sourced from the removed aroon,
         // sma sourced from the surviving ema.
         let mut ema_sma = saved[2].clone();
         ema_sma["source"]["study"] = serde_json::json!(3);
         document["indicators"] =
-            serde_json::json!([rsi, saved[0], ribbon, saved[1], rsi_sma, ema_sma,]);
+            serde_json::json!([aroon, saved[0], ribbon, saved[1], aroon_sma, ema_sma,]);
 
         let mut restored = settled_chart();
         let result = restored
             .import_state_json(&serde_json::to_string(&document).unwrap())
             .unwrap();
-        assert_eq!(result.skipped_indicators, ["rsi", "ema_ribbon", "sma"]);
+        assert_eq!(result.skipped_indicators, ["aroon", "ema_ribbon", "sma"]);
         let bindings = restored.indicator_bindings();
         assert_eq!(
             bindings

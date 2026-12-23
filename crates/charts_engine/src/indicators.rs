@@ -134,9 +134,17 @@ pub struct IndicatorPlot {
 
 pub const INDICATOR_SCHEMA_REVISION: u32 = 2;
 
+const RSI_REGION: SeriesThresholdRegion = SeriesThresholdRegion {
+    lower: 30.0,
+    upper: 70.0,
+};
+
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum IndicatorKind {
+    Rsi {
+        period: usize,
+    },
     Sma {
         period: usize,
     },
@@ -160,7 +168,7 @@ pub enum IndicatorKind {
 
 impl IndicatorKind {
     /// Native binding kinds with a schema in this build. Host plugins register separately.
-    pub const BUILT_INS: &'static [&'static str] = &["sma", "ema", "volume"];
+    pub const BUILT_INS: &'static [&'static str] = &["sma", "ema", "volume", "rsi"];
 
     /// Resolve the browser's legacy name/period schema query to an engine definition. The
     /// deviation argument is accepted for compatibility; no remaining built-in study uses it.
@@ -168,6 +176,7 @@ impl IndicatorKind {
         Some(match kind {
             "sma" => Self::Sma { period },
             "ema" => Self::Ema { period },
+            "rsi" => Self::Rsi { period },
             "volume" => Self::Volume {
                 period,
                 exponential: true,
@@ -650,7 +659,7 @@ fn indicator_default_color(
             1 => Some(SeriesDefaultColor::Fixed(crate::frame::ACCENT)),
             _ => None,
         },
-        IndicatorKind::Custom { .. } => None,
+        IndicatorKind::Rsi { .. } | IndicatorKind::Custom { .. } => None,
     }
 }
 
@@ -1027,16 +1036,10 @@ impl ChartEngine {
                                 ..Default::default()
                             },
                         ),
-                        IndicatorKind::Sma { period } => (
-                            "sma",
-                            period,
-                            IndicatorParameters {
-                                period: Some(period),
-                                ..IndicatorParameters::default()
-                            },
-                        ),
-                        IndicatorKind::Ema { period } => (
-                            "ema",
+                        IndicatorKind::Sma { period }
+                        | IndicatorKind::Ema { period }
+                        | IndicatorKind::Rsi { period } => (
+                            indicator_kind_name(&binding.kind),
                             period,
                             IndicatorParameters {
                                 period: Some(period),
@@ -1285,6 +1288,12 @@ impl ChartEngine {
                     }
                 }
             }
+            IndicatorKind::Rsi { .. } => {
+                if let Some(&id) = ids.first() {
+                    self.place_outputs_in_oscillator_pane(&ids);
+                    self.set_series_threshold_region(id, Some(RSI_REGION));
+                }
+            }
             IndicatorKind::Sma { .. } | IndicatorKind::Ema { .. } => {
                 if let Some((pane, target)) = self.series_price_scale(source) {
                     for &id in &ids {
@@ -1349,6 +1358,7 @@ impl ChartEngine {
         let kind = match binding.kind {
             IndicatorKind::Sma { .. } if exponential.is_none() => IndicatorKind::Sma { period },
             IndicatorKind::Ema { .. } if exponential.is_none() => IndicatorKind::Ema { period },
+            IndicatorKind::Rsi { .. } if exponential.is_none() => IndicatorKind::Rsi { period },
             IndicatorKind::Volume {
                 exponential: current,
                 ..
@@ -1456,9 +1466,9 @@ impl ChartEngine {
             options: None,
         };
         match *kind {
-            IndicatorKind::Sma { period } | IndicatorKind::Ema { period } => {
-                parameters.push(integer("period", period))
-            }
+            IndicatorKind::Sma { period }
+            | IndicatorKind::Ema { period }
+            | IndicatorKind::Rsi { period } => parameters.push(integer("period", period)),
             IndicatorKind::Volume {
                 period,
                 exponential,
@@ -1491,6 +1501,11 @@ impl ChartEngine {
             IndicatorKind::Sma { period } | IndicatorKind::Ema { period } => {
                 ("trend", IndicatorPane::Source, vec![line(period)])
             }
+            IndicatorKind::Rsi { period } => (
+                "momentum",
+                IndicatorPane::Separate,
+                vec![line(period.saturating_add(1))],
+            ),
             IndicatorKind::Volume { period, .. } => (
                 "volume",
                 IndicatorPane::Separate,
@@ -1512,7 +1527,11 @@ impl ChartEngine {
                 allowed_sources: IndicatorInputSource::ALL.to_vec(),
                 recommended_pane,
                 requires_volume: matches!(kind, IndicatorKind::Volume { .. }),
-                levels: vec![],
+                levels: if matches!(kind, IndicatorKind::Rsi { .. }) {
+                    vec![RSI_REGION.lower, RSI_REGION.upper]
+                } else {
+                    vec![]
+                },
                 plots,
             }),
             revision: INDICATOR_SCHEMA_REVISION,
@@ -1598,6 +1617,7 @@ impl ChartEngine {
             || match &kind {
                 IndicatorKind::Sma { period }
                 | IndicatorKind::Ema { period }
+                | IndicatorKind::Rsi { period }
                 | IndicatorKind::Volume { period, .. } => *period == 0,
                 IndicatorKind::Custom { .. } => true,
             }
@@ -2388,6 +2408,7 @@ fn indicator_kind_name(kind: &IndicatorKind) -> &'static str {
     match kind {
         IndicatorKind::Sma { .. } => "sma",
         IndicatorKind::Ema { .. } => "ema",
+        IndicatorKind::Rsi { .. } => "rsi",
         IndicatorKind::Volume { .. } => "volume",
         IndicatorKind::Custom { .. } => "custom",
     }
@@ -2397,6 +2418,7 @@ pub(crate) fn incremental_state(kind: &IndicatorKind) -> charts_indicators::Incr
     match *kind {
         IndicatorKind::Sma { period } => charts_indicators::IncrementalState::sma(period),
         IndicatorKind::Ema { period } => charts_indicators::IncrementalState::ema(period),
+        IndicatorKind::Rsi { period } => charts_indicators::IncrementalState::rsi(period),
         IndicatorKind::Volume {
             period,
             exponential,
@@ -2477,6 +2499,7 @@ pub(crate) fn indicator_title(kind: &IndicatorKind, language: ChartLanguage) -> 
     match kind {
         IndicatorKind::Sma { period } => period_only(t::SMA, period),
         IndicatorKind::Ema { period } => period_only(t::EMA, period),
+        IndicatorKind::Rsi { period } => format!("RSI {period}"),
         IndicatorKind::Volume { .. } => t::VOLUME.text(language).to_string(),
         IndicatorKind::Custom { type_id, .. } => type_id.clone(),
     }
@@ -2577,6 +2600,7 @@ fn indicator_output_name(kind: &IndicatorKind, output_index: usize) -> &'static 
     match kind {
         IndicatorKind::Sma { .. } => "SMA",
         IndicatorKind::Ema { .. } => "EMA",
+        IndicatorKind::Rsi { .. } => "RSI",
         IndicatorKind::Volume { .. } => ["Volume", "MA"][output_index],
         IndicatorKind::Custom { .. } => "Custom",
     }
@@ -2643,6 +2667,28 @@ mod schema_mapping_tests {
     }
 
     #[test]
+    fn rsi_schema_matches_the_wilder_seed_and_separate_pane() {
+        let kind = IndicatorKind::schema_definition("rsi", 3, 2.0).unwrap();
+        let schema = ChartEngine::indicator_schema(&kind);
+        assert_eq!(schema.outputs[0].name, "RSI");
+        let catalog = schema.catalog.unwrap();
+        assert_eq!(catalog.levels, [30.0, 70.0]);
+        assert_eq!(catalog.plots[0].warm_up_bars, 4);
+        let mut chart = ChartEngine::new(640.0, 320.0, 1.0);
+        let output = chart.add_indicator_kind(0, kind, None)[0];
+        assert_eq!(
+            chart.indicator_binding_pane(output),
+            Some(IndicatorPane::Separate)
+        );
+        let region = chart
+            .series_entry(output)
+            .unwrap()
+            .threshold_region
+            .unwrap();
+        assert_eq!([region.lower, region.upper], [30.0, 70.0]);
+    }
+
+    #[test]
     fn native_catalog_describes_each_plot_in_output_order() {
         for name in ["sma", "ema", "volume"] {
             let definition = IndicatorKind::schema_definition(name, 7, 2.0).unwrap();
@@ -2668,6 +2714,7 @@ mod schema_mapping_tests {
         for (name, expected) in [
             ("sma", json!({"period":14})),
             ("ema", json!({"period":14})),
+            ("rsi", json!({"period":14})),
             ("volume", json!({"period":14,"exponential":true})),
         ] {
             let definition = IndicatorKind::schema_definition(name, 14, 2.0).unwrap();
@@ -2691,7 +2738,6 @@ mod schema_mapping_tests {
         );
         for removed in [
             "unknown",
-            "rsi",
             "macd",
             "bollinger",
             "vwap",

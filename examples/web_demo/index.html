@@ -2365,6 +2365,12 @@ const indicator_categories = [
     ],
   },
   {
+    name: "Momentum",
+    items: [
+      ["rsi", "RSI · Relative strength index (14)", false, () => chart.add_indicator(main, "rsi")],
+    ],
+  },
+  {
     name: "Volume",
     items: [
       ["volume", "Volume · Separate-pane histogram + EMA (20)", true, (volume) => chart.add_volume(main, 20, volume)],

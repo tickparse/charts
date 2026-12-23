@@ -330,6 +330,73 @@ test("E07.6a adding a study preserves the underlying drawing document", async ({
   expect(studies.panes).toEqual(plain.panes);
 });
 
+test("E07.6b RSI matches Wilder changes through edits, replay and restore", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart, financial_capabilities } = await import("/dist/charts_financial.js");
+    const hosts = [];
+    const make = async () => {
+      const host = document.createElement("div");
+      host.style.cssText = "width:600px;height:400px";
+      document.body.append(host);
+      const chart = await create_chart(host, { backend: "canvas2d" });
+      hosts.push({ chart, host });
+      return { chart, price: chart.add_series("line") };
+    };
+    try {
+      const { chart, price } = await make();
+      const rows = [10, 12, 11, 14, 13, 13, 16].map((value, i) => ({ time: 1_700_000_000 + 60 * i, value }));
+      price.set_data(rows.slice(0, 4));
+      const [rsi] = chart.add_indicator(price, "rsi", { period: 3 });
+      const id = rsi.indicator_info().binding_id;
+      const values = output => output.data().map(row => row.value);
+      for (const row of rows.slice(4)) price.update(row);
+      const initial = values(rsi);
+      price.update({ ...rows[6], value: 13 });
+      const replaced = values(rsi);
+      price.update(rows[6]);
+      price.update({ ...rows[2], value: 12 });
+      const corrected = values(rsi);
+      const batch = await make();
+      batch.price.set_data(rows.map((row, i) => i === 2 ? { ...row, value: 12 } : row));
+      batch.chart.import_state(chart.export_state());
+      const restored = batch.chart.series_order().find(output => output.indicator_info()?.kind === "rsi");
+      chart.set_replay_clock_micros(rows[4].time * 1e6);
+      const replay = values(rsi);
+      chart.set_replay_clock_micros(null);
+      const resumed = values(rsi);
+      chart.update_indicator(id, { period: 2 });
+      return {
+        supported: financial_capabilities().studies.includes("rsi"),
+        schema: chart.indicator_schema("rsi", 3), pane: rsi.pane_index(),
+        initial, replaced, corrected, replay, resumed, restored: values(restored),
+        edited: values(rsi), period: chart.indicator_binding(id).parameters.period,
+        removed: chart.remove_indicator_binding(id),
+      };
+    } finally {
+      for (const { chart, host } of hosts) { chart.remove(); host.remove(); }
+    }
+  });
+  expect(result.supported).toBe(true);
+  expect(result.schema.catalog).toMatchObject({
+    category: "momentum", recommended_pane: "separate", requires_volume: false,
+    levels: [30, 70], plots: [{ plot_type: "line", warm_up_bars: 4 }],
+  });
+  expect(result.pane).toBeGreaterThan(0);
+  expect(result.initial).toHaveLength(4);
+  [500 / 6, 200 / 3, 200 / 3, 12100 / 141].forEach((value, i) =>
+    expect(result.initial[i]).toBeCloseTo(value, 10));
+  expect(result.replaced.at(-1)).toBeCloseTo(200 / 3, 10);
+  expect(result.corrected[0]).toBe(100);
+  expect(result.restored).toEqual(result.corrected);
+  expect(result.replay).toEqual(result.corrected.slice(0, 2));
+  expect(result.resumed).toEqual(result.corrected);
+  expect(result.period).toBe(2);
+  expect(result.edited).toHaveLength(5);
+  expect(result.removed).toBe(true);
+});
+
 test("E06.2 rejected financial commands preserve state and emit no changes", async ({ page }) => {
   await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
   await wait_for_chart(page);

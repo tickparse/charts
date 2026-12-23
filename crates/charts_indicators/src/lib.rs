@@ -2,9 +2,9 @@
 // Copyright (C) 2026 Devraj Mahar (Tickparse). Additional terms apply; see NOTICE.
 
 //! Pure, allocation-contained built-in studies: simple and exponential moving averages, the
-//! volume histogram with its moving average, and volume profiles.
+//! relative strength index, the volume histogram with its moving average, and volume profiles.
 //!
-//! Every other study is a host script (the engine's custom-study runtime). This layer knows
+//! This layer knows
 //! nothing about charts, panes, WebAssembly, or rendering. It consumes source columns and returns
 //! derived value columns that the headless engine installs as ordinary series. `None` represents
 //! the warm-up window.
@@ -164,6 +164,83 @@ fn ema_step(state: &mut EmaState, sample: f64, period: usize) -> Option<f64> {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+struct RsiState {
+    previous: Option<f64>,
+    changes: usize,
+    gain: f64,
+    loss: f64,
+}
+
+impl RsiState {
+    fn step(&mut self, close: f64, period: usize) -> Option<f64> {
+        if !close.is_finite() || period == 0 {
+            return None;
+        }
+        let change = close - self.previous.replace(close)?;
+        let gain = change.max(0.0);
+        let loss = (-change).max(0.0);
+        if self.changes < period {
+            self.changes += 1;
+            self.gain += gain;
+            self.loss += loss;
+            if self.changes < period {
+                return None;
+            }
+            self.gain /= period as f64;
+            self.loss /= period as f64;
+        } else {
+            self.gain += (gain - self.gain) / period as f64;
+            self.loss += (loss - self.loss) / period as f64;
+        }
+        let total = self.gain + self.loss;
+        Some(if total == 0.0 {
+            50.0
+        } else {
+            (self.gain / total) * 100.0
+        })
+    }
+}
+
+/// Wilder relative strength index. Missing closes emit whitespace and preserve the last sample.
+pub fn rsi(values: &[f64], period: usize) -> Vec<Option<f64>> {
+    let mut state = RsiState::default();
+    values
+        .iter()
+        .map(|&value| state.step(value, period))
+        .collect()
+}
+
+impl<T: Default + Copy> RecursiveHistory<T> {
+    fn repair_line(
+        &mut self,
+        values: &[f64],
+        requested: usize,
+        output_from: usize,
+        output: &mut Vec<f64>,
+        step: impl Fn(&mut T, f64) -> Option<f64>,
+    ) -> usize {
+        let n = values.len();
+        let (start, mut accumulator) = self.begin(n, requested);
+        let mut tail = None;
+        let mut before_tail = None;
+        for (row, &value) in values.iter().enumerate().skip(start) {
+            let previous = accumulator;
+            let result = step(&mut accumulator, value);
+            self.checkpoint(row, accumulator);
+            if row >= output_from {
+                output.push(result.unwrap_or(f64::NAN));
+            }
+            if row + 1 == n {
+                tail = Some(accumulator);
+                before_tail = (row > 0).then_some(previous);
+            }
+        }
+        self.finish(n, tail, before_tail);
+        n - start
+    }
+}
+
 /// Sparse incremental EMA state for host-owned indexed sources that may contain hard gaps.
 ///
 /// `None` samples reset the recursive accumulator and emit `None`. A later non-gap run must
@@ -253,6 +330,10 @@ enum IncrementalKind {
         period: usize,
         state: RecursiveHistory<EmaState>,
     },
+    Rsi {
+        period: usize,
+        state: RecursiveHistory<RsiState>,
+    },
     Volume {
         period: usize,
         /// Present when the volume average is exponential; `None` keeps the simple window.
@@ -290,6 +371,16 @@ impl IncrementalState {
     pub fn ema(period: usize) -> Self {
         Self::new(
             IncrementalKind::Ema {
+                period,
+                state: RecursiveHistory::new(),
+            },
+            1,
+        )
+    }
+
+    pub fn rsi(period: usize) -> Self {
+        Self::new(
+            IncrementalKind::Rsi {
                 period,
                 state: RecursiveHistory::new(),
             },
@@ -349,6 +440,7 @@ impl IncrementalState {
         match &self.kind {
             IncrementalKind::Sma { .. } => 0,
             IncrementalKind::Ema { state, .. } => state.bytes(),
+            IncrementalKind::Rsi { state, .. } => state.bytes(),
             IncrementalKind::Volume { ema_state, .. } => {
                 ema_state.as_ref().map_or(0, RecursiveHistory::bytes)
             }
@@ -395,23 +487,22 @@ impl IncrementalState {
                 }
             }
             IncrementalKind::Ema { period, state } => {
-                let (start, mut accumulator) = state.begin(n, requested);
-                self.last_work_rows = n - start;
-                let mut tail = None;
-                let mut before_tail = None;
-                for (row, &close) in input.close.iter().enumerate().take(n).skip(start) {
-                    let previous = accumulator;
-                    let value = ema_step(&mut accumulator, close, *period);
-                    state.checkpoint(row, accumulator);
-                    if row >= self.output_from[0] {
-                        self.outputs[0].push(value.unwrap_or(f64::NAN));
-                    }
-                    if row + 1 == n {
-                        tail = Some(accumulator);
-                        before_tail = (row > 0).then_some(previous);
-                    }
-                }
-                state.finish(n, tail, before_tail);
+                self.last_work_rows = state.repair_line(
+                    &input.close[..n],
+                    requested,
+                    self.output_from[0],
+                    &mut self.outputs[0],
+                    |s, v| ema_step(s, v, *period),
+                );
+            }
+            IncrementalKind::Rsi { period, state } => {
+                self.last_work_rows = state.repair_line(
+                    &input.close[..n],
+                    requested,
+                    self.output_from[0],
+                    &mut self.outputs[0],
+                    |s, v| s.step(v, *period),
+                );
             }
             IncrementalKind::Volume { period, ema_state } => {
                 let volume = input.volume;
@@ -472,6 +563,7 @@ fn output_starts(kind: &IncrementalKind) -> [usize; MAX_OUTPUTS] {
         IncrementalKind::Sma { period } | IncrementalKind::Ema { period, .. } => {
             [period.saturating_sub(1), 0, 0, 0, 0]
         }
+        IncrementalKind::Rsi { period, .. } => [*period, 0, 0, 0, 0],
         IncrementalKind::Volume { period, .. } => [0, period.saturating_sub(1), 0, 0, 0],
     }
 }
@@ -489,6 +581,31 @@ mod tests {
             sma(&[1.0, 2.0, 3.0, 4.0], 3),
             vec![None, None, Some(2.0), Some(3.0)]
         );
+    }
+
+    #[test]
+    fn rsi_matches_hand_weighted_price_changes_and_skips_whitespace() {
+        let actual = rsi(&[10., 12., 11., 14., f64::NAN, 13., 13., 16.], 3);
+        // Gain/loss totals weighted by powers of 2/3 after the first three changes.
+        let expected = [
+            None,
+            None,
+            None,
+            Some(500. / 6.),
+            None,
+            Some(200. / 3.),
+            Some(200. / 3.),
+            Some(12100. / 141.),
+        ];
+        for (value, reference) in actual.into_iter().zip(expected) {
+            assert_eq!(value.is_some(), reference.is_some());
+            if let Some(reference) = reference {
+                assert!((value.unwrap() - reference).abs() < 1e-10);
+            }
+        }
+        assert_eq!(rsi(&[1., 1., 1.], 2)[2], Some(50.));
+        assert_eq!(rsi(&[1., 2., 1.], 1), [None, Some(100.), Some(0.)]);
+        assert_eq!(rsi(&[1., 2.], 0), [None, None]);
     }
 
     #[test]

@@ -35,7 +35,7 @@ const BAR_SECONDS: f64 = 60.0;
 const SPARSE_VOLUME_STRIDE: usize = 10;
 const CUSTOM_TYPE: &str = "perf.close";
 /// `IndicatorKind` variants, including `Custom`.
-const VARIANTS: usize = 4;
+const VARIANTS: usize = 5;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Volume {
@@ -71,12 +71,13 @@ fn variant_slot(kind: &IndicatorKind) -> usize {
         IndicatorKind::Ema { .. } => 1,
         IndicatorKind::Volume { .. } => 2,
         IndicatorKind::Custom { .. } => 3,
+        IndicatorKind::Rsi { .. } => 4,
     }
 }
 
 /// Engine schema names. `schema_definition(name, 14, 2.0)` is the documented canonical-default
 /// query; pivot points select their variant by index instead, and 1 is the default (standard).
-const DEFAULT_KIND_NAMES: [&str; 3] = ["sma", "ema", "volume"];
+const DEFAULT_KIND_NAMES: &[&str] = IndicatorKind::BUILT_INS;
 
 fn case(label: &str, kind: IndicatorKind, input: IndicatorInputSource, volume: Volume) -> Case {
     Case {

@@ -6657,6 +6657,7 @@ fn all_engine_indicator_kinds() -> Vec<IndicatorKind> {
     vec![
         IndicatorKind::Sma { period: 5 },
         IndicatorKind::Ema { period: 5 },
+        IndicatorKind::Rsi { period: 5 },
         IndicatorKind::Volume {
             period: 5,
             exponential: false,
@@ -6681,6 +6682,7 @@ fn assert_indicator_binding_matches_full(chart: &ChartEngine, binding_index: usi
         IndicatorKind::Custom { .. } => return,
         IndicatorKind::Sma { period } => vec![charts_indicators::sma(source[3], period)],
         IndicatorKind::Ema { period } => vec![charts_indicators::ema(source[3], period)],
+        IndicatorKind::Rsi { period } => vec![charts_indicators::rsi(source[3], period)],
         IndicatorKind::Volume {
             period,
             exponential,
@@ -8139,7 +8141,11 @@ fn every_indicator_binding_matches_fresh_engine_on_flat_runs_after_large_moves()
 #[test]
 fn every_indicator_engine_path_matches_fresh_engine_on_gap_mutations() {
     let kinds = all_engine_indicator_kinds();
-    assert_eq!(kinds.len(), 4, "SMA, EMA and both Volume average modes");
+    assert_eq!(
+        kinds.len(),
+        IndicatorKind::BUILT_INS.len() + 1,
+        "every catalog study plus the second Volume averaging mode"
+    );
     // Rebuild each kind in a *different* engine, not merely via the dense
     // formula used by assert_indicator_binding_matches_full.
     for kind in kinds {

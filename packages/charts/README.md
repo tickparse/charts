@@ -122,6 +122,20 @@ console.log(smoothed!.indicator_info()!.source === slow);
 chart.remove_indicator_binding(slow!.indicator_info()!.binding_id);
 ```
 
+### Relative strength index
+
+Both builds include Wilder RSI. On an initialized chart with a price series, use
+`const [rsi] = chart.add_indicator(price, "rsi", { period: 14 })`. The line opens in a
+separate pane with guides at 30 and 70. The default input is close.
+
+For period *n*, seed average gain and loss with the arithmetic means of the first
+*n* changes between valid prices. Each change contributes its positive part to gain
+and the magnitude of its negative part to loss. Update each mean with
+`mean += (sample - mean) / n`. RSI is `100 × gain / (gain + loss)`. A flat seed
+returns 50. Gains alone return 100 and losses alone return 0. Whitespace emits no
+value and keeps the previous valid price. Volume and session changes do not reset
+the calculation. Tests compare against independent values within 1e-10 RSI points.
+
 ## React Example
 
 ```tsx
