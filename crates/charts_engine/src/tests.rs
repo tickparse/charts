@@ -9176,14 +9176,7 @@ fn e02_atomic_multi_series_commit_rejects_malformed_patches_without_partial_writ
             Some(volume),
             resampled_price,
             Some(resampled_vol),
-            ResampleOptions {
-                interval_seconds: 180,
-                boundaries: vec![ResampleBoundary {
-                    start_time: base,
-                    end_time: base + 3_600,
-                    session_id: 1,
-                }],
-            },
+            ResampleOptions::intraday(180, vec![ResampleBoundary::new(base, base + 3_600, 1)]),
         )
         .unwrap();
 
@@ -9607,14 +9600,10 @@ fn e02_price_only_volume_only_and_joint_corrections_match_clean_rebuild() {
                     Some(volume),
                     resampled_p,
                     Some(resampled_v),
-                    ResampleOptions {
-                        interval_seconds: 300,
-                        boundaries: vec![ResampleBoundary {
-                            start_time: base - 10_000,
-                            end_time: base + 200_000,
-                            session_id: 1,
-                        }],
-                    },
+                    ResampleOptions::intraday(
+                        300,
+                        vec![ResampleBoundary::new(base - 10_000, base + 200_000, 1)],
+                    ),
                 )
                 .unwrap();
             engine
@@ -9623,14 +9612,10 @@ fn e02_price_only_volume_only_and_joint_corrections_match_clean_rebuild() {
                     None,
                     resampled_p2,
                     None,
-                    ResampleOptions {
-                        interval_seconds: 600,
-                        boundaries: vec![ResampleBoundary {
-                            start_time: base - 10_000,
-                            end_time: base + 200_000,
-                            session_id: 1,
-                        }],
-                    },
+                    ResampleOptions::intraday(
+                        600,
+                        vec![ResampleBoundary::new(base - 10_000, base + 200_000, 1)],
+                    ),
                 )
                 .unwrap();
             engine.time_scale.set_width(900.0);
@@ -10540,4 +10525,1202 @@ fn e02_max_points_prepend_at_capacity_correction_replay_coupled_ohlcv_and_repeat
         coupled.data.series_all_times(c_price).unwrap(),
         "volume must never extend earlier than retained price history across hysteresis gaps"
     );
+}
+
+// =================================================================================================
+// E03 · Exchange sessions and calendar aggregation
+// =================================================================================================
+
+fn e03_utc(year: i32, month: u32, day: u32, hour: i64, minute: i64) -> i64 {
+    TradingDate::from_ymd(year, month, day)
+        .expect("valid civil date")
+        .days_since_epoch()
+        * 86_400
+        + hour * 3_600
+        + minute * 60
+}
+
+fn e03_date(s: &str) -> TradingDate {
+    TradingDate::parse(s).expect("valid trading date")
+}
+
+#[test]
+fn e03_24_7_market_aggregates_weekends_intraday_daily_weekly_vwap_and_mtf() {
+    let mut engine = ChartEngine::new(900.0, 500.0, 1.0);
+    let source = engine.add_series(SeriesKind::Candlestick);
+    let volume = engine.add_series(SeriesKind::Histogram);
+    let intraday_target = engine.add_series(SeriesKind::Candlestick);
+    let daily_target = engine.add_series(SeriesKind::Candlestick);
+    let weekly_target = engine.add_series(SeriesKind::Candlestick);
+    let daily_vol = engine.add_series(SeriesKind::Histogram);
+
+    // 4 contiguous 24h UTC days: Fri 2026-03-06, Sat 2026-03-07, Sun 2026-03-08, Mon 2026-03-09.
+    let days = ["2026-03-06", "2026-03-07", "2026-03-08", "2026-03-09"];
+    let boundaries: Vec<ResampleBoundary> = days
+        .iter()
+        .enumerate()
+        .map(|(idx, d)| {
+            let td = e03_date(d);
+            let start = td.days_since_epoch() * 86_400;
+            ResampleBoundary::new(start, start + 86_400, (idx + 1) as u64).with_trading_date(td)
+        })
+        .collect();
+
+    // Hourly bars across all 4 days (96 bars total, including Saturday and Sunday).
+    let start_ts = boundaries[0].start_time;
+    let mut times = Vec::with_capacity(96);
+    let mut opens = Vec::with_capacity(96);
+    let mut highs = Vec::with_capacity(96);
+    let mut lows = Vec::with_capacity(96);
+    let mut closes = Vec::with_capacity(96);
+    let mut vols = Vec::with_capacity(96);
+    for h in 0..96_i64 {
+        let px = 50_000.0 + (h as f64) * 10.0;
+        times.push((start_ts + h * 3_600) as f64);
+        opens.push(px);
+        highs.push(px + 5.0);
+        lows.push(px - 5.0);
+        closes.push(px + 2.0);
+        vols.push(10.0 + (h % 6) as f64);
+    }
+    engine
+        .set_series_data(source, &times, &opens, &highs, &lows, &closes)
+        .unwrap();
+    engine
+        .set_series_data(volume, &times, &vols, &vols, &vols, &vols)
+        .unwrap();
+
+    // 4H intraday, Daily, Weekly resampled targets.
+    engine
+        .configure_resampled_series(
+            source,
+            Some(volume),
+            intraday_target,
+            None,
+            ResampleOptions::intraday(4 * 3_600, boundaries.clone()),
+        )
+        .unwrap();
+    engine
+        .configure_resampled_series(
+            source,
+            Some(volume),
+            daily_target,
+            Some(daily_vol),
+            ResampleOptions::daily(boundaries.clone()),
+        )
+        .unwrap();
+    engine
+        .configure_resampled_series(
+            source,
+            Some(volume),
+            weekly_target,
+            None,
+            ResampleOptions::weekly(boundaries.clone()),
+        )
+        .unwrap();
+
+    let h4 = engine.resampled_bars(intraday_target).unwrap();
+    assert_eq!(h4.len(), 24, "4 days x 6 four-hour bars");
+    assert_eq!(h4[0].start_time, start_ts);
+    assert_eq!(h4[0].end_time, start_ts + 4 * 3_600);
+    assert!(!h4[0].is_partial);
+    assert!(
+        h4.last().unwrap().is_partial,
+        "last 4H bar closes 1h after final 23:00 bar"
+    );
+
+    let daily = engine.resampled_bars(daily_target).unwrap();
+    assert_eq!(
+        daily.len(),
+        4,
+        "Fri, Sat, Sun, Mon all present in 24/7 market"
+    );
+    assert_eq!(
+        daily.iter().map(|b| b.trading_date).collect::<Vec<_>>(),
+        days.iter().map(|d| Some(e03_date(d))).collect::<Vec<_>>()
+    );
+    for (idx, bar) in daily.iter().enumerate() {
+        assert_eq!(bar.start_time, boundaries[idx].start_time);
+        assert_eq!(bar.end_time, boundaries[idx].end_time);
+        assert_eq!(bar.source_rows, 24);
+    }
+
+    // Weekly: Fri+Sat+Sun belong to week of Mon 2026-03-02; Mon 2026-03-09 starts a new week.
+    let weekly = engine.resampled_bars(weekly_target).unwrap();
+    assert_eq!(weekly.len(), 2);
+    assert_eq!(weekly[0].source_rows, 72);
+    assert_eq!(weekly[0].start_time, boundaries[0].start_time);
+    assert_eq!(weekly[0].end_time, boundaries[2].end_time);
+    assert_eq!(weekly[1].source_rows, 24);
+    assert_eq!(weekly[1].start_time, boundaries[3].start_time);
+    assert_eq!(weekly[1].end_time, boundaries[3].end_time);
+
+    // Session VWAP resets daily at 00:00Z across the weekend.
+    let vwap = engine
+        .periodic_vwap(&PeriodicVwapRequest {
+            source: ProfileSource::Candles {
+                price_series: source,
+                volume_series: volume,
+            },
+            boundaries: boundaries.clone(),
+            reset_period: VwapResetPeriod::Day,
+            session_filter: SessionFilter::regular(),
+            band_multiplier: 1.0,
+        })
+        .unwrap();
+    assert_eq!(vwap.len(), 4);
+    for (idx, bucket) in vwap.iter().enumerate() {
+        assert_eq!(bucket.start_time, boundaries[idx].start_time);
+        assert_eq!(bucket.end_time, boundaries[idx].end_time);
+        assert_eq!(bucket.points.len(), 24);
+        // First bar of each day resets VWAP exactly to that bar's typical price (H+L+C)/3.
+        let row = idx * 24;
+        let expected_first = (highs[row] + lows[row] + closes[row]) / 3.0;
+        assert!((bucket.points[0].vwap - expected_first).abs() < 1e-9);
+    }
+
+    // Calendar 4H MTF matches fixed UTC 4H MTF on a 24/7 UTC market.
+    let utc_mtf =
+        engine.add_mtf_indicator(source, 4 * 3_600, IndicatorKind::Sma { period: 2 }, None);
+    let cal_mtf = engine.add_mtf_indicator_with_config(
+        source,
+        MtfConfig::calendar_intraday(4 * 3_600, boundaries),
+        IndicatorKind::Sma { period: 2 },
+        None,
+    );
+    assert_eq!(
+        engine.data.series_data(utc_mtf[0]).unwrap().1[3],
+        engine.data.series_data(cal_mtf[0]).unwrap().1[3]
+    );
+}
+
+#[test]
+fn e03_new_york_both_dst_transitions_rth_eth_and_auctions() {
+    let mut engine = ChartEngine::new(900.0, 500.0, 1.0);
+    let source = engine.add_series(SeriesKind::Candlestick);
+    let volume = engine.add_series(SeriesKind::Histogram);
+    let rth_1h = engine.add_series(SeriesKind::Candlestick);
+    let eth_1h = engine.add_series(SeriesKind::Candlestick);
+    let rth_daily = engine.add_series(SeriesKind::Candlestick);
+    let rth_auctions_daily = engine.add_series(SeriesKind::Candlestick);
+    let monthly_target = engine.add_series(SeriesKind::Candlestick);
+
+    // Spring Forward (2026-03-08): Fri 2026-03-06 (EST UTC-5) -> Mon 2026-03-09 (EDT UTC-4)
+    // Fall Back (2026-11-01):      Fri 2026-10-30 (EDT UTC-4) -> Mon 2026-11-02 (EST UTC-5)
+    let d_spring_fri = e03_date("2026-03-06");
+    let d_spring_mon = e03_date("2026-03-09");
+    let d_fall_fri = e03_date("2026-10-30");
+    let d_fall_mon = e03_date("2026-11-02");
+
+    let boundaries = vec![
+        // Fri 2026-03-06 (EST = UTC-5): Pre 09:00-14:28, OpenAuc 14:28-14:30, RTH 14:30-21:00, CloseAuc 21:00-21:05, Post 21:05-01:00+1
+        ResampleBoundary::new(e03_utc(2026, 3, 6, 9, 0), e03_utc(2026, 3, 6, 14, 28), 1)
+            .with_trading_date(d_spring_fri)
+            .with_segment(SessionSegment::PreMarket),
+        ResampleBoundary::new(e03_utc(2026, 3, 6, 14, 28), e03_utc(2026, 3, 6, 14, 30), 1)
+            .with_trading_date(d_spring_fri)
+            .with_segment(SessionSegment::Auction),
+        ResampleBoundary::new(e03_utc(2026, 3, 6, 14, 30), e03_utc(2026, 3, 6, 21, 0), 1)
+            .with_trading_date(d_spring_fri)
+            .with_segment(SessionSegment::Regular),
+        ResampleBoundary::new(e03_utc(2026, 3, 6, 21, 0), e03_utc(2026, 3, 6, 21, 5), 1)
+            .with_trading_date(d_spring_fri)
+            .with_segment(SessionSegment::Auction),
+        ResampleBoundary::new(e03_utc(2026, 3, 6, 21, 5), e03_utc(2026, 3, 7, 1, 0), 1)
+            .with_trading_date(d_spring_fri)
+            .with_segment(SessionSegment::PostMarket),
+        // Mon 2026-03-09 (EDT = UTC-4): Pre 08:00-13:30, RTH 13:30-20:00, Post 20:00-00:00+1
+        ResampleBoundary::new(e03_utc(2026, 3, 9, 8, 0), e03_utc(2026, 3, 9, 13, 30), 2)
+            .with_trading_date(d_spring_mon)
+            .with_segment(SessionSegment::PreMarket),
+        ResampleBoundary::new(e03_utc(2026, 3, 9, 13, 30), e03_utc(2026, 3, 9, 20, 0), 2)
+            .with_trading_date(d_spring_mon)
+            .with_segment(SessionSegment::Regular),
+        ResampleBoundary::new(e03_utc(2026, 3, 9, 20, 0), e03_utc(2026, 3, 10, 0, 0), 2)
+            .with_trading_date(d_spring_mon)
+            .with_segment(SessionSegment::PostMarket),
+        // Fri 2026-10-30 (EDT = UTC-4): RTH 13:30-20:00
+        ResampleBoundary::new(
+            e03_utc(2026, 10, 30, 13, 30),
+            e03_utc(2026, 10, 30, 20, 0),
+            3,
+        )
+        .with_trading_date(d_fall_fri)
+        .with_segment(SessionSegment::Regular),
+        // Mon 2026-11-02 (EST = UTC-5): RTH 14:30-21:00
+        ResampleBoundary::new(e03_utc(2026, 11, 2, 14, 30), e03_utc(2026, 11, 2, 21, 0), 4)
+            .with_trading_date(d_fall_mon)
+            .with_segment(SessionSegment::Regular),
+    ];
+
+    let rows: &[(i64, f64, f64)] = &[
+        // Fri 2026-03-06
+        (e03_utc(2026, 3, 6, 13, 0), 99.0, 5.0), // PreMarket
+        (e03_utc(2026, 3, 6, 14, 29), 99.5, 10.0), // Opening Auction
+        (e03_utc(2026, 3, 6, 14, 30), 100.0, 20.0), // RTH bar 1
+        (e03_utc(2026, 3, 6, 20, 45), 105.0, 30.0), // RTH last 30m bucket [20:30, 21:00)
+        (e03_utc(2026, 3, 6, 21, 2), 106.0, 15.0), // Closing Auction
+        (e03_utc(2026, 3, 6, 21, 30), 107.0, 7.0), // PostMarket
+        // Weekend stray row (closed exchange)
+        (e03_utc(2026, 3, 8, 12, 0), 999.0, 999.0),
+        // Mon 2026-03-09 (EDT: 09:30 NY = 13:30 UTC!)
+        (e03_utc(2026, 3, 9, 12, 0), 108.0, 8.0), // PreMarket
+        (e03_utc(2026, 3, 9, 13, 30), 110.0, 25.0), // RTH open
+        (e03_utc(2026, 3, 9, 19, 45), 115.0, 35.0), // RTH last 30m bucket [19:30, 20:00)
+        // Fri 2026-10-30 (EDT: 09:30 NY = 13:30 UTC)
+        (e03_utc(2026, 10, 30, 13, 30), 200.0, 40.0),
+        (e03_utc(2026, 10, 30, 19, 35), 205.0, 45.0),
+        // Mon 2026-11-02 (EST: 09:30 NY = 14:30 UTC)
+        (e03_utc(2026, 11, 2, 14, 30), 210.0, 50.0),
+        (e03_utc(2026, 11, 2, 20, 35), 215.0, 55.0),
+    ];
+    let ts: Vec<f64> = rows.iter().map(|&(t, _, _)| t as f64).collect();
+    let px: Vec<f64> = rows.iter().map(|&(_, p, _)| p).collect();
+    let vol: Vec<f64> = rows.iter().map(|&(_, _, v)| v).collect();
+    engine
+        .set_series_data(source, &ts, &px, &px, &px, &px)
+        .unwrap();
+    engine
+        .set_series_data(volume, &ts, &vol, &vol, &vol, &vol)
+        .unwrap();
+
+    engine
+        .configure_resampled_series(
+            source,
+            Some(volume),
+            rth_1h,
+            None,
+            ResampleOptions::intraday(3_600, boundaries.clone()),
+        )
+        .unwrap();
+    engine
+        .configure_resampled_series(
+            source,
+            Some(volume),
+            eth_1h,
+            None,
+            ResampleOptions {
+                session_filter: SessionFilter::extended(),
+                ..ResampleOptions::intraday(3_600, boundaries.clone())
+            },
+        )
+        .unwrap();
+    engine
+        .configure_resampled_series(
+            source,
+            Some(volume),
+            rth_daily,
+            None,
+            ResampleOptions::daily(boundaries.clone()),
+        )
+        .unwrap();
+    engine
+        .configure_resampled_series(
+            source,
+            Some(volume),
+            rth_auctions_daily,
+            None,
+            ResampleOptions {
+                session_filter: SessionFilter::regular().with_auctions(true),
+                ..ResampleOptions::daily(boundaries.clone())
+            },
+        )
+        .unwrap();
+    engine
+        .configure_resampled_series(
+            source,
+            Some(volume),
+            monthly_target,
+            None,
+            ResampleOptions::monthly(boundaries.clone()),
+        )
+        .unwrap();
+
+    // RTH 1H alignment across BOTH DST transitions:
+    let rth_bars = engine.resampled_bars(rth_1h).unwrap();
+    assert_eq!(rth_bars.len(), 8);
+    // Spring Fri EST: [14:30, 15:30) and clamped [20:30, 21:00)
+    assert_eq!(
+        (rth_bars[0].start_time, rth_bars[0].end_time),
+        (e03_utc(2026, 3, 6, 14, 30), e03_utc(2026, 3, 6, 15, 30))
+    );
+    assert_eq!(
+        (rth_bars[1].start_time, rth_bars[1].end_time),
+        (e03_utc(2026, 3, 6, 20, 30), e03_utc(2026, 3, 6, 21, 0))
+    );
+    // Spring Mon EDT: shifted 1h earlier in UTC -> [13:30, 14:30) and [19:30, 20:00)
+    assert_eq!(
+        (rth_bars[2].start_time, rth_bars[2].end_time),
+        (e03_utc(2026, 3, 9, 13, 30), e03_utc(2026, 3, 9, 14, 30))
+    );
+    assert_eq!(
+        (rth_bars[3].start_time, rth_bars[3].end_time),
+        (e03_utc(2026, 3, 9, 19, 30), e03_utc(2026, 3, 9, 20, 0))
+    );
+    // Fall Fri EDT: [13:30, 14:30) and [19:30, 20:00)
+    assert_eq!(
+        (rth_bars[4].start_time, rth_bars[4].end_time),
+        (e03_utc(2026, 10, 30, 13, 30), e03_utc(2026, 10, 30, 14, 30))
+    );
+    assert_eq!(
+        (rth_bars[5].start_time, rth_bars[5].end_time),
+        (e03_utc(2026, 10, 30, 19, 30), e03_utc(2026, 10, 30, 20, 0))
+    );
+    // Fall Mon EST: shifted 1h later in UTC -> [14:30, 15:30) and [20:30, 21:00)
+    assert_eq!(
+        (rth_bars[6].start_time, rth_bars[6].end_time),
+        (e03_utc(2026, 11, 2, 14, 30), e03_utc(2026, 11, 2, 15, 30))
+    );
+    assert_eq!(
+        (rth_bars[7].start_time, rth_bars[7].end_time),
+        (e03_utc(2026, 11, 2, 20, 30), e03_utc(2026, 11, 2, 21, 0))
+    );
+    // Weekend stray row 999.0 is excluded.
+    assert!(rth_bars.iter().all(|b| b.high < 500.0));
+
+    // ETH includes PreMarket + Regular + PostMarket, excludes Auctions and Weekend!
+    let eth_bars = engine.resampled_bars(eth_1h).unwrap();
+    assert_eq!(eth_bars.len(), 11, "8 RTH + 2 PreMarket + 1 PostMarket");
+    assert_eq!(eth_bars[0].segment, SessionSegment::PreMarket);
+    assert_eq!(eth_bars[0].open, 99.0);
+    assert!(
+        eth_bars
+            .iter()
+            .all(|b| b.segment != SessionSegment::Auction)
+    );
+
+    // Daily RTH vs Daily RTH+Auctions:
+    let d_rth = engine.resampled_bars(rth_daily).unwrap();
+    let d_auc = engine.resampled_bars(rth_auctions_daily).unwrap();
+    assert_eq!(
+        (d_rth[0].open, d_rth[0].close, d_rth[0].volume),
+        (100.0, 105.0, 50.0)
+    );
+    assert_eq!(
+        (
+            d_auc[0].open,
+            d_auc[0].close,
+            d_auc[0].volume,
+            d_auc[0].start_time,
+            d_auc[0].end_time
+        ),
+        (
+            99.5,
+            106.0,
+            75.0,
+            e03_utc(2026, 3, 6, 14, 28),
+            e03_utc(2026, 3, 6, 21, 5)
+        )
+    );
+
+    // Monthly: Mar (2026-03-06 + 2026-03-09), Oct (2026-10-30), Nov (2026-11-02).
+    let monthly = engine.resampled_bars(monthly_target).unwrap();
+    assert_eq!(monthly.len(), 3);
+    assert_eq!((monthly[0].open, monthly[0].close), (100.0, 115.0));
+    assert_eq!((monthly[1].open, monthly[1].close), (200.0, 205.0));
+    assert_eq!((monthly[2].open, monthly[2].close), (210.0, 215.0));
+
+    // Profiles & VWAP honor SessionFilter identically (RTH vs RTH+Auctions vs Extended).
+    let src = ProfileSource::Candles {
+        price_series: source,
+        volume_series: volume,
+    };
+    let prof_rth = engine
+        .periodic_volume_profiles_filtered(
+            src,
+            &boundaries,
+            SessionFilter::regular(),
+            0.5,
+            16,
+            70.0,
+        )
+        .unwrap();
+    let prof_auc = engine
+        .periodic_volume_profiles_filtered(
+            src,
+            &boundaries,
+            SessionFilter::regular().with_auctions(true),
+            0.5,
+            16,
+            70.0,
+        )
+        .unwrap();
+    let prof_eth = engine
+        .periodic_volume_profiles_filtered(
+            src,
+            &boundaries,
+            SessionFilter::extended(),
+            0.5,
+            16,
+            70.0,
+        )
+        .unwrap();
+    assert_eq!(prof_rth[0].total_volume, 50.0);
+    assert_eq!(prof_rth[0].trading_date, Some(d_spring_fri));
+    assert_eq!(prof_auc[0].total_volume, 75.0);
+    assert_eq!(prof_eth[0].total_volume, 62.0); // 5 + 20 + 30 + 7 (excludes auctions 10 + 15)
+}
+
+#[test]
+fn e03_holiday_early_close_and_open_session_gap_vs_closed_exchange() {
+    let mut engine = ChartEngine::new(900.0, 500.0, 1.0);
+    let source = engine.add_series(SeriesKind::Candlestick);
+    let ws_target = engine.add_series(SeriesKind::Candlestick);
+    let cf_target = engine.add_series(SeriesKind::Candlestick);
+    let confirmed_target = engine.add_series(SeriesKind::Candlestick);
+
+    // Thanksgiving week 2026 (EST = UTC-5):
+    // Wed 2026-11-25: full RTH 14:30-21:00 UTC
+    // Thu 2026-11-26: HOLIDAY (closed — no boundary!)
+    // Fri 2026-11-27: EARLY CLOSE 14:30-18:00 UTC (09:30-13:00 EST)
+    // Mon 2026-11-30: full RTH 14:30-21:00 UTC
+    let boundaries = vec![
+        ResampleBoundary::new(
+            e03_utc(2026, 11, 25, 14, 30),
+            e03_utc(2026, 11, 25, 21, 0),
+            1,
+        )
+        .with_trading_date(e03_date("2026-11-25")),
+        ResampleBoundary::new(
+            e03_utc(2026, 11, 27, 14, 30),
+            e03_utc(2026, 11, 27, 18, 0),
+            2,
+        )
+        .with_trading_date(e03_date("2026-11-27")),
+        ResampleBoundary::new(
+            e03_utc(2026, 11, 30, 14, 30),
+            e03_utc(2026, 11, 30, 21, 0),
+            3,
+        )
+        .with_trading_date(e03_date("2026-11-30")),
+    ];
+
+    // On Wed: bars at 14:30 and 16:30 (MISSING open-session hour 15:30-16:30!).
+    // On Thu (holiday): stray row at 15:00 (must be excluded as closed exchange).
+    // On Fri (early close): bars at 14:30 and 17:45 (inside clamped [17:30, 18:00)), plus stray row at 18:05 after close.
+    // On Mon: bar at 14:30 (closes Friday's [17:30, 18:00) bucket!).
+    let rows: &[(i64, f64)] = &[
+        (e03_utc(2026, 11, 25, 14, 30), 100.0),
+        (e03_utc(2026, 11, 25, 16, 30), 102.0),
+        (e03_utc(2026, 11, 26, 15, 0), 999.0), // Holiday (closed)
+        (e03_utc(2026, 11, 27, 14, 30), 104.0),
+        (e03_utc(2026, 11, 27, 17, 45), 106.0), // Early-close final bucket [17:30, 18:00)
+        (e03_utc(2026, 11, 27, 18, 5), 888.0),  // Post early-close (closed)
+        (e03_utc(2026, 11, 30, 14, 30), 108.0),
+    ];
+    let ts: Vec<f64> = rows.iter().map(|&(t, _)| t as f64).collect();
+    let px: Vec<f64> = rows.iter().map(|&(_, p)| p).collect();
+    engine
+        .set_series_data(source, &ts, &px, &px, &px, &px)
+        .unwrap();
+
+    engine
+        .configure_resampled_series(
+            source,
+            None,
+            ws_target,
+            None,
+            ResampleOptions {
+                gap_policy: SessionGapPolicy::Whitespace,
+                ..ResampleOptions::intraday(3_600, boundaries.clone())
+            },
+        )
+        .unwrap();
+    engine
+        .configure_resampled_series(
+            source,
+            None,
+            cf_target,
+            None,
+            ResampleOptions {
+                gap_policy: SessionGapPolicy::CarryForward,
+                ..ResampleOptions::intraday(3_600, boundaries.clone())
+            },
+        )
+        .unwrap();
+    engine
+        .configure_resampled_series(
+            source,
+            None,
+            confirmed_target,
+            None,
+            ResampleOptions {
+                partial_bar_policy: PartialBarPolicy::ConfirmedOnly,
+                ..ResampleOptions::intraday(3_600, boundaries.clone())
+            },
+        )
+        .unwrap();
+
+    let ws_bars = engine.resampled_bars(ws_target).unwrap();
+    // Wed: 7 open 1h buckets (14:30..21:00, last is 20:30-21:00), Fri: 4 open buckets (14:30..18:00, last is 17:30-18:00), Mon: 1 bucket (14:30-15:30).
+    // ZERO buckets on Thursday holiday!
+    assert_eq!(ws_bars.len(), 7 + 4 + 1);
+    assert!(
+        ws_bars
+            .iter()
+            .all(|b| b.trading_date != Some(e03_date("2026-11-26"))),
+        "holiday must NEVER produce a bar even under Whitespace gap policy"
+    );
+    // Wed [15:30, 16:30) is an open-session gap (NaN whitespace).
+    assert_eq!(ws_bars[1].start_time, e03_utc(2026, 11, 25, 15, 30));
+    assert_eq!(ws_bars[1].end_time, e03_utc(2026, 11, 25, 16, 30));
+    assert!(ws_bars[1].is_gap);
+    assert_eq!(ws_bars[1].source_rows, 0);
+    assert!(ws_bars[1].close.is_nan());
+
+    // Friday early-close final bucket is clamped to 18:00 UTC (NOT 18:30!).
+    let fri_last = ws_bars
+        .iter()
+        .find(|b| b.start_time == e03_utc(2026, 11, 27, 17, 30))
+        .unwrap();
+    assert_eq!(fri_last.end_time, e03_utc(2026, 11, 27, 18, 0));
+    assert_eq!(fri_last.close, 106.0);
+    assert!(!fri_last.is_partial);
+
+    // CarryForward fills open-session gap [15:30, 16:30) with prior close 100.0, never holiday.
+    let cf_bars = engine.resampled_bars(cf_target).unwrap();
+    assert_eq!(cf_bars.len(), ws_bars.len());
+    assert!(cf_bars[1].is_gap);
+    assert_eq!(cf_bars[1].open, 100.0);
+    assert_eq!(cf_bars[1].close, 100.0);
+    assert_eq!(cf_bars[1].volume, 0.0);
+
+    // ConfirmedOnly withholds Monday's forming [14:30, 15:30) bucket (latest bar is Mon 14:30 < 15:30),
+    // while exposing Friday's early-close [17:30, 18:00) bucket!
+    let conf_bars = engine.resampled_bars(confirmed_target).unwrap();
+    assert_eq!(conf_bars.len(), 4); // Wed 14:30, Wed 16:30, Fri 14:30, Fri 17:30
+    assert_eq!(
+        conf_bars.last().unwrap().end_time,
+        e03_utc(2026, 11, 27, 18, 0)
+    );
+
+    // Direct timestamp classification distinguishes closed exchange vs open-no-data vs open-with-data.
+    assert_eq!(
+        engine
+            .classify_session_timestamp(
+                source,
+                &boundaries,
+                SessionFilter::regular(),
+                e03_utc(2026, 11, 26, 15, 0)
+            )
+            .unwrap(),
+        SessionTimestampStatus::Closed
+    );
+    assert_eq!(
+        engine
+            .classify_session_timestamp(
+                source,
+                &boundaries,
+                SessionFilter::regular(),
+                e03_utc(2026, 11, 27, 18, 5)
+            )
+            .unwrap(),
+        SessionTimestampStatus::Closed
+    );
+    assert!(matches!(
+        engine
+            .classify_session_timestamp(
+                source,
+                &boundaries,
+                SessionFilter::regular(),
+                e03_utc(2026, 11, 25, 15, 30)
+            )
+            .unwrap(),
+        SessionTimestampStatus::OpenNoData { session_id: 1, .. }
+    ));
+    assert!(matches!(
+        engine
+            .classify_session_timestamp(
+                source,
+                &boundaries,
+                SessionFilter::regular(),
+                e03_utc(2026, 11, 25, 14, 30)
+            )
+            .unwrap(),
+        SessionTimestampStatus::OpenWithData { session_id: 1, .. }
+    ));
+}
+
+#[test]
+fn e03_split_session_lunch_break_and_confirmed_mtf() {
+    let mut engine = ChartEngine::new(900.0, 500.0, 1.0);
+    let source = engine.add_series(SeriesKind::Candlestick);
+    let volume = engine.add_series(SeriesKind::Histogram);
+    let h1_target = engine.add_series(SeriesKind::Candlestick);
+    let daily_target = engine.add_series(SeriesKind::Candlestick);
+
+    // Tokyo Stock Exchange (JST = UTC+9):
+    // Day 1 (2026-01-15): Morning 00:00-02:30 UTC, Lunch 02:30-03:30 (CLOSED), Afternoon 03:30-06:00 UTC.
+    // Day 2 (2026-01-16): Morning 00:00-02:30 UTC.
+    let d1 = e03_date("2026-01-15");
+    let d2 = e03_date("2026-01-16");
+    let boundaries = vec![
+        ResampleBoundary::new(e03_utc(2026, 1, 15, 0, 0), e03_utc(2026, 1, 15, 2, 30), 501)
+            .with_trading_date(d1),
+        ResampleBoundary::new(e03_utc(2026, 1, 15, 3, 30), e03_utc(2026, 1, 15, 6, 0), 501)
+            .with_trading_date(d1),
+        ResampleBoundary::new(e03_utc(2026, 1, 16, 0, 0), e03_utc(2026, 1, 16, 2, 30), 502)
+            .with_trading_date(d2),
+    ];
+
+    let rows: &[(i64, f64, f64)] = &[
+        (e03_utc(2026, 1, 15, 0, 0), 100.0, 10.0), // Morning bucket 0 [00:00, 01:00)
+        (e03_utc(2026, 1, 15, 1, 0), 110.0, 10.0), // Morning bucket 1 [01:00, 02:00)
+        (e03_utc(2026, 1, 15, 2, 15), 120.0, 10.0), // Morning clamped bucket 2 [02:00, 02:30)
+        (e03_utc(2026, 1, 15, 2, 45), 999.0, 500.0), // LUNCH BREAK stray row (CLOSED)
+        (e03_utc(2026, 1, 15, 3, 30), 130.0, 10.0), // Afternoon bucket 3 [03:30, 04:30)
+        (e03_utc(2026, 1, 15, 5, 45), 140.0, 10.0), // Afternoon clamped bucket 4 [05:30, 06:00)
+        (e03_utc(2026, 1, 16, 0, 0), 200.0, 20.0), // Next trading day
+    ];
+    let ts: Vec<f64> = rows.iter().map(|&(t, _, _)| t as f64).collect();
+    let px: Vec<f64> = rows.iter().map(|&(_, p, _)| p).collect();
+    let vol: Vec<f64> = rows.iter().map(|&(_, _, v)| v).collect();
+    engine
+        .set_series_data(source, &ts, &px, &px, &px, &px)
+        .unwrap();
+    engine
+        .set_series_data(volume, &ts, &vol, &vol, &vol, &vol)
+        .unwrap();
+
+    engine
+        .configure_resampled_series(
+            source,
+            Some(volume),
+            h1_target,
+            None,
+            ResampleOptions {
+                gap_policy: SessionGapPolicy::Whitespace,
+                ..ResampleOptions::intraday(3_600, boundaries.clone())
+            },
+        )
+        .unwrap();
+    engine
+        .configure_resampled_series(
+            source,
+            Some(volume),
+            daily_target,
+            None,
+            ResampleOptions::daily(boundaries.clone()),
+        )
+        .unwrap();
+
+    // Intraday 1H: morning [00:00..01:00, 01:00..02:00, 02:00..02:30], NO lunch bar,
+    // afternoon [03:30..04:30, 04:30..05:30 (gap), 05:30..06:00], next day [00:00..01:00].
+    let h1 = engine.resampled_bars(h1_target).unwrap();
+    assert_eq!(h1.len(), 7);
+    assert_eq!(
+        (h1[2].start_time, h1[2].end_time),
+        (e03_utc(2026, 1, 15, 2, 0), e03_utc(2026, 1, 15, 2, 30))
+    );
+    assert_eq!(
+        (h1[3].start_time, h1[3].end_time),
+        (e03_utc(2026, 1, 15, 3, 30), e03_utc(2026, 1, 15, 4, 30))
+    );
+    assert!(h1[4].is_gap, "04:30-05:30 afternoon open-session gap");
+    assert_eq!(
+        (h1[5].start_time, h1[5].end_time),
+        (e03_utc(2026, 1, 15, 5, 30), e03_utc(2026, 1, 15, 6, 0))
+    );
+    assert!(h1.iter().all(|b| !b.high.is_finite() || b.high < 500.0));
+
+    // Daily merges morning + afternoon into ONE bar excluding lunch row.
+    let daily = engine.resampled_bars(daily_target).unwrap();
+    assert_eq!(daily.len(), 2);
+    assert_eq!(
+        (
+            daily[0].start_time,
+            daily[0].end_time,
+            daily[0].open,
+            daily[0].close,
+            daily[0].volume
+        ),
+        (
+            e03_utc(2026, 1, 15, 0, 0),
+            e03_utc(2026, 1, 15, 6, 0),
+            100.0,
+            140.0,
+            50.0
+        )
+    );
+
+    // Session VWAP stays continuous across lunch break (does NOT reset at 03:30) and resets on Day 2.
+    let vwap = engine
+        .periodic_vwap(&PeriodicVwapRequest {
+            source: ProfileSource::Candles {
+                price_series: source,
+                volume_series: volume,
+            },
+            boundaries: boundaries.clone(),
+            reset_period: VwapResetPeriod::Session,
+            session_filter: SessionFilter::regular(),
+            band_multiplier: 1.0,
+        })
+        .unwrap();
+    assert_eq!(vwap.len(), 2);
+    assert_eq!(
+        vwap[0].points.len(),
+        5,
+        "lunch row excluded, 5 valid day-1 bars"
+    );
+    // Equal volume 10 on prices 100,110,120,130,140 -> cumulative VWAP at 03:30 (4th point) = (100+110+120+130)/4 = 115.0.
+    assert!((vwap[0].points[3].vwap - 115.0).abs() < 1e-9);
+    assert!((vwap[0].points[4].vwap - 120.0).abs() < 1e-9);
+    assert!(
+        (vwap[1].points[0].vwap - 200.0).abs() < 1e-9,
+        "resets cleanly on day 2"
+    );
+
+    // Confirmed 1H calendar MTF SMA(2):
+    // Morning bucket 0 (100, end 01:00), bucket 1 (110, end 02:00) -> SMA(2)=105 confirmed at 02:00.
+    // Morning bucket 2 (120, end 02:30) -> SMA(2)=115 confirmed at 02:30, immediately visible at afternoon open 03:30!
+    let mtf = engine.add_mtf_indicator_with_config(
+        source,
+        MtfConfig::calendar_intraday(3_600, boundaries),
+        IndicatorKind::Sma { period: 2 },
+        None,
+    );
+    let (mtf_times, mtf_vals) = engine.data.series_data(mtf[0]).unwrap();
+    let value_at = |target_t: i64| -> Option<f64> {
+        mtf_times
+            .binary_search(&target_t)
+            .ok()
+            .map(|i| mtf_vals[3][i])
+    };
+    assert_eq!(
+        value_at(e03_utc(2026, 1, 15, 1, 0)),
+        None,
+        "bucket 1 not yet closed"
+    );
+    assert_eq!(value_at(e03_utc(2026, 1, 15, 2, 15)), Some(105.0));
+    assert_eq!(
+        value_at(e03_utc(2026, 1, 15, 3, 30)),
+        Some(115.0),
+        "clamped 02:00-02:30 confirmed by 03:30"
+    );
+    assert_eq!(
+        value_at(e03_utc(2026, 1, 16, 0, 0)),
+        Some(135.0),
+        "05:30-06:00 confirmed by next morning"
+    );
+}
+
+#[test]
+fn e03_overnight_future_assigned_to_following_trading_day_and_month_roll() {
+    let mut engine = ChartEngine::new(900.0, 500.0, 1.0);
+    let source = engine.add_series(SeriesKind::Candlestick);
+    let volume = engine.add_series(SeriesKind::Histogram);
+    let eth_daily = engine.add_series(SeriesKind::Candlestick);
+    let rth_daily = engine.add_series(SeriesKind::Candlestick);
+    let eth_weekly = engine.add_series(SeriesKind::Candlestick);
+    let eth_monthly = engine.add_series(SeriesKind::Candlestick);
+
+    // CME ES future:
+    // - Fri 2026-03-06 RTH (week of 2026-03-02)
+    // - Sun 2026-03-08 22:00 UTC (17:00 CDT) Overnight + Mon 2026-03-09 RTH -> BOTH assigned to trading_date 2026-03-09 (Monday, new week!)
+    // - Tue 2026-03-31 22:00 UTC Overnight + Wed 2026-04-01 RTH -> BOTH assigned to trading_date 2026-04-01 (April, new month!)
+    let d_fri = e03_date("2026-03-06");
+    let d_mon = e03_date("2026-03-09");
+    let d_apr1 = e03_date("2026-04-01");
+    let boundaries = vec![
+        ResampleBoundary::new(
+            e03_utc(2026, 3, 6, 14, 30),
+            e03_utc(2026, 3, 6, 21, 15),
+            9000,
+        )
+        .with_trading_date(d_fri)
+        .with_segment(SessionSegment::Regular),
+        ResampleBoundary::new(
+            e03_utc(2026, 3, 8, 22, 0),
+            e03_utc(2026, 3, 9, 13, 30),
+            9001,
+        )
+        .with_trading_date(d_mon)
+        .with_segment(SessionSegment::Overnight),
+        ResampleBoundary::new(
+            e03_utc(2026, 3, 9, 13, 30),
+            e03_utc(2026, 3, 9, 20, 15),
+            9001,
+        )
+        .with_trading_date(d_mon)
+        .with_segment(SessionSegment::Regular),
+        ResampleBoundary::new(
+            e03_utc(2026, 3, 31, 22, 0),
+            e03_utc(2026, 4, 1, 13, 30),
+            9002,
+        )
+        .with_trading_date(d_apr1)
+        .with_segment(SessionSegment::Overnight),
+        ResampleBoundary::new(
+            e03_utc(2026, 4, 1, 13, 30),
+            e03_utc(2026, 4, 1, 20, 15),
+            9002,
+        )
+        .with_trading_date(d_apr1)
+        .with_segment(SessionSegment::Regular),
+    ];
+
+    let rows: &[(i64, f64, f64)] = &[
+        (e03_utc(2026, 3, 6, 15, 0), 5_000.0, 100.0),  // Fri RTH
+        (e03_utc(2026, 3, 8, 22, 30), 5_020.0, 40.0),  // Sun evening Globex -> Mon 2026-03-09!
+        (e03_utc(2026, 3, 9, 14, 0), 5_060.0, 60.0),   // Mon RTH
+        (e03_utc(2026, 3, 31, 22, 30), 5_100.0, 50.0), // Mar 31 evening Globex -> Apr 1 2026-04-01!
+        (e03_utc(2026, 4, 1, 14, 0), 5_140.0, 50.0),   // Apr 1 RTH
+    ];
+    let ts: Vec<f64> = rows.iter().map(|&(t, _, _)| t as f64).collect();
+    let px: Vec<f64> = rows.iter().map(|&(_, p, _)| p).collect();
+    let vol: Vec<f64> = rows.iter().map(|&(_, _, v)| v).collect();
+    engine
+        .set_series_data(source, &ts, &px, &px, &px, &px)
+        .unwrap();
+    engine
+        .set_series_data(volume, &ts, &vol, &vol, &vol, &vol)
+        .unwrap();
+
+    engine
+        .configure_resampled_series(
+            source,
+            Some(volume),
+            eth_daily,
+            None,
+            ResampleOptions {
+                session_filter: SessionFilter::extended(),
+                ..ResampleOptions::daily(boundaries.clone())
+            },
+        )
+        .unwrap();
+    engine
+        .configure_resampled_series(
+            source,
+            Some(volume),
+            rth_daily,
+            None,
+            ResampleOptions::daily(boundaries.clone()),
+        )
+        .unwrap();
+    engine
+        .configure_resampled_series(
+            source,
+            Some(volume),
+            eth_weekly,
+            None,
+            ResampleOptions {
+                session_filter: SessionFilter::extended(),
+                ..ResampleOptions::weekly(boundaries.clone())
+            },
+        )
+        .unwrap();
+    engine
+        .configure_resampled_series(
+            source,
+            Some(volume),
+            eth_monthly,
+            None,
+            ResampleOptions {
+                session_filter: SessionFilter::extended(),
+                ..ResampleOptions::monthly(boundaries.clone())
+            },
+        )
+        .unwrap();
+
+    // ETH Daily: Sun 22:30 + Mon 14:00 combine into Mon 2026-03-09 daily bar!
+    let ed = engine.resampled_bars(eth_daily).unwrap();
+    assert_eq!(ed.len(), 3);
+    assert_eq!(ed[1].trading_date, Some(d_mon));
+    assert_eq!(
+        (ed[1].start_time, ed[1].end_time),
+        (e03_utc(2026, 3, 8, 22, 0), e03_utc(2026, 3, 9, 20, 15))
+    );
+    assert_eq!(
+        (ed[1].open, ed[1].close, ed[1].volume),
+        (5_020.0, 5_060.0, 100.0)
+    );
+
+    // RTH Daily excludes overnight rows!
+    let rd = engine.resampled_bars(rth_daily).unwrap();
+    assert_eq!(
+        (rd[1].open, rd[1].close, rd[1].volume),
+        (5_060.0, 5_060.0, 60.0)
+    );
+
+    // ETH Weekly: Sun evening (assigned to Mon 2026-03-09) starts week 2, NOT week 1!
+    let ew = engine.resampled_bars(eth_weekly).unwrap();
+    assert_eq!(ew.len(), 3);
+    assert_eq!(
+        (ew[0].open, ew[0].close, ew[0].volume),
+        (5_000.0, 5_000.0, 100.0)
+    );
+    assert_eq!(
+        (ew[1].open, ew[1].close, ew[1].volume),
+        (5_020.0, 5_060.0, 100.0)
+    );
+
+    // ETH Monthly: Mar 31 evening (assigned to Apr 1) joins April's monthly bar, NOT March!
+    let em = engine.resampled_bars(eth_monthly).unwrap();
+    assert_eq!(em.len(), 2);
+    assert_eq!(
+        (em[0].open, em[0].close, em[0].volume),
+        (5_000.0, 5_060.0, 200.0)
+    );
+    assert_eq!(
+        (em[1].open, em[1].close, em[1].volume),
+        (5_100.0, 5_140.0, 100.0)
+    );
+
+    // Session VWAP (Extended, Day reset) resets at Globex open, not 00:00 UTC!
+    let vwap = engine
+        .periodic_vwap(&PeriodicVwapRequest {
+            source: ProfileSource::Candles {
+                price_series: source,
+                volume_series: volume,
+            },
+            boundaries: boundaries.clone(),
+            reset_period: VwapResetPeriod::Day,
+            session_filter: SessionFilter::extended(),
+            band_multiplier: 1.0,
+        })
+        .unwrap();
+    assert_eq!(vwap.len(), 3);
+    assert_eq!(vwap[1].trading_date, Some(d_mon));
+    assert_eq!(vwap[1].points.len(), 2);
+    // (5020*40 + 5060*60) / 100 = 5044.0
+    assert!((vwap[1].points[1].vwap - 5_044.0).abs() < 1e-9);
+}
+
+#[test]
+fn e03_mtf_confirmed_vs_partial_policy_replay_and_persistence() {
+    let mut engine = ChartEngine::new(900.0, 500.0, 1.0);
+    let source = 0;
+    let d1 = e03_date("2026-03-09");
+    let d2 = e03_date("2026-03-10");
+    let boundaries = vec![
+        ResampleBoundary::new(e03_utc(2026, 3, 9, 13, 30), e03_utc(2026, 3, 9, 20, 0), 1)
+            .with_trading_date(d1),
+        ResampleBoundary::new(e03_utc(2026, 3, 10, 13, 30), e03_utc(2026, 3, 10, 20, 0), 2)
+            .with_trading_date(d2),
+    ];
+    let rows: &[(i64, f64)] = &[
+        (e03_utc(2026, 3, 9, 13, 30), 100.0),
+        (e03_utc(2026, 3, 9, 15, 0), 110.0),
+        (e03_utc(2026, 3, 10, 13, 30), 120.0),
+        (e03_utc(2026, 3, 10, 15, 0), 140.0),
+    ];
+    let ts: Vec<f64> = rows.iter().map(|&(t, _)| t as f64).collect();
+    let px: Vec<f64> = rows.iter().map(|&(_, p)| p).collect();
+    engine
+        .set_series_data(source, &ts, &px, &px, &px, &px)
+        .unwrap();
+
+    // Daily calendar MTF SMA(1) in ConfirmedOnly vs Include (developing partial) modes.
+    let confirmed = engine.add_mtf_indicator_with_config(
+        source,
+        MtfConfig::calendar_period(ResamplePeriod::Day, boundaries.clone())
+            .with_partial_bar_policy(PartialBarPolicy::ConfirmedOnly),
+        IndicatorKind::Sma { period: 1 },
+        None,
+    );
+    let partial = engine.add_mtf_indicator_with_config(
+        source,
+        MtfConfig::calendar_period(ResamplePeriod::Day, boundaries.clone())
+            .with_partial_bar_policy(PartialBarPolicy::Include),
+        IndicatorKind::Sma { period: 1 },
+        None,
+    );
+    assert_eq!(confirmed.len(), 1);
+    assert_eq!(partial.len(), 1);
+
+    // ConfirmedOnly: Day 1 (end 20:00) is NOT exposed during Day 1; it appears on Day 2 (110.0).
+    // Day 2 (end 20:00, latest bar 15:00) is partial -> NOT exposed anywhere!
+    let (conf_t, conf_v) = engine.data.series_data(confirmed[0]).unwrap();
+    assert_eq!(
+        conf_t,
+        &[e03_utc(2026, 3, 10, 13, 30), e03_utc(2026, 3, 10, 15, 0)]
+    );
+    assert_eq!(conf_v[3], &[110.0, 110.0]);
+    assert_eq!(engine.mtf_indicator_bars(confirmed[0]).unwrap().len(), 1);
+
+    // Include (developing): causal value at each LTF bar — zero lookahead!
+    let (part_t, part_v) = engine.data.series_data(partial[0]).unwrap();
+    assert_eq!(
+        part_t,
+        &[
+            e03_utc(2026, 3, 9, 13, 30),
+            e03_utc(2026, 3, 9, 15, 0),
+            e03_utc(2026, 3, 10, 13, 30),
+            e03_utc(2026, 3, 10, 15, 0),
+        ]
+    );
+    assert_eq!(part_v[3], &[100.0, 110.0, 120.0, 140.0]);
+    let part_bars = engine.mtf_indicator_bars(partial[0]).unwrap();
+    assert_eq!(part_bars.len(), 2);
+    assert!(!part_bars[0].is_partial);
+    assert!(part_bars[1].is_partial);
+
+    // Replay rewind proves developing partial MTF has strictly zero lookahead: rewinding to
+    // 2026-03-09 13:30 reproduces the exact value (100.0) seen at that bar before 15:00 arrived.
+    let _ = engine.set_replay_clock_micros(Some(e03_utc(2026, 3, 9, 13, 30) * 1_000_000));
+    assert!(engine.data.series_data(confirmed[0]).unwrap().1[3].is_empty());
+    assert_eq!(engine.data.series_data(partial[0]).unwrap().1[3], &[100.0]);
+    let _ = engine.set_replay_clock_micros(None);
+
+    // V2 persistence preserves calendar MTF schedule & partial-bar policy bit-for-bit!
+    let exported = engine.export_state_json().unwrap();
+    let mut restored = ChartEngine::new(900.0, 500.0, 1.0);
+    let _ = restored.import_state_json(&exported).unwrap();
+    let bindings = restored.indicator_bindings();
+    assert_eq!(bindings.len(), 2);
+    assert_eq!(
+        bindings[0].mtf_config.as_ref().unwrap().partial_bar_policy,
+        PartialBarPolicy::ConfirmedOnly
+    );
+    assert_eq!(
+        bindings[1].mtf_config.as_ref().unwrap().partial_bar_policy,
+        PartialBarPolicy::Include
+    );
+    // Feed same bars to restored source and verify identical outputs.
+    restored
+        .set_series_data(bindings[0].source, &ts, &px, &px, &px, &px)
+        .unwrap();
+    assert_eq!(
+        restored.data.series_data(bindings[0].outputs[0]).unwrap().1[3],
+        &[110.0, 110.0]
+    );
+    assert_eq!(
+        restored.data.series_data(bindings[1].outputs[0]).unwrap().1[3],
+        &[100.0, 110.0, 120.0, 140.0]
+    );
+}
+
+#[test]
+fn e03_display_timezone_and_session_zones_never_change_aggregation() {
+    let mut engine = ChartEngine::new(900.0, 500.0, 1.0);
+    let source = engine.add_series(SeriesKind::Candlestick);
+    let volume = engine.add_series(SeriesKind::Histogram);
+    let target = engine.add_series(SeriesKind::Candlestick);
+    let d1 = e03_date("2026-03-06");
+    let d2 = e03_date("2026-03-09");
+    let boundaries = vec![
+        ResampleBoundary::new(e03_utc(2026, 3, 6, 14, 30), e03_utc(2026, 3, 6, 21, 0), 1)
+            .with_trading_date(d1),
+        ResampleBoundary::new(e03_utc(2026, 3, 9, 13, 30), e03_utc(2026, 3, 9, 20, 0), 2)
+            .with_trading_date(d2),
+    ];
+    let rows: &[(i64, f64, f64)] = &[
+        (e03_utc(2026, 3, 6, 14, 30), 100.0, 10.0),
+        (e03_utc(2026, 3, 6, 15, 30), 104.0, 20.0),
+        (e03_utc(2026, 3, 9, 13, 30), 108.0, 30.0),
+        (e03_utc(2026, 3, 9, 14, 30), 112.0, 40.0),
+    ];
+    let ts: Vec<f64> = rows.iter().map(|&(t, _, _)| t as f64).collect();
+    let px: Vec<f64> = rows.iter().map(|&(_, p, _)| p).collect();
+    let vol: Vec<f64> = rows.iter().map(|&(_, _, v)| v).collect();
+    engine
+        .set_series_data(source, &ts, &px, &px, &px, &px)
+        .unwrap();
+    engine
+        .set_series_data(volume, &ts, &vol, &vol, &vol, &vol)
+        .unwrap();
+    engine
+        .configure_resampled_series(
+            source,
+            Some(volume),
+            target,
+            None,
+            ResampleOptions::intraday(3_600, boundaries.clone()),
+        )
+        .unwrap();
+    let mtf = engine.add_mtf_indicator_with_config(
+        source,
+        MtfConfig::calendar_intraday(3_600, boundaries.clone()),
+        IndicatorKind::Ema { period: 2 },
+        None,
+    );
+    let profile_src = ProfileSource::Candles {
+        price_series: source,
+        volume_series: volume,
+    };
+    let vwap_req = PeriodicVwapRequest {
+        source: profile_src,
+        boundaries: boundaries.clone(),
+        reset_period: VwapResetPeriod::Session,
+        session_filter: SessionFilter::regular(),
+        band_multiplier: 1.0,
+    };
+
+    let base_bars = engine.resampled_bars(target).unwrap().to_vec();
+    let base_mtf = engine.data.series_data(mtf[0]).unwrap().1[3].to_vec();
+    let base_prof = engine
+        .periodic_volume_profiles(profile_src, &boundaries, 0.5, 16, 70.0)
+        .unwrap();
+    let base_vwap = engine.periodic_vwap(&vwap_req).unwrap();
+
+    // Install visual session zones shading and cycle through multiple display time zones.
+    engine
+        .set_session_zones(SessionZonesConfig::default_killzones())
+        .unwrap();
+    for tz in [
+        "America/New_York",
+        "Asia/Tokyo",
+        "Europe/London",
+        "Pacific/Auckland",
+        "Etc/UTC",
+    ] {
+        engine
+            .apply_options(&format!(r#"{{"time_zone":"{tz}"}}"#))
+            .unwrap();
+        assert_eq!(engine.resampled_bars(target).unwrap(), base_bars.as_slice());
+        assert_eq!(
+            engine.data.series_data(mtf[0]).unwrap().1[3],
+            base_mtf.as_slice()
+        );
+        assert_eq!(
+            engine
+                .periodic_volume_profiles(profile_src, &boundaries, 0.5, 16, 70.0)
+                .unwrap(),
+            base_prof
+        );
+        assert_eq!(engine.periodic_vwap(&vwap_req).unwrap(), base_vwap);
+    }
+}
+
+#[test]
+fn e03_rejects_non_monotonic_trading_dates_and_invalid_mtf_configs_atomically() {
+    let mut engine = ChartEngine::new(900.0, 500.0, 1.0);
+    let source = engine.add_series(SeriesKind::Candlestick);
+    let target = engine.add_series(SeriesKind::Candlestick);
+    let bad_boundaries = vec![
+        ResampleBoundary::new(100, 200, 1).with_trading_date(e03_date("2026-03-10")),
+        ResampleBoundary::new(200, 300, 2).with_trading_date(e03_date("2026-03-09")),
+    ];
+    assert_eq!(
+        engine.configure_resampled_series(
+            source,
+            None,
+            target,
+            None,
+            ResampleOptions::daily(bad_boundaries.clone()),
+        ),
+        Err(ResampleError::InvalidBoundaries)
+    );
+    assert!(engine.resampled_bars(target).is_none());
+    assert!(
+        engine
+            .add_mtf_indicator_with_config(
+                source,
+                MtfConfig::calendar_period(ResamplePeriod::Day, bad_boundaries),
+                IndicatorKind::Sma { period: 2 },
+                None,
+            )
+            .is_empty()
+    );
+    assert!(
+        engine
+            .add_mtf_indicator_with_config(
+                source,
+                MtfConfig::calendar_intraday(0, vec![ResampleBoundary::new(0, 60, 1)]),
+                IndicatorKind::Sma { period: 2 },
+                None,
+            )
+            .is_empty()
+    );
+    assert!(serde_json::from_str::<TradingDate>("\"2026-02-30\"").is_err());
 }

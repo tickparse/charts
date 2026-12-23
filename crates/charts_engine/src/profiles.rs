@@ -12,9 +12,12 @@ use charts_indicators::volume_profile::{
 use charts_render::color::Color;
 use serde::{Deserialize, Serialize};
 
+use crate::resampling::{
+    CalendarGroupKey, boundary_day_key, boundary_month_key, boundary_week_key, filter_boundaries,
+};
 use crate::{
     AggressorSide, ChartEngine, DrawingId, NativePrimitiveId, ResampleBoundary, SeriesId,
-    SeriesKind,
+    SeriesKind, SessionFilter, TradingDate,
 };
 
 pub const MAX_PROFILE_PERIODS: usize = 5_000;
@@ -31,6 +34,16 @@ enum DevelopingMode {
     Omit,
     Full,
     Sampled(usize),
+}
+
+struct PeriodicProfileQuery<'a> {
+    source: ProfileSource,
+    boundaries: &'a [ResampleBoundary],
+    session_filter: SessionFilter,
+    tick_size: f64,
+    row_count: usize,
+    value_area_percent: f64,
+    developing_mode: DevelopingMode,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,6 +63,8 @@ pub struct PeriodicProfilePresentationRequest {
     pub tick_size: f64,
     pub row_count: usize,
     pub value_area_percent: f64,
+    #[serde(default)]
+    pub session_filter: SessionFilter,
 }
 
 impl PeriodicProfilePresentationRequest {
@@ -58,9 +73,9 @@ impl PeriodicProfilePresentationRequest {
             ProfileSource::Tape { .. } => MAX_PROFILE_ROWS,
             ProfileSource::Candles { .. } => self.row_count,
         };
-        let groups = usize::from(!self.boundaries.is_empty())
-            + self
-                .boundaries
+        let active = filter_boundaries(&self.boundaries, self.session_filter);
+        let groups = usize::from(!active.is_empty())
+            + active
                 .windows(2)
                 .filter(|pair| pair[0].session_id != pair[1].session_id)
                 .count();
@@ -196,6 +211,8 @@ pub struct ProfileSnapshot {
     pub start_timestamp_micros: i64,
     pub end_timestamp_micros: i64,
     pub session_id: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trading_date: Option<TradingDate>,
     pub tick_size: f64,
     pub rows: Vec<ProfileRowSnapshot>,
     pub total_volume: f64,
@@ -233,6 +250,8 @@ pub struct TpoRequest {
     pub tick_size: f64,
     pub value_area_percent: f64,
     pub initial_balance_periods: u16,
+    #[serde(default)]
+    pub session_filter: SessionFilter,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -248,6 +267,8 @@ pub struct TpoRowSnapshot {
 #[serde(rename_all = "camelCase")]
 pub struct TpoSnapshot {
     pub session_id: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trading_date: Option<TradingDate>,
     pub start_timestamp_micros: i64,
     pub end_timestamp_micros: i64,
     pub rows: Vec<TpoRowSnapshot>,
@@ -265,6 +286,46 @@ pub struct AnchoredVwapPoint {
     pub vwap: f64,
     pub upper_band: f64,
     pub lower_band: f64,
+}
+
+/// Reset cadence for host-boundary-driven session/calendar VWAP calculations.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VwapResetPeriod {
+    /// Reset VWAP at each session (`session_id` group).
+    #[default]
+    Session,
+    /// Reset VWAP at each exchange trading day (`trading_date`, falling back to `session_id`).
+    Day,
+    /// Reset VWAP at each Monday-anchored trading week.
+    Week,
+    /// Reset VWAP at each trading month.
+    Month,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PeriodicVwapRequest {
+    pub source: ProfileSource,
+    pub boundaries: Vec<ResampleBoundary>,
+    #[serde(default)]
+    pub reset_period: VwapResetPeriod,
+    #[serde(default)]
+    pub session_filter: SessionFilter,
+    pub band_multiplier: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PeriodicVwapBucket {
+    /// Effective bucket start time (inclusive UTC seconds).
+    pub start_time: i64,
+    /// Effective bucket close time (exclusive UTC seconds).
+    pub end_time: i64,
+    pub session_id: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trading_date: Option<TradingDate>,
+    pub points: Vec<AnchoredVwapPoint>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -371,6 +432,7 @@ impl ChartEngine {
             self.periodic_volume_profiles_for_frame_developing(
                 request.source,
                 &request.boundaries,
+                request.session_filter,
                 request.tick_size,
                 request.row_count,
                 request.value_area_percent,
@@ -379,6 +441,7 @@ impl ChartEngine {
             self.periodic_volume_profiles_for_frame(
                 request.source,
                 &request.boundaries,
+                request.session_filter,
                 request.tick_size,
                 request.row_count,
                 request.value_area_percent,
@@ -657,80 +720,111 @@ impl ChartEngine {
         row_count: usize,
         value_area_percent: f64,
     ) -> Result<Vec<ProfileSnapshot>, ProfileError> {
-        self.periodic_volume_profiles_impl(
+        self.periodic_volume_profiles_filtered(
             source,
             boundaries,
+            SessionFilter::default(),
             tick_size,
             row_count,
             value_area_percent,
-            DevelopingMode::Full,
         )
+    }
+
+    pub fn periodic_volume_profiles_filtered(
+        &self,
+        source: ProfileSource,
+        boundaries: &[ResampleBoundary],
+        session_filter: SessionFilter,
+        tick_size: f64,
+        row_count: usize,
+        value_area_percent: f64,
+    ) -> Result<Vec<ProfileSnapshot>, ProfileError> {
+        self.periodic_volume_profiles_impl(PeriodicProfileQuery {
+            source,
+            boundaries,
+            session_filter,
+            tick_size,
+            row_count,
+            value_area_percent,
+            developing_mode: DevelopingMode::Full,
+        })
     }
 
     pub(crate) fn periodic_volume_profiles_for_frame(
         &self,
         source: ProfileSource,
         boundaries: &[ResampleBoundary],
+        session_filter: SessionFilter,
         tick_size: f64,
         row_count: usize,
         value_area_percent: f64,
     ) -> Result<Vec<ProfileSnapshot>, ProfileError> {
-        self.periodic_volume_profiles_impl(
+        self.periodic_volume_profiles_impl(PeriodicProfileQuery {
             source,
             boundaries,
+            session_filter,
             tick_size,
             row_count,
             value_area_percent,
-            DevelopingMode::Omit,
-        )
+            developing_mode: DevelopingMode::Omit,
+        })
     }
 
     pub(crate) fn periodic_volume_profiles_for_frame_developing(
         &self,
         source: ProfileSource,
         boundaries: &[ResampleBoundary],
+        session_filter: SessionFilter,
         tick_size: f64,
         row_count: usize,
         value_area_percent: f64,
     ) -> Result<Vec<ProfileSnapshot>, ProfileError> {
-        self.periodic_volume_profiles_impl(
+        self.periodic_volume_profiles_impl(PeriodicProfileQuery {
             source,
             boundaries,
+            session_filter,
             tick_size,
             row_count,
             value_area_percent,
-            DevelopingMode::Sampled(MAX_PERIODIC_DEVELOPING_POINTS),
-        )
+            developing_mode: DevelopingMode::Sampled(MAX_PERIODIC_DEVELOPING_POINTS),
+        })
     }
 
     fn periodic_volume_profiles_impl(
         &self,
-        source: ProfileSource,
-        boundaries: &[ResampleBoundary],
-        tick_size: f64,
-        row_count: usize,
-        value_area_percent: f64,
-        developing_mode: DevelopingMode,
+        query: PeriodicProfileQuery<'_>,
     ) -> Result<Vec<ProfileSnapshot>, ProfileError> {
-        if boundaries.is_empty()
-            || boundaries.len() > MAX_PROFILE_PERIODS
-            || boundaries.iter().any(|b| {
-                b.start_time >= b.end_time
-                    || b.start_time.checked_mul(1_000_000).is_none()
-                    || b.end_time.checked_mul(1_000_000).is_none()
-            })
-            || boundaries
-                .windows(2)
-                .any(|pair| pair[0].end_time > pair[1].start_time)
-        {
+        let PeriodicProfileQuery {
+            source,
+            boundaries,
+            session_filter,
+            tick_size,
+            row_count,
+            value_area_percent,
+            developing_mode,
+        } = query;
+        if !valid_tpo_boundaries(boundaries) {
             return Err(ProfileError::InvalidRequest);
+        }
+        let active = filter_boundaries(boundaries, session_filter);
+        if active.is_empty() {
+            validate_profile_request(&ProfileRequest {
+                source,
+                start_timestamp_micros: boundaries[0].start_time * 1_000_000,
+                end_timestamp_micros: boundaries[0].end_time * 1_000_000,
+                tick_size,
+                row_count,
+                value_area_percent,
+            })?;
+            self.validate_profile_source(source)?;
+            return Ok(Vec::new());
         }
         let developing_total_limit = match developing_mode {
             DevelopingMode::Sampled(limit) => Some(limit),
             _ => None,
         };
         let include_developing = !matches!(developing_mode, DevelopingMode::Omit);
-        let group_count = 1 + boundaries
+        let group_count = 1 + active
             .windows(2)
             .filter(|pair| pair[0].session_id != pair[1].session_id)
             .count();
@@ -738,18 +832,18 @@ impl ChartEngine {
         if developing_sample_limit == Some(0) {
             return Err(ProfileError::LimitExceeded);
         }
-        let mut profiles = Vec::with_capacity(boundaries.len());
+        let mut profiles = Vec::with_capacity(active.len());
         let mut total_rows = 0usize;
         let mut total_developing = 0usize;
         let mut group_start = 0;
-        while group_start < boundaries.len() {
+        while group_start < active.len() {
             let mut group_end = group_start + 1;
-            while group_end < boundaries.len()
-                && boundaries[group_end].session_id == boundaries[group_start].session_id
+            while group_end < active.len()
+                && active[group_end].session_id == active[group_start].session_id
             {
                 group_end += 1;
             }
-            let segments = &boundaries[group_start..group_end];
+            let segments = &active[group_start..group_end];
             let mut profile = self.volume_profile_snapshot_segments_impl(
                 &ProfileRequest {
                     source,
@@ -775,6 +869,7 @@ impl ChartEngine {
                 return Err(ProfileError::LimitExceeded);
             }
             profile.session_id = segments[0].session_id;
+            profile.trading_date = segments[0].trading_date;
             profiles.push(profile);
             group_start = group_end;
         }
@@ -906,9 +1001,29 @@ impl ChartEngine {
         row_count: usize,
         value_area_percent: f64,
     ) -> Result<Vec<NakedProfileLevel>, ProfileError> {
+        self.periodic_naked_profile_levels_filtered(
+            source,
+            boundaries,
+            SessionFilter::default(),
+            tick_size,
+            row_count,
+            value_area_percent,
+        )
+    }
+
+    pub fn periodic_naked_profile_levels_filtered(
+        &self,
+        source: ProfileSource,
+        boundaries: &[ResampleBoundary],
+        session_filter: SessionFilter,
+        tick_size: f64,
+        row_count: usize,
+        value_area_percent: f64,
+    ) -> Result<Vec<NakedProfileLevel>, ProfileError> {
         let profiles = self.periodic_volume_profiles_for_frame(
             source,
             boundaries,
+            session_filter,
             tick_size,
             row_count,
             value_area_percent,
@@ -930,10 +1045,11 @@ impl ChartEngine {
             .data
             .series_data(request.price_series)
             .ok_or(ProfileError::UnknownSource)?;
-        let mut output = Vec::with_capacity(request.boundaries.len());
+        let active = filter_boundaries(&request.boundaries, request.session_filter);
+        let mut output = Vec::with_capacity(active.len());
         let mut total_rows = 0usize;
         let mut total_cells = 0usize;
-        for group in tpo_session_groups(&request.boundaries) {
+        for group in tpo_session_groups(&active) {
             let mut cells = MAX_TPO_TOTAL_CELLS - total_cells;
             let snapshot = tpo_session(times, values, group, &rules, &mut cells)?;
             total_cells = MAX_TPO_TOTAL_CELLS - cells;
@@ -944,6 +1060,129 @@ impl ChartEngine {
             output.push(snapshot);
         }
         Ok(output)
+    }
+
+    /// Compute session- or calendar-reset VWAP (with optional standard-deviation bands) over
+    /// host-resolved trading windows. Resets strictly on session, trading day, week, or month
+    /// boundaries while excluding closed-exchange intervals (lunch breaks, weekends, holidays,
+    /// and filtered segments).
+    pub fn periodic_vwap(
+        &self,
+        request: &PeriodicVwapRequest,
+    ) -> Result<Vec<PeriodicVwapBucket>, ProfileError> {
+        if !valid_tpo_boundaries(&request.boundaries)
+            || !request.band_multiplier.is_finite()
+            || request.band_multiplier < 0.0
+        {
+            return Err(ProfileError::InvalidRequest);
+        }
+        self.validate_profile_source(request.source)?;
+        let active = filter_boundaries(&request.boundaries, request.session_filter);
+        if active.is_empty() {
+            return Ok(Vec::new());
+        }
+        let key_of = |boundary: &ResampleBoundary| match request.reset_period {
+            VwapResetPeriod::Session => CalendarGroupKey::Session(boundary.session_id),
+            VwapResetPeriod::Day => boundary_day_key(boundary),
+            VwapResetPeriod::Week => boundary_week_key(boundary),
+            VwapResetPeriod::Month => boundary_month_key(boundary),
+        };
+        let mut buckets = Vec::new();
+        let mut total_points = 0usize;
+        let mut group_start = 0usize;
+        while group_start < active.len() {
+            let key = key_of(&active[group_start]);
+            let mut group_end = group_start + 1;
+            while group_end < active.len() && key_of(&active[group_end]) == key {
+                group_end += 1;
+            }
+            let segments = &active[group_start..group_end];
+            group_start = group_end;
+            let start_time = segments[0].start_time;
+            let end_time = segments[segments.len() - 1].end_time;
+            let start_micros = start_time * 1_000_000;
+            let end_micros = end_time * 1_000_000;
+            let mut weighted = 0.0;
+            let mut weight = 0.0;
+            let mut weighted_square = 0.0;
+            let mut points = Vec::new();
+            let mut push =
+                |timestamp_micros: i64, price: f64, volume: f64| -> Result<(), ProfileError> {
+                    if price.is_finite() && volume.is_finite() && volume > 0.0 {
+                        if total_points >= MAX_PROFILE_DEVELOPING_POINTS {
+                            return Err(ProfileError::LimitExceeded);
+                        }
+                        weighted += price * volume;
+                        weighted_square += price * price * volume;
+                        weight += volume;
+                        let vwap = weighted / weight;
+                        let deviation = (weighted_square / weight - vwap * vwap).max(0.0).sqrt();
+                        points.push(AnchoredVwapPoint {
+                            timestamp_micros,
+                            vwap,
+                            upper_band: vwap + deviation * request.band_multiplier,
+                            lower_band: vwap - deviation * request.band_multiplier,
+                        });
+                        total_points += 1;
+                    }
+                    Ok(())
+                };
+            match request.source {
+                ProfileSource::Tape { stream_id } => {
+                    for (trade, _) in self
+                        .trade_stream(stream_id)
+                        .ok_or(ProfileError::UnknownSource)?
+                        .classified_trades()
+                        .filter(|(trade, _)| {
+                            trade.timestamp_micros >= start_micros
+                                && trade.timestamp_micros < end_micros
+                                && timestamp_in_profile_segments(
+                                    trade.timestamp_micros,
+                                    Some(segments),
+                                )
+                        })
+                    {
+                        push(trade.timestamp_micros, trade.price, trade.volume)?;
+                    }
+                }
+                ProfileSource::Candles {
+                    price_series,
+                    volume_series,
+                } => {
+                    let (times, prices) = self
+                        .data
+                        .series_data(price_series)
+                        .ok_or(ProfileError::UnknownSource)?;
+                    let (volume_times, volumes) = self
+                        .data
+                        .series_data(volume_series)
+                        .ok_or(ProfileError::UnknownSource)?;
+                    for seg in segments {
+                        let first = times.partition_point(|&time| time < seg.start_time);
+                        let finish = times.partition_point(|&time| time < seg.end_time);
+                        for row in first..finish {
+                            if let Ok(volume_row) = volume_times.binary_search(&times[row]) {
+                                let typical =
+                                    (prices[1][row] + prices[2][row] + prices[3][row]) / 3.0;
+                                push(
+                                    times[row].saturating_mul(1_000_000),
+                                    typical,
+                                    volumes[3][volume_row],
+                                )?;
+                            }
+                        }
+                    }
+                }
+            }
+            buckets.push(PeriodicVwapBucket {
+                start_time,
+                end_time,
+                session_id: segments[0].session_id,
+                trading_date: segments[0].trading_date,
+                points,
+            });
+        }
+        Ok(buckets)
     }
 
     pub fn anchored_vwap(
@@ -1334,18 +1573,32 @@ impl TpoRules {
     }
 }
 
-/// Ascending, non-overlapping boundaries whose microsecond bounds fit `i64`.
+/// Ascending, non-overlapping boundaries whose microsecond bounds fit `i64` and whose optional
+/// `trading_date`s are monotonically non-decreasing.
 pub(crate) fn valid_tpo_boundaries(boundaries: &[ResampleBoundary]) -> bool {
-    !boundaries.is_empty()
-        && boundaries.len() <= MAX_PROFILE_PERIODS
-        && boundaries.iter().all(|boundary| {
-            boundary.start_time < boundary.end_time
-                && boundary.start_time.checked_mul(1_000_000).is_some()
-                && boundary.end_time.checked_mul(1_000_000).is_some()
+    if boundaries.is_empty()
+        || boundaries.len() > MAX_PROFILE_PERIODS
+        || boundaries.iter().any(|boundary| {
+            boundary.start_time >= boundary.end_time
+                || boundary.start_time.checked_mul(1_000_000).is_none()
+                || boundary.end_time.checked_mul(1_000_000).is_none()
         })
-        && boundaries
+        || boundaries
             .windows(2)
-            .all(|pair| pair[0].end_time <= pair[1].start_time)
+            .any(|pair| pair[0].end_time > pair[1].start_time)
+    {
+        return false;
+    }
+    let mut last_date = None;
+    for boundary in boundaries {
+        if let Some(date) = boundary.trading_date {
+            if last_date.is_some_and(|prev| date < prev) {
+                return false;
+            }
+            last_date = Some(date);
+        }
+    }
+    true
 }
 
 /// Consecutive boundaries sharing one session ID form one profile.
@@ -1423,6 +1676,7 @@ pub(crate) fn tpo_session(
     let (poc, val, vah) = value_area_levels(&counts, rules.value_area_percent, rules.tick_size);
     Ok(TpoSnapshot {
         session_id: group[0].session_id,
+        trading_date: group[0].trading_date,
         start_timestamp_micros: group[0].start_time * 1_000_000,
         end_timestamp_micros: group[group.len() - 1].end_time * 1_000_000,
         rows: rows
@@ -1601,16 +1855,8 @@ mod tests {
             )
             .unwrap();
         let mut boundaries = vec![
-            ResampleBoundary {
-                start_time: 0,
-                end_time: 30,
-                session_id: 7,
-            },
-            ResampleBoundary {
-                start_time: 120,
-                end_time: 150,
-                session_id: 7,
-            },
+            ResampleBoundary::new(0, 30, 7),
+            ResampleBoundary::new(120, 150, 7),
         ];
         let merged = chart
             .periodic_volume_profiles(ProfileSource::Tape { stream_id }, &boundaries, 1.0, 8, 70.0)
@@ -1668,16 +1914,8 @@ mod tests {
                     volume_series,
                 },
                 &[
-                    ResampleBoundary {
-                        start_time: 0,
-                        end_time: 30,
-                        session_id: 1,
-                    },
-                    ResampleBoundary {
-                        start_time: 120,
-                        end_time: 150,
-                        session_id: 1,
-                    },
+                    ResampleBoundary::new(0, 30, 1),
+                    ResampleBoundary::new(120, 150, 1),
                 ],
                 1.0,
                 8,
@@ -1912,11 +2150,8 @@ mod tests {
         let profiles = chart
             .periodic_volume_profiles_for_frame_developing(
                 ProfileSource::Tape { stream_id },
-                &[ResampleBoundary {
-                    start_time: 0,
-                    end_time: 1,
-                    session_id: 1,
-                }],
+                &[ResampleBoundary::new(0, 1, 1)],
+                SessionFilter::default(),
                 1.0,
                 8,
                 70.0,
@@ -1936,31 +2171,20 @@ mod tests {
         let mut request = TpoRequest {
             price_series: source,
             boundaries: vec![
-                ResampleBoundary {
-                    start_time: 0,
-                    end_time: 120,
-                    session_id: 1,
-                },
-                ResampleBoundary {
-                    start_time: 60,
-                    end_time: 180,
-                    session_id: 2,
-                },
+                ResampleBoundary::new(0, 120, 1),
+                ResampleBoundary::new(60, 180, 2),
             ],
             period_seconds: 30,
             tick_size: 1.0,
             value_area_percent: 70.0,
             initial_balance_periods: 2,
+            session_filter: SessionFilter::default(),
         };
         assert_eq!(
             chart.tpo_profiles(&request),
             Err(ProfileError::InvalidRequest)
         );
-        request.boundaries[1] = ResampleBoundary {
-            start_time: 180,
-            end_time: 120,
-            session_id: 2,
-        };
+        request.boundaries[1] = ResampleBoundary::new(180, 120, 2);
         assert_eq!(
             chart.tpo_profiles(&request),
             Err(ProfileError::InvalidRequest)
@@ -1984,21 +2208,14 @@ mod tests {
         let mut request = TpoRequest {
             price_series: source,
             boundaries: vec![
-                ResampleBoundary {
-                    start_time: 0,
-                    end_time: 120,
-                    session_id: 7,
-                },
-                ResampleBoundary {
-                    start_time: 1_000,
-                    end_time: 1_120,
-                    session_id: 7,
-                },
+                ResampleBoundary::new(0, 120, 7),
+                ResampleBoundary::new(1_000, 1_120, 7),
             ],
             period_seconds: 60,
             tick_size: 1.0,
             value_area_percent: 70.0,
             initial_balance_periods: 2,
+            session_filter: SessionFilter::default(),
         };
         let merged = chart.tpo_profiles(&request).unwrap();
         assert_eq!(merged.len(), 1);
@@ -2038,15 +2255,12 @@ mod tests {
             .unwrap();
         let result = chart.tpo_profiles(&TpoRequest {
             price_series: source,
-            boundaries: vec![ResampleBoundary {
-                start_time: 0,
-                end_time: 1_024,
-                session_id: 1,
-            }],
+            boundaries: vec![ResampleBoundary::new(0, 1_024, 1)],
             period_seconds: 1,
             tick_size: 1.0,
             value_area_percent: 70.0,
             initial_balance_periods: 2,
+            session_filter: SessionFilter::default(),
         });
         assert_eq!(result, Err(ProfileError::LimitExceeded));
     }
@@ -2063,11 +2277,7 @@ mod tests {
         assert_eq!(
             chart.periodic_volume_profiles(
                 input,
-                &[ResampleBoundary {
-                    start_time: i64::MAX - 1,
-                    end_time: i64::MAX,
-                    session_id: 1
-                }],
+                &[ResampleBoundary::new(i64::MAX - 1, i64::MAX, 1)],
                 1.0,
                 2_048,
                 70.0,
@@ -2098,11 +2308,13 @@ mod tests {
                 &vec![1.0; 196],
             )
             .unwrap();
-        let boundaries = (0..196)
-            .map(|index| ResampleBoundary {
-                start_time: i64::from(index * 60),
-                end_time: i64::from(index * 60 + 1),
-                session_id: index as u64,
+        let boundaries = (0..196_u32)
+            .map(|index| {
+                ResampleBoundary::new(
+                    i64::from(index * 60),
+                    i64::from(index * 60 + 1),
+                    u64::from(index),
+                )
             })
             .collect::<Vec<_>>();
         assert_eq!(

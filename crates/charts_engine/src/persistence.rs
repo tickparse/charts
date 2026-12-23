@@ -156,6 +156,8 @@ struct IndicatorV3 {
     volume_source: Option<IndicatorSourceV3>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mtf_interval_seconds: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mtf_config: Option<crate::MtfConfig>,
     styles: Vec<IndicatorOutputStyle>,
     /// Custom output placement survives an import without its runtime definition.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -855,6 +857,7 @@ impl ChartEngine {
                     source_input: binding.source_input,
                     volume_source,
                     mtf_interval_seconds: binding.mtf_interval_seconds,
+                    mtf_config: binding.mtf_config.clone(),
                     styles,
                     dedicated_outputs: if matches!(binding.kind, IndicatorKind::Custom { .. }) {
                         let source_pane = self.series_entry(binding.source).unwrap().pane_index;
@@ -2705,6 +2708,11 @@ impl ChartEngine {
                     "indicator {study} has invalid MTF interval 0"
                 )));
             }
+            if let Some(config) = state.indicators[study].mtf_config.as_ref()
+                && !config.validate()
+            {
+                return Err(invalid(format!("indicator {study} has invalid MTF config")));
+            }
             let outputs = if matches!(kind, IndicatorKind::Custom { .. }) {
                 self.restore_custom_study_with_panes(
                     source,
@@ -2713,6 +2721,14 @@ impl ChartEngine {
                     volume_source,
                     &state.indicators[study].dedicated_outputs,
                 )?
+            } else if let Some(config) = state.indicators[study].mtf_config.clone() {
+                self.add_mtf_indicator_with_input_and_config(
+                    source,
+                    source_input,
+                    config,
+                    kind,
+                    volume_source,
+                )
             } else if let Some(interval) = state.indicators[study].mtf_interval_seconds {
                 self.add_mtf_indicator_with_input(
                     source,

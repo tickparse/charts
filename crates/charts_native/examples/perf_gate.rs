@@ -738,14 +738,11 @@ fn main() {
                     price_series: 0,
                     volume_series: volume,
                 },
-                boundaries: vec![ResampleBoundary {
-                    start_time: 900_000,
-                    end_time: 1_000_000,
-                    session_id: 1,
-                }],
+                boundaries: vec![ResampleBoundary::new(900_000, 1_000_000, 1)],
                 tick_size: 0.01,
                 row_count: 48,
                 value_area_percent: 70.0,
+                session_filter: charts_engine::SessionFilter::default(),
             },
             PeriodicProfilePresentationOptions {
                 show_developing: true,

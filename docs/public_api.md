@@ -47,6 +47,18 @@ The supported root surface is:
   a drawing, history entry, or persisted object;
 - visible-range volume profiles through `chart.add_volume_profile(prices, volume, options)`,
   returning a distribution handle with `options()`, `apply_options()`, `snapshot()` and `remove()`;
+- host-resolved exchange session and calendar aggregation sharing `resample_boundary` (with
+  `sessionId`, optional ISO `tradingDate`, and `segment`: `"regular" | "pre_market" | "post_market" | "overnight" | "auction"`)
+  and `session_filter` (`hours: "regular" | "extended"`, `includeAuctions`) across
+  `configure_resampled_series` (`period: "intraday" | "day" | "week" | "month"`, `gapPolicy: "omit" | "whitespace" | "carry_forward"`,
+  `partialBarPolicy: "include" | "confirmed_only"`), `resampled_bars` (exposing effective
+  `startTime`/`endTime`, `tradingDate`, `segment`, `isGap`, and `isPartial`),
+  `classify_session_timestamp` (distinguishing closed exchange from absent data during an open
+  session), calendar-aligned and UTC-interval `add_mtf_indicator` (accepting seconds or
+  `mtf_config` with `"confirmed_only"` vs. `"include"` partial-bar policy) plus
+  `mtf_indicator_bars`, filtered `periodic_volume_profiles` / `periodic_naked_profile_levels` /
+  `tpo_profiles`, and session/calendar-reset `periodic_vwap` (`resetPeriod: "session" | "day" | "week" | "month"`).
+  Display `time_zone` changes and visual `set_session_zones` shading never alter calendar aggregation;
 - first-class tick-driven footprint / numbers-bar series through `chart.add_series("footprint")`,
   including object and typed-column trade ingestion, explicit/quote/tick-rule aggressor handling,
   per-level Bid × Ask/total/delta, POC, final/Max/Min/session delta, configurable diagonal and

@@ -20198,14 +20198,11 @@ fn periodic_profile_presentation_uses_series_layer_and_rebuilds_on_volume_correc
             price_series: 0,
             volume_series: volume,
         },
-        boundaries: vec![ResampleBoundary {
-            start_time: 0,
-            end_time: 300,
-            session_id: 1,
-        }],
+        boundaries: vec![ResampleBoundary::new(0, 300, 1)],
         tick_size: 0.5,
         row_count: 16,
         value_area_percent: 70.0,
+        session_filter: crate::SessionFilter::default(),
     };
     let id = chart
         .add_periodic_profile_presentation(
@@ -20269,14 +20266,11 @@ fn candle_periodic_profile_traces_developing_value_area() {
             0,
             PeriodicProfilePresentationRequest {
                 source,
-                boundaries: vec![ResampleBoundary {
-                    start_time: 0,
-                    end_time: 300,
-                    session_id: 1,
-                }],
+                boundaries: vec![ResampleBoundary::new(0, 300, 1)],
                 tick_size: 0.5,
                 row_count: 16,
                 value_area_percent: 70.0,
+                session_filter: crate::SessionFilter::default(),
             },
             PeriodicProfilePresentationOptions {
                 show_developing: true,
@@ -20305,15 +20299,12 @@ fn periodic_profile_presentation_reserves_bounded_rows() {
             volume_series: 0,
         },
         boundaries: (0..17)
-            .map(|index| ResampleBoundary {
-                start_time: index * 60,
-                end_time: index * 60 + 60,
-                session_id: index as u64,
-            })
+            .map(|index| ResampleBoundary::new(index * 60, index * 60 + 60, index as u64))
             .collect(),
         tick_size: 0.5,
         row_count: 2_048,
         value_area_percent: 70.0,
+        session_filter: crate::SessionFilter::default(),
     };
     assert_eq!(
         chart.add_periodic_profile_presentation(
@@ -20329,15 +20320,12 @@ fn periodic_profile_presentation_reserves_bounded_rows() {
     let mut tape_request = PeriodicProfilePresentationRequest {
         source: ProfileSource::Tape { stream_id },
         boundaries: (0..17)
-            .map(|index| ResampleBoundary {
-                start_time: index * 60,
-                end_time: index * 60 + 60,
-                session_id: index as u64,
-            })
+            .map(|index| ResampleBoundary::new(index * 60, index * 60 + 60, index as u64))
             .collect(),
         tick_size: 1.0,
         row_count: 1,
         value_area_percent: 70.0,
+        session_filter: crate::SessionFilter::default(),
     };
     assert_eq!(
         chart.add_periodic_profile_presentation(
@@ -20381,14 +20369,11 @@ fn removing_periodic_candle_dependency_releases_presentation() {
                     price_series: 0,
                     volume_series: volume,
                 },
-                boundaries: vec![ResampleBoundary {
-                    start_time: 0,
-                    end_time: 60,
-                    session_id: 1,
-                }],
+                boundaries: vec![ResampleBoundary::new(0, 60, 1)],
                 tick_size: 1.0,
                 row_count: 8,
                 value_area_percent: 70.0,
+                session_filter: crate::SessionFilter::default(),
             },
             PeriodicProfilePresentationOptions::default(),
         )
@@ -20435,14 +20420,11 @@ fn periodic_profile_naked_level_extends_to_first_later_tape_touch() {
         .unwrap();
     let request = PeriodicProfilePresentationRequest {
         source: ProfileSource::Tape { stream_id },
-        boundaries: vec![ResampleBoundary {
-            start_time: 0,
-            end_time: 60,
-            session_id: 1,
-        }],
+        boundaries: vec![ResampleBoundary::new(0, 60, 1)],
         tick_size: 1.0,
         row_count: 8,
         value_area_percent: 70.0,
+        session_filter: crate::SessionFilter::default(),
     };
     chart
         .add_periodic_profile_presentation(

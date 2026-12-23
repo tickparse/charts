@@ -507,6 +507,8 @@ impl ChartEngine {
             outputs: ids.clone(),
             volume_source: volume,
             mtf_interval_seconds: None,
+            mtf_config: None,
+            mtf_bars: Vec::new(),
             runtime: super::indicators::BindingRuntime::Custom(CustomBinding {
                 state: CustomBindingState::Pending,
                 stats: CustomStudyStats::default(),

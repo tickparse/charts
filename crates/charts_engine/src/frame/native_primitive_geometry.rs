@@ -972,6 +972,7 @@ impl ChartEngine {
                         self.periodic_volume_profiles_for_frame_developing(
                             state.request.source,
                             &state.request.boundaries,
+                            state.request.session_filter,
                             state.request.tick_size,
                             state.request.row_count,
                             state.request.value_area_percent,
@@ -980,6 +981,7 @@ impl ChartEngine {
                         self.periodic_volume_profiles_for_frame(
                             state.request.source,
                             &state.request.boundaries,
+                            state.request.session_filter,
                             state.request.tick_size,
                             state.request.row_count,
                             state.request.value_area_percent,

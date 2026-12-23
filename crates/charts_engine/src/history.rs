@@ -75,6 +75,7 @@ pub(crate) struct IndicatorSnapshot {
     source_input: IndicatorInputSource,
     volume_source: Option<SeriesId>,
     mtf_interval_seconds: Option<u32>,
+    mtf_config: Option<crate::MtfConfig>,
     styles: Vec<IndicatorOutputStyle>,
     pane: IndicatorPane,
     /// Index and stretch of the pane a separate-pane binding drew in, so it returns to the same
@@ -551,6 +552,7 @@ impl ChartEngine {
             source_input: binding.source_input,
             volume_source: binding.volume_source,
             mtf_interval_seconds: binding.mtf_interval_seconds,
+            mtf_config: binding.mtf_config.clone(),
             styles,
             pane,
             pane_slot,
@@ -675,6 +677,14 @@ impl ChartEngine {
                 &snapshot.dedicated_outputs,
             )
             .ok()?
+        } else if let Some(config) = snapshot.mtf_config.clone() {
+            self.add_mtf_indicator_with_input_and_config(
+                snapshot.source,
+                snapshot.source_input,
+                config,
+                snapshot.kind.clone(),
+                snapshot.volume_source,
+            )
         } else if let Some(interval) = snapshot.mtf_interval_seconds {
             self.add_mtf_indicator_with_input(
                 snapshot.source,

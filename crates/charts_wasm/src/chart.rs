@@ -2355,6 +2355,31 @@ impl Chart {
             volume_source,
         )
     }
+
+    pub fn add_mtf_indicator_json(
+        &mut self,
+        source_id: u32,
+        config_json: &str,
+        kind: &str,
+        period: u32,
+        deviation: f64,
+        volume_source: i32,
+    ) -> Vec<u32> {
+        self.inner.borrow_mut().add_mtf_indicator_json(
+            source_id,
+            config_json,
+            kind,
+            period,
+            deviation,
+            volume_source,
+        )
+    }
+
+    pub fn mtf_indicator_bars_json(&self, id: u32) -> String {
+        let inner = self.inner.borrow();
+        serde_json::to_string(&inner.engine.mtf_indicator_bars(id))
+            .unwrap_or_else(|_| "null".into())
+    }
     pub fn indicator_schema_json(&self, kind: &str, period: u32, deviation: f64) -> String {
         self.inner
             .borrow()
@@ -2458,6 +2483,42 @@ impl Chart {
         let inner = self.inner.borrow();
         serde_json::to_string(&inner.engine.resampled_bars(target_id))
             .unwrap_or_else(|_| "null".into())
+    }
+
+    pub fn classify_session_timestamp_json(
+        &self,
+        series_id: u32,
+        boundaries_json: &str,
+        filter_json: &str,
+        timestamp: f64,
+    ) -> String {
+        if !timestamp.is_finite()
+            || timestamp.fract() != 0.0
+            || timestamp.abs() > 9_007_199_254_740_991.0
+        {
+            return "null".into();
+        }
+        let Ok(boundaries) =
+            serde_json::from_str::<Vec<charts_engine::ResampleBoundary>>(boundaries_json)
+        else {
+            return "null".into();
+        };
+        let filter = if filter_json.is_empty() {
+            charts_engine::SessionFilter::default()
+        } else if let Ok(filter) = serde_json::from_str::<charts_engine::SessionFilter>(filter_json)
+        {
+            filter
+        } else {
+            return "null".into();
+        };
+        let inner = self.inner.borrow();
+        serde_json::to_string(
+            &inner
+                .engine
+                .classify_session_timestamp(series_id, &boundaries, filter, timestamp as i64)
+                .ok(),
+        )
+        .unwrap_or_else(|_| "null".into())
     }
 
     /// Query one exact tape or explicitly approximate candle price-by-volume profile.
@@ -2610,6 +2671,96 @@ impl Chart {
             .engine
             .add_periodic_profile_presentation(anchor_series_id, request, options)
             .unwrap_or(0)
+    }
+
+    pub fn periodic_volume_profiles_filtered_json(
+        &self,
+        source_json: &str,
+        boundaries_json: &str,
+        filter_json: &str,
+        tick_size: f64,
+        row_count: usize,
+        value_area_percent: f64,
+    ) -> String {
+        let (Ok(source), Ok(boundaries)) = (
+            serde_json::from_str::<charts_engine::ProfileSource>(source_json),
+            serde_json::from_str::<Vec<charts_engine::ResampleBoundary>>(boundaries_json),
+        ) else {
+            return "null".into();
+        };
+        let filter = if filter_json.is_empty() {
+            charts_engine::SessionFilter::default()
+        } else if let Ok(filter) = serde_json::from_str::<charts_engine::SessionFilter>(filter_json)
+        {
+            filter
+        } else {
+            return "null".into();
+        };
+        let inner = self.inner.borrow();
+        serde_json::to_string(
+            &inner
+                .engine
+                .periodic_volume_profiles_filtered(
+                    source,
+                    &boundaries,
+                    filter,
+                    tick_size,
+                    row_count,
+                    value_area_percent,
+                )
+                .ok(),
+        )
+        .unwrap_or_else(|_| "null".into())
+    }
+
+    pub fn periodic_naked_profile_levels_filtered_json(
+        &self,
+        source_json: &str,
+        boundaries_json: &str,
+        filter_json: &str,
+        tick_size: f64,
+        row_count: usize,
+        value_area_percent: f64,
+    ) -> String {
+        let (Ok(source), Ok(boundaries)) = (
+            serde_json::from_str::<charts_engine::ProfileSource>(source_json),
+            serde_json::from_str::<Vec<charts_engine::ResampleBoundary>>(boundaries_json),
+        ) else {
+            return "null".into();
+        };
+        let filter = if filter_json.is_empty() {
+            charts_engine::SessionFilter::default()
+        } else if let Ok(filter) = serde_json::from_str::<charts_engine::SessionFilter>(filter_json)
+        {
+            filter
+        } else {
+            return "null".into();
+        };
+        let inner = self.inner.borrow();
+        serde_json::to_string(
+            &inner
+                .engine
+                .periodic_naked_profile_levels_filtered(
+                    source,
+                    &boundaries,
+                    filter,
+                    tick_size,
+                    row_count,
+                    value_area_percent,
+                )
+                .ok(),
+        )
+        .unwrap_or_else(|_| "null".into())
+    }
+
+    pub fn periodic_vwap_json(&self, request_json: &str) -> String {
+        let Ok(request) = serde_json::from_str::<charts_engine::PeriodicVwapRequest>(request_json)
+        else {
+            return "null".into();
+        };
+        let inner = self.inner.borrow();
+        serde_json::to_string(&inner.engine.periodic_vwap(&request).ok())
+            .unwrap_or_else(|_| "null".into())
     }
 
     pub fn anchored_vwap_json(

@@ -153,6 +153,147 @@ impl IndicatorKind {
     }
 }
 
+/// Schedule defining how higher-timeframe buckets are formed for an MTF indicator.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum MtfSchedule {
+    /// Fixed UTC-aligned interval buckets (`floor(t / interval_seconds) * interval_seconds`).
+    #[serde(rename_all = "camelCase")]
+    UtcInterval { interval_seconds: u32 },
+    /// Host-resolved exchange session & calendar buckets sharing `ResampleOptions` semantics.
+    #[serde(rename_all = "camelCase")]
+    Calendar {
+        #[serde(default)]
+        period: crate::ResamplePeriod,
+        #[serde(default)]
+        interval_seconds: u32,
+        boundaries: Vec<crate::ResampleBoundary>,
+        #[serde(default)]
+        session_filter: crate::SessionFilter,
+        #[serde(default)]
+        gap_policy: crate::SessionGapPolicy,
+    },
+}
+
+fn default_mtf_partial_bar_policy() -> crate::PartialBarPolicy {
+    crate::PartialBarPolicy::ConfirmedOnly
+}
+
+/// Complete higher-timeframe schedule and partial-bar policy for an MTF indicator binding.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MtfConfig {
+    #[serde(flatten)]
+    pub schedule: MtfSchedule,
+    /// `ConfirmedOnly` (default) exposes higher-timeframe results strictly after each bucket
+    /// closes (zero lookahead). `Include` exposes causal developing values for forming buckets.
+    #[serde(default = "default_mtf_partial_bar_policy")]
+    pub partial_bar_policy: crate::PartialBarPolicy,
+}
+
+impl MtfConfig {
+    #[must_use]
+    pub const fn utc_interval(interval_seconds: u32) -> Self {
+        Self {
+            schedule: MtfSchedule::UtcInterval { interval_seconds },
+            partial_bar_policy: crate::PartialBarPolicy::ConfirmedOnly,
+        }
+    }
+
+    #[must_use]
+    pub fn calendar_intraday(
+        interval_seconds: u32,
+        boundaries: Vec<crate::ResampleBoundary>,
+    ) -> Self {
+        Self {
+            schedule: MtfSchedule::Calendar {
+                period: crate::ResamplePeriod::Intraday,
+                interval_seconds,
+                boundaries,
+                session_filter: crate::SessionFilter::default(),
+                gap_policy: crate::SessionGapPolicy::default(),
+            },
+            partial_bar_policy: crate::PartialBarPolicy::ConfirmedOnly,
+        }
+    }
+
+    #[must_use]
+    pub fn calendar_period(
+        period: crate::ResamplePeriod,
+        boundaries: Vec<crate::ResampleBoundary>,
+    ) -> Self {
+        Self {
+            schedule: MtfSchedule::Calendar {
+                period,
+                interval_seconds: 0,
+                boundaries,
+                session_filter: crate::SessionFilter::default(),
+                gap_policy: crate::SessionGapPolicy::default(),
+            },
+            partial_bar_policy: crate::PartialBarPolicy::ConfirmedOnly,
+        }
+    }
+
+    #[must_use]
+    pub fn with_partial_bar_policy(mut self, policy: crate::PartialBarPolicy) -> Self {
+        self.partial_bar_policy = policy;
+        self
+    }
+
+    #[must_use]
+    pub fn with_session_filter(mut self, filter: crate::SessionFilter) -> Self {
+        if let MtfSchedule::Calendar { session_filter, .. } = &mut self.schedule {
+            *session_filter = filter;
+        }
+        self
+    }
+
+    #[must_use]
+    pub fn with_gap_policy(mut self, policy: crate::SessionGapPolicy) -> Self {
+        if let MtfSchedule::Calendar { gap_policy, .. } = &mut self.schedule {
+            *gap_policy = policy;
+        }
+        self
+    }
+
+    #[must_use]
+    pub fn interval_seconds(&self) -> Option<u32> {
+        match &self.schedule {
+            MtfSchedule::UtcInterval { interval_seconds } => Some(*interval_seconds),
+            MtfSchedule::Calendar {
+                period: crate::ResamplePeriod::Intraday,
+                interval_seconds,
+                ..
+            } => Some(*interval_seconds),
+            MtfSchedule::Calendar { .. } => None,
+        }
+    }
+
+    pub(crate) fn validate(&self) -> bool {
+        match &self.schedule {
+            MtfSchedule::UtcInterval { interval_seconds } => *interval_seconds > 0,
+            MtfSchedule::Calendar {
+                period,
+                interval_seconds,
+                boundaries,
+                ..
+            } => {
+                (*period != crate::ResamplePeriod::Intraday || *interval_seconds > 0)
+                    && crate::resampling::validate_resample_boundaries(boundaries, false).is_ok()
+            }
+        }
+    }
+
+    pub(crate) fn capacity_bytes(&self) -> usize {
+        match &self.schedule {
+            MtfSchedule::UtcInterval { .. } => 0,
+            MtfSchedule::Calendar { boundaries, .. } => {
+                boundaries.capacity() * std::mem::size_of::<crate::ResampleBoundary>()
+            }
+        }
+    }
+}
+
 /// One live indicator producer's typed, runtime-independent definition.
 ///
 /// Bindings are enumerated in creation order, which is also dependency order: an output must
@@ -167,8 +308,10 @@ pub struct IndicatorBindingInfo {
     pub source_input: IndicatorInputSource,
     /// Parallel volume column source for the Volume study; `None` means no volume column.
     pub volume_source: Option<SeriesId>,
-    /// Higher-timeframe bucket interval in seconds when bound as a non-repainting MTF indicator.
+    /// Higher-timeframe bucket interval in seconds when bound as an intraday/UTC MTF indicator.
     pub mtf_interval_seconds: Option<u32>,
+    /// Full MTF schedule and partial-bar policy when bound as an MTF indicator.
+    pub mtf_config: Option<MtfConfig>,
     /// Output identities in the indicator's documented order.
     pub outputs: Vec<SeriesId>,
     /// Per-output presentation snapshots in the same order as `outputs`.
@@ -182,8 +325,12 @@ pub(crate) struct IndicatorBinding {
     pub(crate) outputs: Vec<SeriesId>,
     /// Parallel volume column source (Volume); `None` = no volume column.
     pub(crate) volume_source: Option<SeriesId>,
-    /// Optional higher-timeframe resampling interval in seconds (non-repainting stepped projection).
+    /// Optional higher-timeframe resampling interval in seconds (intraday/UTC MTF).
     pub(crate) mtf_interval_seconds: Option<u32>,
+    /// Optional higher-timeframe schedule and partial-bar policy (UTC or calendar-aligned).
+    pub(crate) mtf_config: Option<MtfConfig>,
+    /// Effective higher-timeframe buckets last computed for this MTF binding.
+    pub(crate) mtf_bars: Vec<crate::ResampledBar>,
     pub(crate) runtime: BindingRuntime,
     pub(crate) source_generation: u64,
     pub(crate) volume_generation: Option<u64>,
@@ -405,6 +552,8 @@ pub struct IndicatorInfo {
     pub volume_source: Option<SeriesId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mtf_interval_seconds: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mtf_config: Option<MtfConfig>,
     /// Current engine-owned presentation state for this output.
     pub style: IndicatorOutputStyle,
     pub output_name: Cow<'static, str>,
@@ -561,7 +710,12 @@ impl ChartEngine {
                         BindingRuntime::BuiltIn(runtime) => runtime.runtime_bytes(),
                         BindingRuntime::Custom(_) => 0,
                     }
-                    + binding.inputs.capacity_bytes(),
+                    + binding.inputs.capacity_bytes()
+                    + binding
+                        .mtf_config
+                        .as_ref()
+                        .map_or(0, MtfConfig::capacity_bytes)
+                    + binding.mtf_bars.capacity() * std::mem::size_of::<crate::ResampledBar>(),
                 usage.1
                     + match &binding.runtime {
                         BindingRuntime::BuiltIn(runtime) => runtime.transfer_capacity_bytes(),
@@ -597,6 +751,7 @@ impl ChartEngine {
                 source_input: binding.source_input,
                 volume_source: binding.volume_source,
                 mtf_interval_seconds: binding.mtf_interval_seconds,
+                mtf_config: binding.mtf_config.clone(),
                 outputs: binding.outputs.clone(),
                 styles: binding
                     .outputs
@@ -919,6 +1074,7 @@ impl ChartEngine {
                         source_input: binding.source_input,
                         volume_source: binding.volume_source,
                         mtf_interval_seconds: binding.mtf_interval_seconds,
+                        mtf_config: binding.mtf_config.clone(),
                         style: self
                             .series_entry(binding.outputs[output_index])
                             .map(indicator_output_style)
@@ -998,10 +1154,10 @@ impl ChartEngine {
         kind: IndicatorKind,
         volume_source: Option<SeriesId>,
     ) -> Vec<SeriesId> {
-        self.add_mtf_indicator_with_input(
+        self.add_mtf_indicator_with_input_and_config(
             source,
             IndicatorInputSource::Close,
-            interval_seconds,
+            MtfConfig::utc_interval(interval_seconds),
             kind,
             volume_source,
         )
@@ -1016,16 +1172,59 @@ impl ChartEngine {
         kind: IndicatorKind,
         volume_source: Option<SeriesId>,
     ) -> Vec<SeriesId> {
-        if interval_seconds == 0 || matches!(kind, IndicatorKind::Custom { .. }) {
-            return Vec::new();
-        }
-        self.add_indicator_kind_internal(
+        self.add_mtf_indicator_with_input_and_config(
             source,
             source_input,
+            MtfConfig::utc_interval(interval_seconds),
             kind,
             volume_source,
-            Some(interval_seconds),
         )
+    }
+
+    /// Add a Multi-Timeframe (MTF) indicator configured with either a UTC-aligned fixed interval
+    /// or host-resolved calendar/session boundaries and an explicit partial-bar policy.
+    pub fn add_mtf_indicator_with_config(
+        &mut self,
+        source: SeriesId,
+        config: MtfConfig,
+        kind: IndicatorKind,
+        volume_source: Option<SeriesId>,
+    ) -> Vec<SeriesId> {
+        self.add_mtf_indicator_with_input_and_config(
+            source,
+            IndicatorInputSource::Close,
+            config,
+            kind,
+            volume_source,
+        )
+    }
+
+    /// Add a Multi-Timeframe (MTF) indicator with an explicit scalar source input, schedule, and
+    /// partial-bar policy.
+    pub fn add_mtf_indicator_with_input_and_config(
+        &mut self,
+        source: SeriesId,
+        source_input: IndicatorInputSource,
+        config: MtfConfig,
+        kind: IndicatorKind,
+        volume_source: Option<SeriesId>,
+    ) -> Vec<SeriesId> {
+        if !config.validate() || matches!(kind, IndicatorKind::Custom { .. }) {
+            return Vec::new();
+        }
+        self.add_indicator_kind_internal(source, source_input, kind, volume_source, Some(config))
+    }
+
+    /// Effective higher-timeframe buckets last computed for an MTF indicator binding (accepts
+    /// either the binding ID or any output series ID owned by the binding).
+    ///
+    /// In `PartialBarPolicy::ConfirmedOnly` mode only closed buckets are returned; in
+    /// `PartialBarPolicy::Include` mode forming buckets are included with `is_partial: true`.
+    pub fn mtf_indicator_bars(&self, id: SeriesId) -> Option<&[crate::ResampledBar]> {
+        self.indicators
+            .iter()
+            .find(|binding| binding.mtf_config.is_some() && binding.outputs.contains(&id))
+            .map(|binding| binding.mtf_bars.as_slice())
     }
 
     fn add_indicator_kind_internal(
@@ -1034,14 +1233,14 @@ impl ChartEngine {
         source_input: IndicatorInputSource,
         kind: IndicatorKind,
         volume_source: Option<SeriesId>,
-        mtf_interval_seconds: Option<u32>,
+        mtf_config: Option<MtfConfig>,
     ) -> Vec<SeriesId> {
         let ids = self.add_indicator(
             source,
             source_input,
             kind.clone(),
             volume_source,
-            mtf_interval_seconds,
+            mtf_config,
         );
         match kind {
             IndicatorKind::Volume { .. } => {
@@ -1262,8 +1461,9 @@ impl ChartEngine {
         source_input: IndicatorInputSource,
         kind: IndicatorKind,
         volume_source: Option<SeriesId>,
-        mtf_interval_seconds: Option<u32>,
+        mtf_config: Option<MtfConfig>,
     ) -> Vec<SeriesId> {
+        let mtf_interval_seconds = mtf_config.as_ref().and_then(MtfConfig::interval_seconds);
         if self.series_entry(source).is_none()
             || match &kind {
                 // The volume series may also be the source: its columns then follow traded
@@ -1318,16 +1518,16 @@ impl ChartEngine {
                 s.title_visible = self.indicator_chrome.name_labels_visible;
                 s.last_value_visible = self.indicator_chrome.value_labels_visible;
                 s.price_line_visible = self.indicator_chrome.price_lines_visible;
-                s.title = if let Some(interval) = mtf_interval_seconds {
+                s.title = if let Some(config) = mtf_config.as_ref() {
                     format!(
                         "{} ({})",
                         indicator_output_title(&kind, output_index, self.language),
-                        format_mtf_badge(interval)
+                        format_mtf_config_badge(config)
                     )
                 } else {
                     indicator_output_title(&kind, output_index, self.language)
                 };
-                if mtf_interval_seconds.is_some() {
+                if mtf_config.is_some() {
                     s.line_type = LineType::WithSteps;
                 }
                 s.line_width = Some(indicator_default_line_width(&kind, output_index));
@@ -1350,6 +1550,8 @@ impl ChartEngine {
             outputs: ids.clone(),
             volume_source,
             mtf_interval_seconds,
+            mtf_config,
+            mtf_bars: Vec::new(),
             source_generation: 0,
             volume_generation: None,
             inputs: BindingInputs::default(),
@@ -1509,7 +1711,7 @@ impl ChartEngine {
     fn rebuild_mtf_indicator(
         &mut self,
         index: usize,
-        interval_seconds: u32,
+        config: &MtfConfig,
         outputs: [Option<SeriesId>; charts_indicators::MAX_OUTPUTS],
     ) -> [Option<(SeriesId, IndicatorChange)>; charts_indicators::MAX_OUTPUTS] {
         let mut changes = [None; charts_indicators::MAX_OUTPUTS];
@@ -1519,136 +1721,388 @@ impl ChartEngine {
         let kind = self.indicators[index].kind.clone();
         let source_generation = self.data.series_generation(source).unwrap_or(0);
         let volume_generation = volume_source.and_then(|id| self.data.series_generation(id));
+        let replay_cutoff = self.data.time_cutoff();
         let Some((ltf_times, ltf_values)) = self.data.series_data(source) else {
             return changes;
         };
         let ltf_len = ltf_times.len();
-        let interval = i64::from(interval_seconds.max(1));
-        // Missing volume counts as no volume.
         let missing_volume = 0.0;
-        let volume_data = volume_source
-            .and_then(|id| self.data.series_data(id))
-            .map(|(t, v)| (t, v[3]));
+        let volume_full = volume_source.and_then(|id| self.data.series_data(id));
+        let volume_data = volume_full.map(|(t, v)| (t, v[3]));
+        let effective_clock = replay_cutoff.or_else(|| ltf_times.last().copied());
 
-        // 1. Aggregate LTF rows into UTC-aligned HTF buckets.
-        let mut htf_times: Vec<i64> = Vec::new();
-        let mut htf_ends: Vec<i64> = Vec::new();
-        let mut htf_open: Vec<f64> = Vec::new();
-        let mut htf_high: Vec<f64> = Vec::new();
-        let mut htf_low: Vec<f64> = Vec::new();
-        let mut htf_close: Vec<f64> = Vec::new();
-        let mut htf_vol: Vec<f64> = Vec::new();
-        let mut vol_row = 0usize;
-        for row in 0..ltf_len {
-            let t = ltf_times[row];
-            let (o, h, l, c) = (
-                ltf_values[0][row],
-                ltf_values[1][row],
-                ltf_values[2][row],
-                ltf_values[3][row],
-            );
-            if !o.is_finite() || !h.is_finite() || !l.is_finite() || !c.is_finite() {
-                continue;
-            }
-            let bar_vol = if let Some((vt, vv)) = volume_data {
-                while vol_row < vt.len() && vt[vol_row] < t {
-                    vol_row += 1;
+        // 1. Aggregate LTF rows into HTF buckets using either UTC fixed intervals or host
+        //    calendar boundaries.
+        let (htf_bars, row_to_bucket) = match &config.schedule {
+            MtfSchedule::UtcInterval { interval_seconds } => {
+                let interval = i64::from((*interval_seconds).max(1));
+                let mut bars: Vec<crate::ResampledBar> = Vec::new();
+                let mut mapping: Vec<Option<usize>> = vec![None; ltf_len];
+                let mut vol_row = 0usize;
+                for row in 0..ltf_len {
+                    let t = ltf_times[row];
+                    let (o, h, l, c) = (
+                        ltf_values[0][row],
+                        ltf_values[1][row],
+                        ltf_values[2][row],
+                        ltf_values[3][row],
+                    );
+                    if !o.is_finite() || !h.is_finite() || !l.is_finite() || !c.is_finite() {
+                        continue;
+                    }
+                    let bar_vol = if let Some((vt, vv)) = volume_data {
+                        while vol_row < vt.len() && vt[vol_row] < t {
+                            vol_row += 1;
+                        }
+                        if vt.get(vol_row) == Some(&t) {
+                            vv.get(vol_row)
+                                .copied()
+                                .filter(|v| v.is_finite())
+                                .unwrap_or(missing_volume)
+                                .max(0.0)
+                        } else {
+                            missing_volume
+                        }
+                    } else {
+                        missing_volume
+                    };
+                    let bucket_start = t.div_euclid(interval) * interval;
+                    let bucket_end = bucket_start.saturating_add(interval);
+                    if bars
+                        .last()
+                        .is_some_and(|bar| bar.start_time == bucket_start)
+                    {
+                        let idx = bars.len() - 1;
+                        let bar = &mut bars[idx];
+                        bar.high = bar.high.max(h);
+                        bar.low = bar.low.min(l);
+                        bar.close = c;
+                        bar.volume += bar_vol;
+                        bar.source_rows = bar.source_rows.saturating_add(1);
+                        mapping[row] = Some(idx);
+                    } else {
+                        let idx = bars.len();
+                        bars.push(crate::ResampledBar {
+                            timestamp: bucket_start,
+                            start_time: bucket_start,
+                            end_time: bucket_end,
+                            session_id: 0,
+                            trading_date: None,
+                            segment: crate::SessionSegment::Regular,
+                            open: o,
+                            high: h,
+                            low: l,
+                            close: c,
+                            volume: bar_vol,
+                            source_rows: 1,
+                            is_gap: false,
+                            is_partial: effective_clock.is_none_or(|clock| bucket_end > clock),
+                        });
+                        mapping[row] = Some(idx);
+                    }
                 }
-                if vt.get(vol_row) == Some(&t) {
-                    vv.get(vol_row)
-                        .copied()
-                        .filter(|v| v.is_finite())
-                        .unwrap_or(missing_volume)
-                        .max(0.0)
-                } else {
-                    missing_volume
-                }
-            } else {
-                missing_volume
-            };
-            let bucket_start = t.div_euclid(interval) * interval;
-            if htf_times.last() == Some(&bucket_start) {
-                let last = htf_times.len() - 1;
-                htf_high[last] = htf_high[last].max(h);
-                htf_low[last] = htf_low[last].min(l);
-                htf_close[last] = c;
-                htf_vol[last] += bar_vol;
-            } else {
-                htf_times.push(bucket_start);
-                htf_ends.push(bucket_start.saturating_add(interval));
-                htf_open.push(o);
-                htf_high.push(h);
-                htf_low.push(l);
-                htf_close.push(c);
-                htf_vol.push(bar_vol);
+                (bars, mapping)
             }
-        }
-        let htf_len = htf_times.len();
-
-        // 2. Compute HTF indicator columns.
-        let htf_selected: Vec<f64> = match derived_price(source_input) {
-            Some(f) => (0..htf_len)
-                .map(|i| f([htf_open[i], htf_high[i], htf_low[i], htf_close[i]]))
-                .collect(),
-            None => match source_input {
-                IndicatorInputSource::Open => htf_open.clone(),
-                IndicatorInputSource::High => htf_high.clone(),
-                IndicatorInputSource::Low => htf_low.clone(),
-                _ => htf_close.clone(),
-            },
+            MtfSchedule::Calendar {
+                period,
+                interval_seconds,
+                boundaries,
+                session_filter,
+                gap_policy,
+            } => {
+                let resample_options = crate::ResampleOptions {
+                    period: *period,
+                    interval_seconds: *interval_seconds,
+                    boundaries: boundaries.clone(),
+                    session_filter: *session_filter,
+                    gap_policy: *gap_policy,
+                    partial_bar_policy: crate::PartialBarPolicy::Include,
+                };
+                crate::resampling::resample_rows_with_mapping(
+                    ltf_times,
+                    ltf_values,
+                    volume_full,
+                    &resample_options,
+                    replay_cutoff,
+                )
+            }
         };
-        let htf_input = charts_indicators::IndicatorInput {
-            times: &htf_times,
-            open: &htf_open,
-            high: &htf_high,
-            low: &htf_low,
-            close: &htf_selected,
-            volume: if volume_source.is_some() {
-                &htf_vol
-            } else {
-                &[]
+
+        let select_price = |o: f64, h: f64, l: f64, c: f64| match derived_price(source_input) {
+            Some(f) => f([o, h, l, c]),
+            None => match source_input {
+                IndicatorInputSource::Open => o,
+                IndicatorInputSource::High => h,
+                IndicatorInputSource::Low => l,
+                _ => c,
             },
         };
         let output_count = outputs.iter().filter(|o| o.is_some()).count();
-        let mut htf_cols: Vec<Vec<f64>> = vec![vec![f64::NAN; htf_len]; output_count];
-        {
-            let mut state = incremental_state(&kind);
-            state.rebuild_from(htf_input, 0);
-            for (slot, col) in htf_cols.iter_mut().enumerate() {
-                let start = state.output_from(slot);
-                for (offset, &value) in state.output(slot).iter().enumerate() {
-                    if let Some(dst) = col.get_mut(start + offset) {
-                        *dst = value;
+
+        // 2. Compute and project HTF indicator columns according to `partial_bar_policy`.
+        let mut projected_cols: Vec<Vec<f64>> = vec![vec![f64::NAN; ltf_len]; output_count];
+        match config.partial_bar_policy {
+            crate::PartialBarPolicy::ConfirmedOnly => {
+                let htf_len = htf_bars.len();
+                let htf_times: Vec<i64> = htf_bars.iter().map(|b| b.start_time).collect();
+                let htf_open: Vec<f64> = htf_bars.iter().map(|b| b.open).collect();
+                let htf_high: Vec<f64> = htf_bars.iter().map(|b| b.high).collect();
+                let htf_low: Vec<f64> = htf_bars.iter().map(|b| b.low).collect();
+                let htf_selected: Vec<f64> = htf_bars
+                    .iter()
+                    .map(|b| select_price(b.open, b.high, b.low, b.close))
+                    .collect();
+                let htf_vol: Vec<f64> = htf_bars.iter().map(|b| b.volume.max(0.0)).collect();
+                let htf_input = charts_indicators::IndicatorInput {
+                    times: &htf_times,
+                    open: &htf_open,
+                    high: &htf_high,
+                    low: &htf_low,
+                    close: &htf_selected,
+                    volume: if volume_source.is_some() {
+                        &htf_vol
+                    } else {
+                        &[]
+                    },
+                };
+                let mut htf_cols: Vec<Vec<f64>> = vec![vec![f64::NAN; htf_len]; output_count];
+                {
+                    let mut state = incremental_state(&kind);
+                    state.rebuild_from(htf_input, 0);
+                    for (slot, col) in htf_cols.iter_mut().enumerate() {
+                        let start = state.output_from(slot);
+                        for (offset, &value) in state.output(slot).iter().enumerate() {
+                            if let Some(dst) = col.get_mut(start + offset) {
+                                *dst = value;
+                            }
+                        }
+                    }
+                }
+                let mut htf_cursor = 0usize;
+                for (row, &t) in ltf_times.iter().enumerate() {
+                    while htf_cursor < htf_bars.len() && htf_bars[htf_cursor].end_time <= t {
+                        htf_cursor += 1;
+                    }
+                    if let Some(completed) = htf_cursor.checked_sub(1) {
+                        for slot in 0..output_count {
+                            projected_cols[slot][row] =
+                                htf_cols[slot].get(completed).copied().unwrap_or(f64::NAN);
+                        }
+                    }
+                }
+            }
+            crate::PartialBarPolicy::Include => {
+                let mut state = incremental_state(&kind);
+                let cap = htf_bars.len();
+                let mut dev_times = Vec::with_capacity(cap);
+                let mut dev_open = Vec::with_capacity(cap);
+                let mut dev_high = Vec::with_capacity(cap);
+                let mut dev_low = Vec::with_capacity(cap);
+                let mut dev_selected = Vec::with_capacity(cap);
+                let mut dev_vol = Vec::with_capacity(cap);
+                let mut closed_count = 0usize;
+                let mut last_closed_outputs = [f64::NAN; charts_indicators::MAX_OUTPUTS];
+                let mut active_bucket: Option<usize> = None;
+                let mut dev_o = f64::NAN;
+                let mut dev_h = f64::NEG_INFINITY;
+                let mut dev_l = f64::INFINITY;
+                let mut dev_c = f64::NAN;
+                let mut dev_v = 0.0;
+                let mut dev_finite = 0u32;
+                let mut vol_row = 0usize;
+                let has_volume = volume_source.is_some();
+
+                let eval_slot = |state: &mut charts_indicators::IncrementalState,
+                                 times: &mut Vec<i64>,
+                                 open: &mut Vec<f64>,
+                                 high: &mut Vec<f64>,
+                                 low: &mut Vec<f64>,
+                                 selected: &mut Vec<f64>,
+                                 vol: &mut Vec<f64>,
+                                 slot: usize,
+                                 bar_t: i64,
+                                 o: f64,
+                                 h: f64,
+                                 l: f64,
+                                 sel: f64,
+                                 v: f64|
+                 -> [f64; charts_indicators::MAX_OUTPUTS] {
+                    if slot < times.len() {
+                        times[slot] = bar_t;
+                        open[slot] = o;
+                        high[slot] = h;
+                        low[slot] = l;
+                        selected[slot] = sel;
+                        vol[slot] = v;
+                    } else {
+                        times.push(bar_t);
+                        open.push(o);
+                        high.push(h);
+                        low.push(l);
+                        selected.push(sel);
+                        vol.push(v);
+                    }
+                    let input = charts_indicators::IndicatorInput {
+                        times: &times[..=slot],
+                        open: &open[..=slot],
+                        high: &high[..=slot],
+                        low: &low[..=slot],
+                        close: &selected[..=slot],
+                        volume: if has_volume { &vol[..=slot] } else { &[] },
+                    };
+                    state.rebuild_from(input, slot);
+                    let mut out = [f64::NAN; charts_indicators::MAX_OUTPUTS];
+                    for (s, item) in out.iter_mut().enumerate().take(output_count) {
+                        let start = state.output_from(s);
+                        if slot >= start
+                            && let Some(&val) = state.output(s).get(slot - start)
+                        {
+                            *item = val;
+                        }
+                    }
+                    out
+                };
+
+                for row in 0..ltf_len {
+                    let t = ltf_times[row];
+                    while closed_count < htf_bars.len() && htf_bars[closed_count].end_time <= t {
+                        let b = &htf_bars[closed_count];
+                        let sel = select_price(b.open, b.high, b.low, b.close);
+                        last_closed_outputs = eval_slot(
+                            &mut state,
+                            &mut dev_times,
+                            &mut dev_open,
+                            &mut dev_high,
+                            &mut dev_low,
+                            &mut dev_selected,
+                            &mut dev_vol,
+                            closed_count,
+                            b.start_time,
+                            b.open,
+                            b.high,
+                            b.low,
+                            sel,
+                            b.volume.max(0.0),
+                        );
+                        if active_bucket == Some(closed_count) {
+                            active_bucket = None;
+                        }
+                        closed_count += 1;
+                    }
+                    if let Some(bucket_idx) = row_to_bucket[row]
+                        && bucket_idx == closed_count
+                    {
+                        if active_bucket != Some(bucket_idx) {
+                            active_bucket = Some(bucket_idx);
+                            dev_o = f64::NAN;
+                            dev_h = f64::NEG_INFINITY;
+                            dev_l = f64::INFINITY;
+                            dev_c = f64::NAN;
+                            dev_v = 0.0;
+                            dev_finite = 0;
+                        }
+                        let (o, h, l, c) = (
+                            ltf_values[0][row],
+                            ltf_values[1][row],
+                            ltf_values[2][row],
+                            ltf_values[3][row],
+                        );
+                        let bar_vol = if let Some((vt, vv)) = volume_data {
+                            while vol_row < vt.len() && vt[vol_row] < t {
+                                vol_row += 1;
+                            }
+                            if vt.get(vol_row) == Some(&t) {
+                                vv.get(vol_row)
+                                    .copied()
+                                    .filter(|v| v.is_finite())
+                                    .unwrap_or(missing_volume)
+                                    .max(0.0)
+                            } else {
+                                missing_volume
+                            }
+                        } else {
+                            missing_volume
+                        };
+                        if o.is_finite() && h.is_finite() && l.is_finite() && c.is_finite() {
+                            if dev_finite == 0 {
+                                dev_o = o;
+                            }
+                            dev_h = dev_h.max(h);
+                            dev_l = dev_l.min(l);
+                            dev_c = c;
+                            dev_v += bar_vol;
+                            dev_finite = dev_finite.saturating_add(1);
+                        }
+                        let vals = if dev_finite > 0 {
+                            let sel = select_price(dev_o, dev_h, dev_l, dev_c);
+                            eval_slot(
+                                &mut state,
+                                &mut dev_times,
+                                &mut dev_open,
+                                &mut dev_high,
+                                &mut dev_low,
+                                &mut dev_selected,
+                                &mut dev_vol,
+                                closed_count,
+                                htf_bars[bucket_idx].start_time,
+                                dev_o,
+                                dev_h,
+                                dev_l,
+                                sel,
+                                dev_v,
+                            )
+                        } else if htf_bars[bucket_idx].is_gap
+                            && htf_bars[bucket_idx].close.is_finite()
+                        {
+                            let b = &htf_bars[bucket_idx];
+                            let sel = select_price(b.open, b.high, b.low, b.close);
+                            eval_slot(
+                                &mut state,
+                                &mut dev_times,
+                                &mut dev_open,
+                                &mut dev_high,
+                                &mut dev_low,
+                                &mut dev_selected,
+                                &mut dev_vol,
+                                closed_count,
+                                b.start_time,
+                                b.open,
+                                b.high,
+                                b.low,
+                                sel,
+                                0.0,
+                            )
+                        } else {
+                            [f64::NAN; charts_indicators::MAX_OUTPUTS]
+                        };
+                        for slot in 0..output_count {
+                            projected_cols[slot][row] = vals[slot];
+                        }
+                    } else {
+                        for slot in 0..output_count {
+                            projected_cols[slot][row] = last_closed_outputs[slot];
+                        }
                     }
                 }
             }
         }
 
-        // 3. Project ONLY completed HTF bars onto LTF rows (zero lookahead / non-repainting).
-        let mut completed_for_ltf: Vec<Option<usize>> = Vec::with_capacity(ltf_len);
-        let mut htf_cursor = 0usize;
-        for &t in ltf_times {
-            while htf_cursor < htf_ends.len() && htf_ends[htf_cursor] <= t {
-                htf_cursor += 1;
+        let exposed_bars = match config.partial_bar_policy {
+            crate::PartialBarPolicy::ConfirmedOnly => {
+                htf_bars.into_iter().filter(|bar| !bar.is_partial).collect()
             }
-            completed_for_ltf.push(htf_cursor.checked_sub(1));
-        }
+            crate::PartialBarPolicy::Include => htf_bars,
+        };
         {
             let binding = &mut self.indicators[index];
             binding.source_generation = source_generation;
             binding.volume_generation = volume_generation;
+            binding.mtf_bars = exposed_bars;
         }
 
         for (output_index, output) in outputs.iter().flatten().copied().enumerate() {
             let previous_generation = self.data.series_generation(output).unwrap_or(0);
-            let mut projected: Vec<f64> = completed_for_ltf
-                .iter()
-                .map(|completed| {
-                    completed
-                        .and_then(|c| htf_cols[output_index].get(c).copied())
-                        .unwrap_or(f64::NAN)
-                })
-                .collect();
+            let mut projected = std::mem::take(&mut projected_cols[output_index]);
             let first = projected
                 .iter()
                 .position(|value| !value.is_nan())
@@ -1687,8 +2141,8 @@ impl ChartEngine {
         let source_input = self.indicators[index].source_input;
         let volume_source = self.indicators[index].volume_source;
         let source_generation = self.data.series_generation(source).unwrap_or(0);
-        if let Some(interval_seconds) = self.indicators[index].mtf_interval_seconds {
-            return self.rebuild_mtf_indicator(index, interval_seconds, outputs);
+        if let Some(config) = self.indicators[index].mtf_config.clone() {
+            return self.rebuild_mtf_indicator(index, &config, outputs);
         }
         if matches!(self.indicators[index].runtime, BindingRuntime::Custom(_)) {
             return self.rebuild_custom_indicator(index, from, full_replace, outputs);
@@ -1872,6 +2326,29 @@ pub(crate) fn format_mtf_badge(interval_seconds: u32) -> String {
         format!("{}m", interval_seconds / 60)
     } else {
         format!("{interval_seconds}s")
+    }
+}
+
+pub(crate) fn format_mtf_config_badge(config: &MtfConfig) -> String {
+    match &config.schedule {
+        MtfSchedule::UtcInterval { interval_seconds } => format_mtf_badge(*interval_seconds),
+        MtfSchedule::Calendar {
+            period: crate::ResamplePeriod::Intraday,
+            interval_seconds,
+            ..
+        } => format_mtf_badge(*interval_seconds),
+        MtfSchedule::Calendar {
+            period: crate::ResamplePeriod::Day,
+            ..
+        } => "1D".into(),
+        MtfSchedule::Calendar {
+            period: crate::ResamplePeriod::Week,
+            ..
+        } => "1W".into(),
+        MtfSchedule::Calendar {
+            period: crate::ResamplePeriod::Month,
+            ..
+        } => "1M".into(),
     }
 }
 

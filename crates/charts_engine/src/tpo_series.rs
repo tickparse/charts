@@ -17,9 +17,10 @@ use charts_render::color::Color;
 use serde::{Deserialize, Serialize};
 
 use crate::profiles::{TpoRules, tpo_session, tpo_session_groups, valid_tpo_boundaries};
+use crate::resampling::filter_boundaries;
 use crate::{
     ChartEngine, MAX_TPO_TOTAL_CELLS, ProfileError, ResampleBoundary, SeriesId, SeriesKind,
-    TpoCellMode, TpoSnapshot,
+    SessionFilter, TpoCellMode, TpoSnapshot,
 };
 
 /// Options of a TPO series. Colors are CSS colors; the profile rules match [`crate::TpoRequest`].
@@ -39,6 +40,7 @@ pub struct TpoSeriesOptions {
     pub single_print_color: String,
     pub poc_color: String,
     pub initial_balance_color: String,
+    pub session_filter: SessionFilter,
 }
 
 impl Default for TpoSeriesOptions {
@@ -54,6 +56,7 @@ impl Default for TpoSeriesOptions {
             single_print_color: "#fb4b5f".into(),
             poc_color: "#f5a623".into(),
             initial_balance_color: "#7d52f4".into(),
+            session_filter: SessionFilter::default(),
         }
     }
 }
@@ -134,9 +137,9 @@ impl TpoCache {
         &mut self,
         generation: u64,
         time_cutoff: Option<i64>,
-        times: &[i64],
-        values: [&[f64]; 4],
+        (times, values): (&[i64], [&[f64]; 4]),
         boundaries: &[ResampleBoundary],
+        session_filter: SessionFilter,
         rules: &TpoRules,
     ) {
         if self.generation != Some(generation) || self.time_cutoff != time_cutoff {
@@ -144,7 +147,8 @@ impl TpoCache {
             self.time_cutoff = time_cutoff;
             self.valid = 0;
         }
-        let groups = tpo_session_groups(boundaries).count();
+        let active = filter_boundaries(boundaries, session_filter);
+        let groups = tpo_session_groups(&active).count();
         if self.valid == groups && self.sessions.len() == groups {
             return;
         }
@@ -154,7 +158,7 @@ impl TpoCache {
             .iter()
             .map(|session| session.cells)
             .sum::<usize>();
-        for group in tpo_session_groups(boundaries).skip(self.valid) {
+        for group in tpo_session_groups(&active).skip(self.valid) {
             #[cfg(test)]
             {
                 self.built_sessions += 1;
@@ -318,9 +322,9 @@ impl ChartEngine {
         state.cache.borrow_mut().refresh(
             generation,
             self.data.time_cutoff(),
-            times,
-            values,
+            (times, values),
             &state.boundaries,
+            state.options.session_filter,
             &state.rules,
         );
         Some(Ref::map(state.cache.borrow(), |cache| &cache.sessions[..]))
@@ -347,11 +351,7 @@ mod tests {
     use super::*;
 
     fn session(day: i64) -> ResampleBoundary {
-        ResampleBoundary {
-            start_time: day * 86_400,
-            end_time: day * 86_400 + 3_600,
-            session_id: day as u64 + 1,
-        }
+        ResampleBoundary::new(day * 86_400, day * 86_400 + 3_600, day as u64 + 1)
     }
 
     /// Three one-hour sessions of twelve five-minute bars.

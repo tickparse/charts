@@ -1181,14 +1181,7 @@ mod tests {
                 None,
                 target,
                 None,
-                ResampleOptions {
-                    interval_seconds: 300,
-                    boundaries: vec![ResampleBoundary {
-                        start_time: 0,
-                        end_time: 3_600,
-                        session_id: 1,
-                    }],
-                },
+                ResampleOptions::intraday(300, vec![ResampleBoundary::new(0, 3_600, 1)]),
             )
             .unwrap();
         let times: Vec<f64> = (0..10).map(|i| f64::from(i) * 60.0).collect();

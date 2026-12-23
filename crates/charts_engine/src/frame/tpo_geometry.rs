@@ -262,10 +262,8 @@ mod tests {
             .set_tpo_sessions(
                 0,
                 (0..3_i64)
-                    .map(|day| ResampleBoundary {
-                        start_time: day * 86_400,
-                        end_time: day * 86_400 + 3_600,
-                        session_id: day as u64 + 1,
+                    .map(|day| {
+                        ResampleBoundary::new(day * 86_400, day * 86_400 + 3_600, day as u64 + 1)
                     })
                     .collect(),
             )

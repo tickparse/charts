@@ -400,6 +400,27 @@ impl ChartInner {
         self.engine
             .add_mtf_indicator(source_id as SeriesId, interval_seconds, definition, volume)
     }
+
+    pub fn add_mtf_indicator_json(
+        &mut self,
+        source_id: u32,
+        config_json: &str,
+        kind: &str,
+        period: u32,
+        deviation: f64,
+        volume_source: i32,
+    ) -> Vec<u32> {
+        let Ok(config) = serde_json::from_str::<charts_engine::MtfConfig>(config_json) else {
+            return Vec::new();
+        };
+        let Some(definition) = IndicatorKind::schema_definition(kind, period as usize, deviation)
+        else {
+            return Vec::new();
+        };
+        let volume = (volume_source >= 0).then_some(volume_source as SeriesId);
+        self.engine
+            .add_mtf_indicator_with_config(source_id as SeriesId, config, definition, volume)
+    }
     pub fn add_sma(&mut self, source_id: u32, period: u32) -> u32 {
         self.engine
             .add_sma(source_id as SeriesId, period as usize)

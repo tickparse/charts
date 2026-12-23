@@ -247,7 +247,8 @@ pub use host_layout::{
 pub use indicators::{
     INDICATOR_SCHEMA_REVISION, IndicatorBindingInfo, IndicatorChromeOptions, IndicatorInputSource,
     IndicatorKind, IndicatorOutputDescriptor, IndicatorOutputStyle, IndicatorPane,
-    IndicatorParameterDescriptor, IndicatorParameterType, IndicatorSchema, indicator_output_label,
+    IndicatorParameterDescriptor, IndicatorParameterType, IndicatorSchema, MtfConfig, MtfSchedule,
+    indicator_output_label,
 };
 pub(crate) use indicators::{IndicatorBinding, IndicatorChange};
 pub use interaction::{
@@ -279,18 +280,19 @@ pub use profiles::{
     MAX_PROFILE_DEVELOPING_POINTS, MAX_PROFILE_PERIODS, MAX_PROFILE_ROWS,
     MAX_PROFILE_TOTAL_DEVELOPING_POINTS, MAX_PROFILE_TOTAL_ROWS, MAX_TPO_PERIODS,
     MAX_TPO_TOTAL_CELLS, MAX_TPO_TOTAL_ROWS, NakedProfileLevel, NakedProfileLevelKind,
-    PeriodicProfilePresentationOptions, PeriodicProfilePresentationRequest, ProfileDisplayMode,
-    ProfileDrawingOptions, ProfileDrawingSnapshot, ProfileError, ProfileRequest,
-    ProfileRowSnapshot, ProfileSnapshot, ProfileSource, TpoCellMode, TpoRequest, TpoRowSnapshot,
-    TpoSnapshot,
+    PeriodicProfilePresentationOptions, PeriodicProfilePresentationRequest, PeriodicVwapBucket,
+    PeriodicVwapRequest, ProfileDisplayMode, ProfileDrawingOptions, ProfileDrawingSnapshot,
+    ProfileError, ProfileRequest, ProfileRowSnapshot, ProfileSnapshot, ProfileSource, TpoCellMode,
+    TpoRequest, TpoRowSnapshot, TpoSnapshot, VwapResetPeriod,
 };
 pub use replay::{
     MAX_REPLAY_INTERVAL_MICROS, MAX_REPLAY_SPEED, MIN_REPLAY_SPEED, ReplayPhase, ReplayResume,
     ReplaySession, ReplaySnapshot, ReplayStep,
 };
 pub use resampling::{
-    MAX_RESAMPLE_BOUNDARIES, MAX_RESAMPLED_SERIES, ResampleBoundary, ResampleError,
-    ResampleOptions, ResampledBar,
+    MAX_RESAMPLE_BOUNDARIES, MAX_RESAMPLED_BARS, MAX_RESAMPLED_SERIES, PartialBarPolicy,
+    ResampleBoundary, ResampleError, ResampleOptions, ResamplePeriod, ResampledBar, SessionFilter,
+    SessionGapPolicy, SessionHoursMode, SessionSegment, SessionTimestampStatus, TradingDate,
 };
 pub use synthetic_bars::{
     DEFAULT_LINE_BREAK_LINES, DEFAULT_POINT_AND_FIGURE_REVERSAL_BOXES, KagiLine, KagiReversalMode,
@@ -3711,7 +3713,9 @@ impl ChartEngine {
             for (index, &id) in binding.outputs.iter().enumerate() {
                 let format_title = |lang: ChartLanguage| {
                     let base = indicators::indicator_output_title(&binding.kind, index, lang);
-                    if let Some(interval) = binding.mtf_interval_seconds {
+                    if let Some(config) = binding.mtf_config.as_ref() {
+                        format!("{base} ({})", indicators::format_mtf_config_badge(config))
+                    } else if let Some(interval) = binding.mtf_interval_seconds {
                         format!("{base} ({})", indicators::format_mtf_badge(interval))
                     } else {
                         base

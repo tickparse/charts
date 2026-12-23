@@ -48,10 +48,10 @@ import type {
   price_scale_info, price_scale_options, ring_source_layout,
   series_api, series_change_handler, series_data, series_kind,
   series_marker, series_marker_options, series_options, single_value_data, size_change_handler, time, time_range,
-  replay_change_handler, replay_clock_stats, replay_seek_stats, replay_state, replay_step, resample_boundary, resample_options, resampled_bar, synthetic_bar, synthetic_bar_options, trade_stream_stats,
+  replay_change_handler, replay_clock_stats, replay_seek_stats, replay_state, replay_step, resample_boundary, resample_options, resampled_bar, mtf_config, session_filter, session_timestamp_status, synthetic_bar, synthetic_bar_options, trade_stream_stats,
   profile_source, profile_request, profile_snapshot, naked_profile_level, tpo_request, tpo_snapshot, tpo_series_api, tpo_series_options,
   periodic_profile_presentation_request, periodic_profile_presentation_options,
-  anchored_vwap_point, profile_drawing_options, profile_drawing_snapshot,
+  anchored_vwap_point, periodic_vwap_request, periodic_vwap_bucket, profile_drawing_options, profile_drawing_snapshot,
   time_and_sales_options, time_and_sales_row, time_scale_api, time_scale_options, tracking_mode_options, trading_api, trading_execution, trading_hit,
   chart_sync_event, crosshair_sync_position,
   trading_intent, trading_intent_handler, trading_position, trading_preview, trading_snapshot,
@@ -2760,6 +2760,7 @@ class series_impl implements series_api {
       source_input: raw.source_input,
       volume_source: raw.volume_source === null ? null : this.chart.series_handle(raw.volume_source),
       mtf_interval_seconds: raw.mtf_interval_seconds ?? null,
+      mtf_config: raw.mtf_config ?? null,
       style: raw.style,
       output_name: raw.output_name,
       output_label: raw.output_label,
@@ -6570,6 +6571,23 @@ export class chart_impl implements chart_api {
     return JSON.parse(this.wasm.resampled_bars_json(target.id)) as resampled_bar[] | null;
   }
 
+  classify_session_timestamp(
+    series: series_api,
+    boundaries: readonly resample_boundary[],
+    timestamp: number,
+    session_filter?: session_filter,
+  ): session_timestamp_status | null {
+    if (this.series_by_id.get(series.id) !== series) {
+      throw new ChartError("invalid_handle", "session timestamp classification requires a live series from this chart");
+    }
+    return JSON.parse(this.wasm.classify_session_timestamp_json(
+      series.id,
+      JSON.stringify(boundaries),
+      session_filter === undefined ? "" : JSON.stringify(session_filter),
+      timestamp,
+    )) as session_timestamp_status | null;
+  }
+
   volume_profile_snapshot(request: profile_request): profile_snapshot | null {
     return JSON.parse(this.wasm.volume_profile_snapshot_json(JSON.stringify(request))) as profile_snapshot | null;
   }
@@ -6580,7 +6598,18 @@ export class chart_impl implements chart_api {
     tick_size: number,
     row_count: number,
     value_area_percent: number,
+    session_filter?: session_filter,
   ): readonly profile_snapshot[] | null {
+    if (session_filter !== undefined) {
+      return JSON.parse(this.wasm.periodic_volume_profiles_filtered_json(
+        JSON.stringify(source),
+        JSON.stringify(boundaries),
+        JSON.stringify(session_filter),
+        tick_size,
+        row_count,
+        value_area_percent,
+      )) as profile_snapshot[] | null;
+    }
     return JSON.parse(this.wasm.periodic_volume_profiles_json(
       JSON.stringify(source), JSON.stringify(boundaries), tick_size, row_count, value_area_percent,
     )) as profile_snapshot[] | null;
@@ -6592,7 +6621,18 @@ export class chart_impl implements chart_api {
     tick_size: number,
     row_count: number,
     value_area_percent: number,
+    session_filter?: session_filter,
   ): readonly naked_profile_level[] | null {
+    if (session_filter !== undefined) {
+      return JSON.parse(this.wasm.periodic_naked_profile_levels_filtered_json(
+        JSON.stringify(source),
+        JSON.stringify(boundaries),
+        JSON.stringify(session_filter),
+        tick_size,
+        row_count,
+        value_area_percent,
+      )) as naked_profile_level[] | null;
+    }
     return JSON.parse(this.wasm.periodic_naked_profile_levels_json(
       JSON.stringify(source), JSON.stringify(boundaries), tick_size, row_count, value_area_percent,
     )) as naked_profile_level[] | null;
@@ -6631,6 +6671,10 @@ export class chart_impl implements chart_api {
     return JSON.parse(this.wasm.anchored_vwap_json(
       JSON.stringify(source), start_timestamp_micros, end_timestamp_micros, band_multiplier,
     )) as anchored_vwap_point[] | null;
+  }
+
+  periodic_vwap(request: periodic_vwap_request): readonly periodic_vwap_bucket[] | null {
+    return JSON.parse(this.wasm.periodic_vwap_json(JSON.stringify(request))) as periodic_vwap_bucket[] | null;
   }
 
   set_series_volume_source(price_series: series_api, volume_series: series_api | null): void {
@@ -7165,28 +7209,51 @@ export class chart_impl implements chart_api {
   }
   add_mtf_indicator(
     source: series_api,
-    interval_seconds: number,
+    interval_or_config: number | mtf_config,
     kind: indicator_kind,
     period = 14,
     deviation = 2,
     volume_source?: series_api | null,
     options?: Partial<series_options>,
   ): series_api[] {
-    if (!Number.isInteger(interval_seconds) || interval_seconds < 1 || interval_seconds > 0xffffffff) {
-      throw new ChartError("invalid_options", "MTF interval_seconds must be a positive u32 integer");
+    let ids: Uint32Array;
+    if (typeof interval_or_config === "number") {
+      if (
+        !Number.isInteger(interval_or_config)
+        || interval_or_config < 1
+        || interval_or_config > 0xffffffff
+      ) {
+        throw new ChartError("invalid_options", "MTF interval_seconds must be a positive u32 integer");
+      }
+      ids = this.wasm.add_mtf_indicator(
+        source.id,
+        interval_or_config,
+        kind,
+        Math.max(1, Math.floor(period)),
+        deviation,
+        volume_source?.id ?? -1,
+      );
+    } else {
+      ids = this.wasm.add_mtf_indicator_json(
+        source.id,
+        JSON.stringify(interval_or_config),
+        kind,
+        Math.max(1, Math.floor(period)),
+        deviation,
+        volume_source?.id ?? -1,
+      );
     }
-    const ids = this.wasm.add_mtf_indicator(
-      source.id,
-      interval_seconds,
-      kind,
-      Math.max(1, Math.floor(period)),
-      deviation,
-      volume_source?.id ?? -1,
-    );
     if (ids.length === 0) {
       throw new ChartError("invalid_options", `invalid MTF indicator configuration for ${kind}`);
     }
     return Array.from(ids, (id) => this.indicator_series(id, options));
+  }
+
+  mtf_indicator_bars(indicator: series_api): readonly resampled_bar[] | null {
+    if (this.series_by_id.get(indicator.id) !== indicator) {
+      throw new ChartError("invalid_handle", "MTF indicator handle must be a live series from this chart");
+    }
+    return JSON.parse(this.wasm.mtf_indicator_bars_json(indicator.id)) as resampled_bar[] | null;
   }
 
   register_drawing_icon(name: string, width: number, height: number, pixels: Uint8Array): void {

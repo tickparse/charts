@@ -2042,8 +2042,10 @@ export interface indicator_info {
   source_input: indicator_input_source;
   /** VWAP's bound volume series, otherwise `null`. */
   volume_source: series_api | null;
-  /** Higher-timeframe bucket interval in seconds for non-repainting MTF indicators, otherwise `null`/omitted. */
+  /** Higher-timeframe bucket interval in seconds for intraday/UTC MTF indicators, otherwise `null`/omitted. */
   mtf_interval_seconds?: number | null;
+  /** Full higher-timeframe schedule and partial-bar policy for MTF indicators, otherwise `null`/omitted. */
+  mtf_config?: mtf_config | null;
   /** Current engine-owned presentation state for this output. */
   style: indicator_output_style;
   /** Stable display name for this output, preserving binding output order. */
@@ -3642,29 +3644,108 @@ export type drawing_tool_change_handler = (tool: drawing_kind | null) => void;
 // Handles
 // ---------------------------------------------------------------------------------------------
 
-/** Host-defined UTC interval. All boundaries are start-inclusive and end-exclusive. */
+/** Exchange trading-window segment classification supplied by the host calendar. */
+export type session_segment = "regular" | "pre_market" | "post_market" | "overnight" | "auction";
+
+/** Regular vs. extended trading-hours scope for calendar aggregation and analytics. */
+export type session_hours_mode = "regular" | "extended";
+
+/** Deterministic filter selecting which host-supplied trading windows participate in aggregation. */
+export interface session_filter {
+  hours?: session_hours_mode;
+  includeAuctions?: boolean;
+}
+
+/** Aggregation cadence driven by host-resolved trading windows. */
+export type resample_period = "intraday" | "day" | "week" | "month";
+
+/** How open-session buckets with absent data are handled; closed-exchange intervals are never synthesized. */
+export type session_gap_policy = "omit" | "whitespace" | "carry_forward";
+
+/** Whether forming/unclosed buckets are exposed or withheld until bucket close. */
+export type partial_bar_policy = "include" | "confirmed_only";
+
+/** Reset cadence for host-boundary-driven session/calendar VWAP calculations. */
+export type vwap_reset_period = "session" | "day" | "week" | "month";
+
+/** Host-defined UTC trading window. All boundaries are start-inclusive and end-exclusive. */
 export interface resample_boundary {
   startTime: number;
   endTime: number;
   sessionId: number;
+  /** Exchange-assigned civil trading date (`"YYYY-MM-DD"`). */
+  tradingDate?: string;
+  /** Segment type (`"regular"` by default when omitted). */
+  segment?: session_segment;
 }
 
-/** Buckets restart at each host-supplied boundary; the engine does not infer a timezone. */
+/** Buckets follow host-supplied trading windows; the engine never infers an exchange calendar or timezone. */
 export interface resample_options {
-  intervalSeconds: number;
+  /** Aggregation cadence (`"intraday"` by default when omitted). */
+  period?: resample_period;
+  /** Width of one intraday bar in seconds (required when `period` is `"intraday"` or omitted). */
+  intervalSeconds?: number;
   boundaries: readonly resample_boundary[];
+  /** Session segment filter (regular hours without auctions by default). */
+  sessionFilter?: session_filter;
+  /** Open-session absent-data handling (`"omit"` by default). */
+  gapPolicy?: session_gap_policy;
+  /** Partial-bar policy (`"include"` by default for resampled series). */
+  partialBarPolicy?: partial_bar_policy;
 }
 
 export interface resampled_bar {
+  /** Effective bucket start time (inclusive UTC seconds; equals `startTime`). */
   timestamp: number;
+  /** Effective bucket start time (inclusive UTC seconds). */
+  startTime: number;
+  /** Effective bucket close time (exclusive UTC seconds, clamped to active window close). */
+  endTime: number;
   sessionId: number;
+  tradingDate?: string;
+  segment: session_segment;
   open: number;
   high: number;
   low: number;
   close: number;
   volume: number;
   sourceRows: number;
+  /** True when this bar represents absent data during an open trading session. */
+  isGap: boolean;
+  /** True when the bucket has not closed relative to the latest observed clock/timestamp. */
+  isPartial: boolean;
 }
+
+/** Schedule and partial-bar policy for a Multi-Timeframe (MTF) indicator binding. */
+export type mtf_config =
+  | {
+      mode: "utc_interval";
+      intervalSeconds: number;
+      /** `"confirmed_only"` (default) exposes results strictly after bucket close; `"include"` exposes causal developing partial values. */
+      partialBarPolicy?: partial_bar_policy;
+    }
+  | {
+      mode: "calendar";
+      period?: resample_period;
+      intervalSeconds?: number;
+      boundaries: readonly resample_boundary[];
+      sessionFilter?: session_filter;
+      gapPolicy?: session_gap_policy;
+      /** `"confirmed_only"` (default) exposes results strictly after bucket close; `"include"` exposes causal developing partial values. */
+      partialBarPolicy?: partial_bar_policy;
+    };
+
+/** Classification of a UTC timestamp against host-resolved trading windows and a live series. */
+export type session_timestamp_status =
+  | { state: "closed" }
+  | {
+      state: "open_with_data" | "open_no_data";
+      sessionId: number;
+      tradingDate?: string;
+      segment: session_segment;
+      windowStartTime: number;
+      windowEndTime: number;
+    };
 
 /** Tape profiles are tick-accurate; candle profiles distribute OHLCV approximately. */
 export type profile_source =
@@ -3694,6 +3775,7 @@ export interface profile_snapshot {
   startTimestampMicros: number;
   endTimestampMicros: number;
   sessionId: number;
+  tradingDate?: string;
   tickSize: number;
   rows: readonly profile_row_snapshot[];
   totalVolume: number;
@@ -3719,10 +3801,12 @@ export interface tpo_request {
   tickSize: number;
   valueAreaPercent: number;
   initialBalancePeriods: number;
+  sessionFilter?: session_filter;
 }
 
 export interface tpo_snapshot {
   sessionId: number;
+  tradingDate?: string;
   startTimestampMicros: number;
   endTimestampMicros: number;
   rows: readonly { price: number; periods: readonly number[]; singlePrint: boolean }[];
@@ -3747,6 +3831,7 @@ export interface tpo_series_options {
   singlePrintColor: string;
   pocColor: string;
   initialBalanceColor: string;
+  sessionFilter?: session_filter;
 }
 
 export interface periodic_profile_presentation_request {
@@ -3755,6 +3840,7 @@ export interface periodic_profile_presentation_request {
   tickSize: number;
   rowCount: number;
   valueAreaPercent: number;
+  sessionFilter?: session_filter;
 }
 
 export interface periodic_profile_presentation_options {
@@ -3776,6 +3862,22 @@ export interface anchored_vwap_point {
   vwap: number;
   upperBand: number;
   lowerBand: number;
+}
+
+export interface periodic_vwap_request {
+  source: profile_source;
+  boundaries: readonly resample_boundary[];
+  resetPeriod?: vwap_reset_period;
+  sessionFilter?: session_filter;
+  bandMultiplier: number;
+}
+
+export interface periodic_vwap_bucket {
+  startTime: number;
+  endTime: number;
+  sessionId: number;
+  tradingDate?: string;
+  points: readonly anchored_vwap_point[];
 }
 
 export interface profile_drawing_options {
@@ -4735,16 +4837,20 @@ export interface chart_api {
   bind_trade_bar_series_to_stream(series: series_api | number, stream_id: number): void;
   /** Derive OHLCV into a host-created target for higher-timeframe overlays and study inputs. */
   configure_resampled_series(source: series_api, target: series_api, options: resample_options, volume_source?: series_api | null, volume_target?: series_api | null): void;
-  /** Read the engine's current aggregate rows for a derived target. */
+  /** Read the engine's current aggregate rows (including effective startTime/endTime) for a derived target. */
   resampled_bars(target: series_api): readonly resampled_bar[] | null;
+  /** Classify a UTC timestamp (seconds) against host-supplied trading windows and a live series, distinguishing a closed exchange from absent data during an open session. */
+  classify_session_timestamp(series: series_api, boundaries: readonly resample_boundary[], timestamp: number, session_filter?: session_filter): session_timestamp_status | null;
   volume_profile_snapshot(request: profile_request): profile_snapshot | null;
-  periodic_volume_profiles(source: profile_source, boundaries: readonly resample_boundary[], tick_size: number, row_count: number, value_area_percent: number): readonly profile_snapshot[] | null;
-  periodic_naked_profile_levels(source: profile_source, boundaries: readonly resample_boundary[], tick_size: number, row_count: number, value_area_percent: number): readonly naked_profile_level[] | null;
+  periodic_volume_profiles(source: profile_source, boundaries: readonly resample_boundary[], tick_size: number, row_count: number, value_area_percent: number, session_filter?: session_filter): readonly profile_snapshot[] | null;
+  periodic_naked_profile_levels(source: profile_source, boundaries: readonly resample_boundary[], tick_size: number, row_count: number, value_area_percent: number, session_filter?: session_filter): readonly naked_profile_level[] | null;
   tpo_profiles(request: tpo_request): readonly tpo_snapshot[] | null;
   /** Render host-boundary volume profiles on an existing price series' pane. */
   add_periodic_profile_presentation(anchor: series_api, request: periodic_profile_presentation_request, options?: Partial<periodic_profile_presentation_options>): number;
   remove_periodic_profile_presentation(id: number): boolean;
   anchored_vwap(source: profile_source, start_timestamp_micros: number, end_timestamp_micros: number, band_multiplier: number): readonly anchored_vwap_point[] | null;
+  /** Compute session- or calendar-reset VWAP (with optional bands) over host-resolved trading windows. */
+  periodic_vwap(request: periodic_vwap_request): readonly periodic_vwap_bucket[] | null;
   /**
    * Register the candle volume series that Fixed Range and Anchored Volume Profile drawings on
    * `price_series` aggregate; `null` clears it. An order-flow tape installed on the series takes
@@ -4819,16 +4925,20 @@ export interface chart_api {
   supported_date_formats(): string[];
   /** Format the canonical sample date (`1997-09-29`, Monday, Q3) with `pattern` and the chart's current locale settings. */
   format_date_format_sample(pattern: string): string;
-  /** Add a Multi-Timeframe (MTF) indicator computed on UTC-aligned `interval_seconds` bars and projected as non-repainting steps (zero lookahead). */
+  /** Add a Multi-Timeframe (MTF) indicator computed on either fixed UTC-aligned `interval_seconds`
+   *  or a host-calendar `mtf_config` schedule with an explicit partial-bar policy (`"confirmed_only"`
+   *  by default for zero lookahead, or `"include"` for causal developing partial bars). */
   add_mtf_indicator(
     source: series_api,
-    interval_seconds: number,
+    interval_or_config: number | mtf_config,
     kind: indicator_kind,
     period?: number,
     deviation?: number,
     volume_source?: series_api | null,
     options?: Partial<series_options>,
   ): series_api[];
+  /** Effective higher-timeframe buckets (with `startTime`/`endTime`) last computed for an MTF indicator output. */
+  mtf_indicator_bars(indicator: series_api): readonly resampled_bar[] | null;
   /** Add an SMA using an explicit OHLC/aggregate input from the source series. */
   add_sma_with_source(source: series_api, input: indicator_input_source, period: number, options?: Partial<series_options>): series_api;
   /** Add a Rust-native exponential moving-average line derived from an existing series. */
