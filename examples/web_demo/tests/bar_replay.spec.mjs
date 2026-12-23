@@ -150,6 +150,87 @@ test("E05.2 future corrections and appends leave replay readouts and autoscale u
   expect(checks.map(({ actual }) => actual.global.value)).toEqual([103, 105, 103, 105, 105, 105, 2e9, 3e9]);
 });
 
+test("E05.3 studies and higher-timeframe bars match fresh prefixes after seeks and corrections", async ({ page }) => {
+  await load(page);
+  const results = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const start = Date.parse("2026-01-15T00:00:00Z") / 1000;
+    const rows = Array.from({ length: 12 }, (_, i) => ({
+      time: start + 60 * i, open: 100 + i, high: 102 + i, low: 98 + i, close: 101 + i,
+    }));
+    rows[11].high = rows[11].close = 1e9;
+    const calendar = {
+      period: "intraday", intervalSeconds: 180,
+      boundaries: [{ startTime: start, endTime: start + 720, sessionId: 1, tradingDate: "2026-01-15" }],
+    };
+
+    async function fixture(data) {
+      const host = document.createElement("div");
+      document.body.append(host);
+      const chart = await create_chart(host, { backend: "canvas2d", width: 800, height: 400 });
+      const source = chart.add_series("candlestick");
+      source.set_data(data);
+      const ema = chart.add_ema(source, 3);
+      const target = chart.add_series("candlestick");
+      chart.configure_resampled_series(source, target, calendar);
+      const [confirmed] = chart.add_mtf_indicator(source, {
+        mode: "calendar", ...calendar, partialBarPolicy: "confirmed_only",
+      }, "sma", 1);
+      const [developing] = chart.add_mtf_indicator(source, {
+        mode: "utc_interval", intervalSeconds: 180, partialBarPolicy: "include",
+      }, "sma", 1);
+      return {
+        chart, source,
+        read: () => ({
+          ema: ema.data(), target: target.data(), buckets: chart.resampled_bars(target),
+          confirmed: confirmed.data(), confirmedBars: chart.mtf_indicator_bars(confirmed),
+          developing: developing.data(), developingBars: chart.mtf_indicator_bars(developing),
+        }),
+        dispose() {
+          chart.remove();
+          host.remove();
+        },
+      };
+    }
+
+    const replay = await fixture(rows);
+    const checks = [];
+    async function compare(count) {
+      const fresh = await fixture(rows.slice(0, count));
+      try {
+        checks.push({ actual: replay.read(), expected: fresh.read() });
+      } finally {
+        fresh.dispose();
+      }
+    }
+    try {
+      for (const count of [5, 10, 5, 10]) {
+        replay.chart.set_replay_clock_micros(rows[count].time * 1e6 - 1);
+        await compare(count);
+      }
+      for (const index of [11, 8]) {
+        const price = index === 11 ? 2e9 : 900;
+        rows[index] = { ...rows[index], high: price, close: price };
+        replay.source.merge_history([rows[index]]);
+        await compare(10);
+      }
+      replay.chart.set_replay_clock_micros(null);
+      await compare(rows.length);
+      return checks;
+    } finally {
+      replay.dispose();
+    }
+  });
+  for (const { actual, expected } of results) {
+    expect(actual).toEqual(expected);
+    for (const output of Object.values(actual)) expect(output.length).toBeGreaterThan(0);
+  }
+  expect(results[4].actual).toEqual(results[3].actual);
+  expect(results[5].actual.ema).not.toEqual(results[4].actual.ema);
+  expect(results[5].actual.target[2].close).toBe(900);
+  expect(results[6].actual.target.at(-1).close).toBe(2e9);
+});
+
 async function next_frame(page) {
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
