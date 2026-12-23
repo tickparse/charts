@@ -136,6 +136,23 @@ returns 50. Gains alone return 100 and losses alone return 0. Whitespace emits n
 value and keeps the previous valid price. Volume and session changes do not reset
 the calculation. Tests compare against independent values within 1e-10 RSI points.
 
+Both builds also provide MACD in a separate pane with a zero guide.
+
+```ts
+const [macd, signal, histogram] = chart.add_indicator(price, "macd", {
+  fast: 12, slow: 26, signal: 9,
+})
+```
+
+These are the default periods. Each EMA starts at the arithmetic mean of its first
+*n* valid inputs and applies a weight of `2 / (n + 1)` thereafter. The fast period
+must be shorter than the slow period. MACD subtracts the slow EMA from the fast
+EMA of the selected input (close by default). The signal is an EMA of MACD.
+The histogram subtracts signal from MACD. With the defaults the line starts on
+sample 26 and the other outputs on sample 34. Whitespace leaves all three states
+unchanged and emits no values. Volume and session changes have no effect.
+Independent reference vectors use an absolute tolerance of 1e-10 per output.
+
 ## React Example
 
 ```tsx

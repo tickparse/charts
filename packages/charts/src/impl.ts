@@ -42,7 +42,7 @@ import type {
   ingestion_diagnostics, history_merge_options, history_merge_result,
   series_eviction_report, series_data_patch, series_commit_result, data_commit_result, data_committed_handler,
   synthetic_source_merge_result,
-  handle_scale_options, handle_scroll_options, indicator_info, indicator_input_source, indicator_kind, indicator_options, indicator_output_style, indicator_schema, kinetic_scroll_options,   last_value_data, localization_options, logical_range,
+  handle_scale_options, handle_scroll_options, indicator_info, indicator_input_source, indicator_kind, indicator_options, indicator_output_style, indicator_parameter_patch, indicator_schema, kinetic_scroll_options,   last_value_data, localization_options, logical_range,
   mismatch_direction, mouse_event_handler, mouse_event_params, ohlc_columns, ohlc_data, options_change_handler, pane_api, pane_geometry, price_line_api, price_line_options,
   persistence_restore_result, price_range, price_scale_api, price_scale_create_options,
   price_scale_info, price_scale_options, ring_source_layout,
@@ -6804,6 +6804,31 @@ export class chart_impl implements chart_api {
     return this.create_indicator(source, kind, options);
   }
 
+  private native_indicator_definition(
+    kind: indicator_kind,
+    patch: indicator_parameter_patch,
+    current?: indicator_info["parameters"],
+  ): string {
+    const parameters = this.indicator_schema(kind).parameters
+      .filter(parameter => parameter.name !== "source" && parameter.name !== "volume_source");
+    if (Object.keys(patch).some(key => !parameters.some(parameter => parameter.name === key))) {
+      throw new ChartError("invalid_options", "unknown parameter for this study");
+    }
+    const definition: Record<string, unknown> = { kind };
+    for (const parameter of parameters) {
+      const key = parameter.name as keyof indicator_parameter_patch;
+      const value = patch[key] === undefined ? (current?.[key] ?? parameter.default) : patch[key];
+      const valid = parameter.parameter_type === "boolean"
+        ? typeof value === "boolean"
+        : typeof value === "number" && Number.isInteger(value)
+          && (parameter.min == null || value >= parameter.min)
+          && (parameter.max == null || value <= parameter.max);
+      if (!valid) throw new ChartError("invalid_options", `invalid indicator parameter ${key}`);
+      definition[key] = value;
+    }
+    return JSON.stringify(definition);
+  }
+
   private create_indicator(
     source: series_api,
     kind: indicator_kind,
@@ -6811,22 +6836,16 @@ export class chart_impl implements chart_api {
     style?: Partial<series_options>,
   ): series_api[] {
     const source_id = this.resolve_owned_series_id(source, "add_indicator");
-    if (typeof kind !== "string" || !options || typeof options !== "object") {
+    if (typeof kind !== "string" || !options || typeof options !== "object" || Array.isArray(options)) {
       throw new ChartError("invalid_options", "expected a native study name and options");
     }
-    const descriptor = this.indicator_schema(kind).parameters.find(parameter => parameter.name === "period");
-    const { period = descriptor?.default, volume_source } = options;
+    const { input_source: input = "close", volume_source, ...patch } = options;
+    const definition = this.native_indicator_definition(kind, patch);
     const volume_id = volume_source == null
       ? undefined
       : this.resolve_owned_series_id(volume_source, "add_indicator volume_source");
-    if (typeof period !== "number" || !Number.isInteger(period) || !descriptor
-      || (descriptor.min != null && period < descriptor.min)
-      || (descriptor.max != null && period > descriptor.max)) {
-      throw new ChartError("invalid_options", "indicator period must be an integer within the schema bounds");
-    }
-    const input = options.input_source ?? "close";
     if (typeof input !== "string") throw new ChartError("invalid_options", "invalid indicator input");
-    const ids = this.wasm.add_indicator(source_id, kind, period, input, volume_id);
+    const ids = this.wasm.add_indicator(source_id, definition, input, volume_id);
     if (!ids.length) throw new ChartError("invalid_options", "invalid native study kind or sources");
     return Array.from(ids, id => this.indicator_series(id, style));
   }
@@ -6836,17 +6855,14 @@ export class chart_impl implements chart_api {
     return info && info.binding_id === binding_id ? info : null;
   }
 
-  update_indicator(binding_id: number, patch: { period?: number; exponential?: boolean }): void {
+  update_indicator(binding_id: number, patch: indicator_parameter_patch): void {
     const info = this.indicator_binding(binding_id);
     if (!info) throw new ChartError("invalid_handle", "expected a live indicator binding");
-    if (!patch || typeof patch !== "object" || Array.isArray(patch)
-      || Object.keys(patch).some(key => key !== "period" && key !== "exponential")) {
+    if (!patch || typeof patch !== "object" || Array.isArray(patch) || info.parameters.custom != null) {
       throw new ChartError("invalid_options", "expected native indicator parameters");
     }
-    const { period = info.parameters.period, exponential } = patch;
-    if (typeof period !== "number" || !Number.isInteger(period) || period < 1 || period > 0xffff_ffff
-      || (exponential !== undefined && typeof exponential !== "boolean")
-      || !this.wasm.update_indicator(binding_id, period, exponential)) {
+    const definition = this.native_indicator_definition(info.kind as indicator_kind, patch, info.parameters);
+    if (!this.wasm.update_indicator(binding_id, definition)) {
       throw new ChartError("invalid_options", "invalid parameters for this study");
     }
     this.repaint();

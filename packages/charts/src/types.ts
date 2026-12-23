@@ -1899,7 +1899,7 @@ export interface comparison_legend_entry {
 
 /** Scalar input accepted by a built-in indicator. The source series may itself be an indicator output. */
 export type indicator_input_source = "open" | "high" | "low" | "close" | "hl2" | "hlc3" | "ohlc4" | "hlcc4";
-export type indicator_kind = "sma" | "ema" | "volume" | "rsi";
+export type indicator_kind = "sma" | "ema" | "volume" | "rsi" | "macd";
 /** One customizable trading session or killzone window (minutes since midnight in the chosen IANA timezone). */
 export interface session_zone_definition {
   id: string;
@@ -1969,10 +1969,19 @@ export interface indicator_output_style {
   area_top_color: string | null;
   area_bottom_color: string | null;
 }
-/** Native study inputs. A required volume source must be a live scalar series. */
-export interface indicator_options {
-  input_source?: indicator_input_source;
+/** Supply only parameters listed by the native study schema. */
+export interface indicator_parameter_patch {
   period?: number;
+  exponential?: boolean;
+  /** MACD fast EMA period, strictly less than slow. */
+  fast?: number;
+  slow?: number;
+  signal?: number;
+}
+
+/** Native study inputs. A required volume source must be a live scalar series. */
+export interface indicator_options extends indicator_parameter_patch {
+  input_source?: indicator_input_source;
   volume_source?: series_api | null;
 }
 
@@ -2048,10 +2057,13 @@ export interface indicator_info {
   /** Stable identity shared by all outputs in one indicator binding. */
   binding_id: number;
   kind: indicator_kind | (string & {});
-  /** Complete structured parameters. Fields not used by this kind are `null`. */
+  /** Structured parameters. Only MACD supplies fast, slow and signal. */
   parameters: {
     period: number | null;
     exponential: boolean | null;
+    fast?: number;
+    slow?: number;
+    signal?: number;
     /** Normalized registered custom-study parameters (null for built-in kinds). */
     custom: Record<string, unknown> | null;
   };
@@ -5035,7 +5047,7 @@ export interface chart_api {
   /** First output's information for a live chart-local binding, otherwise null. */
   indicator_binding(binding_id: number): indicator_info | null;
   /** Change native parameters in place. Only Volume accepts exponential. */
-  update_indicator(binding_id: number, patch: { period?: number; exponential?: boolean }): void;
+  update_indicator(binding_id: number, patch: indicator_parameter_patch): void;
   /** Remove a binding and dependent studies. Returns false for an unknown binding. */
   remove_indicator_binding(binding_id: number): boolean;
   /** Add a Rust-native simple moving-average line derived from an existing series. */

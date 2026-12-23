@@ -397,6 +397,90 @@ test("E07.6b RSI matches Wilder changes through edits, replay and restore", asyn
   expect(result.removed).toBe(true);
 });
 
+test("E07.7 MACD keeps three outputs aligned through repair, replay and restore", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const hosts = [];
+    const make = async () => {
+      const host = document.createElement("div");
+      host.style.cssText = "width:600px;height:400px";
+      document.body.append(host);
+      const chart = await create_chart(host, { backend: "canvas2d" });
+      hosts.push({ chart, host });
+      return { chart, price: chart.add_series("line") };
+    };
+    try {
+      const { chart, price } = await make();
+      const rows = [1, 2, 3, 5, 4, 7].map((value, i) => ({ time: 1_700_000_000 + 60 * i, value }));
+      price.set_data(rows.slice(0, 3));
+      const outputs = chart.add_indicator(price, "macd", { fast: 2, slow: 3, signal: 2 });
+      const [line, signal, histogram] = outputs;
+      const id = line.indicator_info().binding_id;
+      const read = series => series.map(output => output.data().map(row => row.value));
+      for (const row of rows.slice(3)) price.update(row);
+      const initial = read(outputs);
+      price.update({ ...rows[5], value: 4 });
+      const replaced = read(outputs);
+      price.update(rows[5]);
+      price.update({ ...rows[2], value: 4 });
+      const corrected = read(outputs);
+      chart.set_replay_clock_micros(rows[3].time * 1e6);
+      const replay = read(outputs);
+      chart.set_replay_clock_micros(null);
+      histogram.set_indicator_output_style({ visible: false });
+      const errors = [];
+      for (const patch of [{ fast: 3 }, { signal: 0 }, { slow: 2 ** 32 + 5 }]) {
+        try { chart.update_indicator(id, patch); } catch (error) { errors.push(error.code); }
+      }
+      const unchanged = read(outputs);
+      chart.update_indicator(id, { signal: 3 });
+      const edited = read(outputs);
+      const target = await make();
+      target.price.set_data(rows.map((row, i) => i === 2 ? { ...row, value: 4 } : row));
+      target.chart.import_state(chart.export_state());
+      const restored = target.chart.series_order().filter(output => output.indicator_info());
+      const snapshot = {
+        initial, replaced, corrected, replay, unchanged, errors, edited, restored: read(restored),
+        visible: restored.map(output => output.indicator_output_style().visible),
+        catalog: chart.indicator_schema("macd").catalog,
+        params: chart.indicator_binding(id).parameters,
+        pane: line.pane_index(), shared: outputs.every(output => output.pane_index() === line.pane_index()
+          && output.indicator_info().binding_id === id),
+        plots: outputs.map(output => output.series_type()),
+        names: outputs.map(output => output.indicator_info().output_name),
+        signalIndex: signal.indicator_info().output_index,
+      };
+      chart.remove_indicator_binding(id);
+      return { ...snapshot, remaining: chart.series_order().length };
+    } finally {
+      for (const { chart, host } of hosts) { chart.remove(); host.remove(); }
+    }
+  });
+  expect(result.plots).toEqual(["line", "line", "histogram"]);
+  expect(result.names).toEqual(["MACD", "Signal", "Histogram"]);
+  expect(result.catalog.plots.map(plot => plot.warm_up_bars)).toEqual([26, 34, 34]);
+  expect(result.signalIndex).toBe(1);
+  expect(result.pane).toBeGreaterThan(0);
+  expect(result.shared).toBe(true);
+  expect(result.initial.map(column => column.length)).toEqual([4, 3, 3]);
+  expect(result.initial[0][0]).toBeCloseTo(0.5, 10);
+  expect(result.initial[0][1]).toBeCloseTo(2 / 3, 10);
+  expect(result.initial[1][0]).toBeCloseTo(7 / 12, 10);
+  expect(result.initial[2][0]).toBeCloseTo(1 / 12, 10);
+  expect(result.replaced[2].at(-1)).not.toBe(result.initial[2].at(-1));
+  expect(result.corrected[0][0]).toBeCloseTo(5 / 6, 10);
+  expect(result.replay).toEqual(result.corrected.map((column, i) => column.slice(0, i === 0 ? 2 : 1)));
+  expect(result.errors).toEqual(Array(3).fill("invalid_options"));
+  expect(result.unchanged).toEqual(result.corrected);
+  expect(result.params).toMatchObject({ fast: 2, slow: 3, signal: 3 });
+  expect(result.edited.map(column => column.length)).toEqual([4, 2, 2]);
+  expect(result.restored).toEqual(result.edited);
+  expect(result.visible).toEqual([true, true, false]);
+  expect(result.remaining).toBe(1);
+});
+
 test("E06.2 rejected financial commands preserve state and emit no changes", async ({ page }) => {
   await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
   await wait_for_chart(page);

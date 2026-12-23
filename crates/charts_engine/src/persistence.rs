@@ -34,7 +34,7 @@ const MAX_COLOR_BYTES: usize = 256;
 const MAX_STYLE_NUMBER: f64 = 1_000.0;
 /// Built-in study kinds the engine ships. A saved layout may name any other kind (retired
 /// built-ins are now platform scripts); import skips those and reports them.
-const SUPPORTED_INDICATOR_KINDS: [&str; 5] = ["sma", "ema", "volume", "custom", "rsi"];
+const SUPPORTED_INDICATOR_KINDS: [&str; 6] = ["sma", "ema", "volume", "custom", "rsi", "macd"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PersistenceRestoreResult {
@@ -664,6 +664,7 @@ fn incremental_output_count(kind: &IndicatorKind) -> usize {
         IndicatorKind::Custom { output_count, .. } => *output_count,
         IndicatorKind::Sma { .. } | IndicatorKind::Ema { .. } | IndicatorKind::Rsi { .. } => 1,
         IndicatorKind::Volume { .. } => 2,
+        IndicatorKind::Macd { .. } => 3,
     }
 }
 
@@ -710,10 +711,7 @@ fn indicator_kind_is_valid(kind: &IndicatorKind) -> bool {
                 })
                 && serde_json::to_vec(parameters).is_ok_and(|bytes| bytes.len() <= 65_536)
         }
-        IndicatorKind::Sma { period }
-        | IndicatorKind::Ema { period }
-        | IndicatorKind::Rsi { period }
-        | IndicatorKind::Volume { period, .. } => *period > 0,
+        _ => kind.valid_native_parameters(),
     }
 }
 

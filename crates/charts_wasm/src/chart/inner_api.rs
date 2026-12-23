@@ -436,22 +436,32 @@ impl ChartInner {
         }
     }
 
+    fn native_definition(json: &str) -> Option<IndicatorKind> {
+        let value = serde_json::from_str(json).ok()?;
+        let definition: IndicatorKind = serde_json::from_value(value).ok()?;
+        (!matches!(definition, IndicatorKind::Custom { .. })).then_some(definition)
+    }
+
     pub fn add_indicator(
         &mut self,
         source: u32,
-        kind: &str,
-        period: u32,
+        definition: &str,
         input: &str,
         volume_source: Option<u32>,
     ) -> Vec<u32> {
         let (Some(definition), Some(input)) = (
-            IndicatorKind::schema_definition(kind, period as usize, 2.0),
+            Self::native_definition(definition),
             Self::indicator_input_source(input),
         ) else {
             return Vec::new();
         };
         self.engine
             .add_indicator_kind_with_input(source, input, definition, volume_source)
+    }
+
+    pub fn update_indicator(&mut self, binding_id: u32, definition: &str) -> bool {
+        Self::native_definition(definition)
+            .is_some_and(|kind| self.engine.replace_indicator_kind(binding_id, kind))
     }
     pub fn set_indicator_input_source(&mut self, id: u32, source: &str) -> bool {
         Self::indicator_input_source(source).is_some_and(|source_input| {

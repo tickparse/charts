@@ -2551,6 +2551,44 @@ fn generic_threshold_region_is_series_owned_and_validated() {
 }
 
 #[test]
+fn macd_histogram_tracks_momentum_until_a_color_is_set() {
+    let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+    let price = chart.add_series(SeriesKind::Line);
+    let times = [1., 2., 3., 4., 5.];
+    let values = [1., 2., 3., 5., 4.];
+    chart
+        .set_series_data(price, &times, &values, &values, &values, &values)
+        .unwrap();
+    let histogram = chart.add_indicator_kind(
+        price,
+        IndicatorKind::Macd {
+            fast: 2,
+            slow: 3,
+            signal: 2,
+        },
+        None,
+    )[2];
+    let market = chart.market_colors();
+    assert_eq!(chart.histogram_column_color_at(histogram, 2), None);
+    assert_eq!(
+        chart.histogram_column_color_at(histogram, 3),
+        Some(market.up.solid())
+    );
+    assert_eq!(
+        chart.histogram_column_color_at(histogram, 4),
+        Some(market.down.solid())
+    );
+    let mut style =
+        crate::indicators::indicator_output_style(chart.series_entry(histogram).unwrap());
+    style.line_color = Some("#123456".into());
+    assert!(chart.set_indicator_output_style(histogram, style));
+    assert_eq!(
+        chart.histogram_column_color_at(histogram, 4).unwrap().0,
+        0x123456ff
+    );
+}
+
+#[test]
 fn generic_momentum_histogram_style_uses_the_canonical_four_state_palette() {
     let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
     let histogram = chart.add_series(SeriesKind::Histogram);
@@ -6658,6 +6696,11 @@ fn all_engine_indicator_kinds() -> Vec<IndicatorKind> {
         IndicatorKind::Sma { period: 5 },
         IndicatorKind::Ema { period: 5 },
         IndicatorKind::Rsi { period: 5 },
+        IndicatorKind::Macd {
+            fast: 3,
+            slow: 5,
+            signal: 2,
+        },
         IndicatorKind::Volume {
             period: 5,
             exponential: false,
@@ -6683,6 +6726,9 @@ fn assert_indicator_binding_matches_full(chart: &ChartEngine, binding_index: usi
         IndicatorKind::Sma { period } => vec![charts_indicators::sma(source[3], period)],
         IndicatorKind::Ema { period } => vec![charts_indicators::ema(source[3], period)],
         IndicatorKind::Rsi { period } => vec![charts_indicators::rsi(source[3], period)],
+        IndicatorKind::Macd { fast, slow, signal } => {
+            charts_indicators::macd(source[3], fast, slow, signal).into()
+        }
         IndicatorKind::Volume {
             period,
             exponential,

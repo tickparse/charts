@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Devraj Mahar (Tickparse). Additional terms apply; see NOTICE.
 
 //! Pure, allocation-contained built-in studies: simple and exponential moving averages, the
-//! relative strength index, the volume histogram with its moving average, and volume profiles.
+//! relative strength index, MACD, the volume histogram with its moving average, and volume profiles.
 //!
 //! This layer knows
 //! nothing about charts, panes, WebAssembly, or rendering. It consumes source columns and returns
@@ -211,6 +211,35 @@ pub fn rsi(values: &[f64], period: usize) -> Vec<Option<f64>> {
         .collect()
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+struct MacdState {
+    fast: EmaState,
+    slow: EmaState,
+    signal: EmaState,
+}
+
+/// Full-history reference path. Each EMA is seeded with its own arithmetic average.
+pub fn macd(values: &[f64], fast: usize, slow: usize, signal: usize) -> [Vec<Option<f64>>; 3] {
+    let line = ema(values, fast)
+        .into_iter()
+        .zip(ema(values, slow))
+        .map(|(a, b)| Some(a? - b?))
+        .collect::<Vec<_>>();
+    let signal = ema(
+        &line
+            .iter()
+            .map(|value| value.unwrap_or(f64::NAN))
+            .collect::<Vec<_>>(),
+        signal,
+    );
+    let histogram = line
+        .iter()
+        .zip(&signal)
+        .map(|(&a, &b)| Some(a? - b?))
+        .collect();
+    [line, signal, histogram]
+}
+
 impl<T: Default + Copy> RecursiveHistory<T> {
     fn repair_line(
         &mut self,
@@ -220,17 +249,28 @@ impl<T: Default + Copy> RecursiveHistory<T> {
         output: &mut Vec<f64>,
         step: impl Fn(&mut T, f64) -> Option<f64>,
     ) -> usize {
+        self.repair(values, requested, |state, row, value| {
+            let result = step(state, value);
+            if row >= output_from {
+                output.push(result.unwrap_or(f64::NAN));
+            }
+        })
+    }
+
+    fn repair(
+        &mut self,
+        values: &[f64],
+        requested: usize,
+        mut step: impl FnMut(&mut T, usize, f64),
+    ) -> usize {
         let n = values.len();
         let (start, mut accumulator) = self.begin(n, requested);
         let mut tail = None;
         let mut before_tail = None;
         for (row, &value) in values.iter().enumerate().skip(start) {
             let previous = accumulator;
-            let result = step(&mut accumulator, value);
+            step(&mut accumulator, row, value);
             self.checkpoint(row, accumulator);
-            if row >= output_from {
-                output.push(result.unwrap_or(f64::NAN));
-            }
             if row + 1 == n {
                 tail = Some(accumulator);
                 before_tail = (row > 0).then_some(previous);
@@ -323,6 +363,12 @@ pub const MAX_OUTPUTS: usize = 5;
 
 #[derive(Clone, Debug)]
 enum IncrementalKind {
+    Macd {
+        fast: usize,
+        slow: usize,
+        signal: usize,
+        state: RecursiveHistory<MacdState>,
+    },
     Sma {
         period: usize,
     },
@@ -375,6 +421,18 @@ impl IncrementalState {
                 state: RecursiveHistory::new(),
             },
             1,
+        )
+    }
+
+    pub fn macd(fast: usize, slow: usize, signal: usize) -> Self {
+        Self::new(
+            IncrementalKind::Macd {
+                fast,
+                slow,
+                signal,
+                state: RecursiveHistory::new(),
+            },
+            3,
         )
     }
 
@@ -441,6 +499,7 @@ impl IncrementalState {
             IncrementalKind::Sma { .. } => 0,
             IncrementalKind::Ema { state, .. } => state.bytes(),
             IncrementalKind::Rsi { state, .. } => state.bytes(),
+            IncrementalKind::Macd { state, .. } => state.bytes(),
             IncrementalKind::Volume { ema_state, .. } => {
                 ema_state.as_ref().map_or(0, RecursiveHistory::bytes)
             }
@@ -494,6 +553,27 @@ impl IncrementalState {
                     &mut self.outputs[0],
                     |s, v| ema_step(s, v, *period),
                 );
+            }
+            IncrementalKind::Macd {
+                fast,
+                slow,
+                signal,
+                state,
+            } => {
+                self.last_work_rows =
+                    state.repair(&input.close[..n], requested, |s, row, close| {
+                        let short = ema_step(&mut s.fast, close, *fast);
+                        let long = ema_step(&mut s.slow, close, *slow);
+                        let line = short.zip(long).map_or(f64::NAN, |(a, b)| a - b);
+                        let average = ema_step(&mut s.signal, line, *signal).unwrap_or(f64::NAN);
+                        if row >= self.output_from[0] {
+                            self.outputs[0].push(line);
+                        }
+                        if row >= self.output_from[1] {
+                            self.outputs[1].push(average);
+                            self.outputs[2].push(line - average);
+                        }
+                    });
             }
             IncrementalKind::Rsi { period, state } => {
                 self.last_work_rows = state.repair_line(
@@ -563,6 +643,11 @@ fn output_starts(kind: &IncrementalKind) -> [usize; MAX_OUTPUTS] {
         IncrementalKind::Sma { period } | IncrementalKind::Ema { period, .. } => {
             [period.saturating_sub(1), 0, 0, 0, 0]
         }
+        IncrementalKind::Macd { slow, signal, .. } => {
+            let line = slow.saturating_sub(1);
+            let average = line.saturating_add(signal.saturating_sub(1));
+            [line, average, average, 0, 0]
+        }
         IncrementalKind::Rsi { period, .. } => [*period, 0, 0, 0, 0],
         IncrementalKind::Volume { period, .. } => [0, period.saturating_sub(1), 0, 0, 0],
     }
@@ -581,6 +666,35 @@ mod tests {
             sma(&[1.0, 2.0, 3.0, 4.0], 3),
             vec![None, None, Some(2.0), Some(3.0)]
         );
+    }
+
+    #[test]
+    fn macd_signal_is_seeded_from_valid_differences_only() {
+        let [line, signal, histogram] = macd(&[1., 2., 3., f64::NAN, 5., 4.], 2, 3, 2);
+        for (actual, reference) in [
+            (
+                line,
+                [None, None, Some(0.5), None, Some(2. / 3.), Some(11. / 36.)],
+            ),
+            (
+                signal,
+                [None, None, None, None, Some(7. / 12.), Some(43. / 108.)],
+            ),
+            (
+                histogram,
+                [None, None, None, None, Some(1. / 12.), Some(-5. / 54.)],
+            ),
+        ] {
+            for (value, expected) in actual.into_iter().zip(reference) {
+                assert_eq!(value.is_some(), expected.is_some());
+                if let Some(expected) = expected {
+                    assert!(
+                        (value.unwrap() - expected).abs() < 1e-10,
+                        "{value:?} vs {expected}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

@@ -2431,14 +2431,13 @@ impl Chart {
     pub fn add_indicator(
         &mut self,
         source: u32,
-        kind: &str,
-        period: u32,
+        definition: &str,
         input: &str,
         volume_source: Option<u32>,
     ) -> Vec<u32> {
         self.inner
             .borrow_mut()
-            .add_indicator(source, kind, period, input, volume_source)
+            .add_indicator(source, definition, input, volume_source)
     }
     pub fn indicator_schema_json(&self, kind: &str, period: u32, deviation: f64) -> String {
         self.inner
@@ -2496,18 +2495,11 @@ impl Chart {
         self.inner.borrow_mut().set_session_zones_json(config_json)
     }
 
-    pub fn update_indicator(
-        &mut self,
-        binding_id: u32,
-        period: u32,
-        exponential: Option<bool>,
-    ) -> bool {
+    pub fn update_indicator(&mut self, binding_id: u32, definition: &str) -> bool {
         self.inner
             .borrow_mut()
-            .engine
-            .update_indicator(binding_id, period as usize, exponential)
+            .update_indicator(binding_id, definition)
     }
-
     pub fn set_indicator_input_source(&mut self, id: u32, source: &str) -> bool {
         self.inner
             .borrow_mut()

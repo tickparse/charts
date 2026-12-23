@@ -221,6 +221,14 @@ fn bar_direction(plot: PlotListView<'_>, index: TimePointIndex) -> Option<bool> 
     (close.is_finite() && open.is_finite()).then_some(close >= open)
 }
 
+fn momentum_color(values: &[f64], row: usize, market: MarketColors) -> u32 {
+    let previous = row
+        .checked_sub(1)
+        .map(|index| values[index])
+        .filter(|v| v.is_finite());
+    crate::indicators::momentum_histogram_color(values[row], previous, market)
+}
+
 /// reference data-item color (series-bar-colorer.ts Histogram arm): a per-point `color` wins
 /// over both the series `color` and the up/down volume tint. A slot no presented bar covers
 /// carries no direction, so an up/down column there falls back to its solid color.
@@ -811,6 +819,14 @@ impl ChartEngine {
         [source_bars, Some(primary.id), footprint.map(|s| s.id)]
     }
 
+    fn uses_momentum_palette(&self, series: &crate::SeriesEntry) -> bool {
+        series.line_color.is_none()
+            && self.indicators.iter().any(|binding| {
+                matches!(binding.kind, crate::IndicatorKind::Macd { .. })
+                    && binding.outputs.get(2) == Some(&series.id)
+            })
+    }
+
     /// The color a histogram series draws its column at `index` with; `None` for another series
     /// kind or a missing or whitespace row.
     pub(crate) fn histogram_column_color_at(
@@ -831,7 +847,11 @@ impl ChartEngine {
         Some(histogram_column_color(
             self.data
                 .point_colors(id)
-                .and_then(|colors| colors.color(PointColorChannel::Body, row)),
+                .and_then(|colors| colors.color(PointColorChannel::Body, row))
+                .or_else(|| {
+                    self.uses_momentum_palette(series)
+                        .then(|| momentum_color(plot.column(PlotValueIndex::Close), row, market))
+                }),
             delta.or_else(|| histogram_updown_colors(series, market)),
             || {
                 if delta.is_some() {
@@ -891,6 +911,9 @@ impl ChartEngine {
         let base = scale.price_to_coordinate(rs.base, rs.base_value);
         let market = self.market_colors();
         let solid = histogram_solid_color(rs.color, market);
+        let momentum = self
+            .series_entry(rs.id)
+            .is_some_and(|series| self.uses_momentum_palette(series));
         let direction_plots = self
             .volume_direction_sources(rs.id)
             .map(|source| source.map(|id| self.data.plot(id)));
@@ -923,7 +946,9 @@ impl ChartEngine {
             .map(|item| {
                 let r = item.source_row;
                 let color = histogram_column_color(
-                    point_colors.and_then(|colors| colors.color(PointColorChannel::Body, r)),
+                    point_colors
+                        .and_then(|colors| colors.color(PointColorChannel::Body, r))
+                        .or_else(|| momentum.then(|| momentum_color(c, r, market))),
                     updown,
                     || {
                         if delta.is_some() {

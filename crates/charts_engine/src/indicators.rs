@@ -142,6 +142,11 @@ const RSI_REGION: SeriesThresholdRegion = SeriesThresholdRegion {
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum IndicatorKind {
+    Macd {
+        fast: usize,
+        slow: usize,
+        signal: usize,
+    },
     Rsi {
         period: usize,
     },
@@ -168,7 +173,20 @@ pub enum IndicatorKind {
 
 impl IndicatorKind {
     /// Native binding kinds with a schema in this build. Host plugins register separately.
-    pub const BUILT_INS: &'static [&'static str] = &["sma", "ema", "volume", "rsi"];
+    pub const BUILT_INS: &'static [&'static str] = &["sma", "ema", "volume", "rsi", "macd"];
+
+    pub(crate) fn valid_native_parameters(&self) -> bool {
+        match *self {
+            Self::Macd { fast, slow, signal } => {
+                fast > 0 && fast < slow && slow <= 1_000_000 && (1..=1_000_000).contains(&signal)
+            }
+            Self::Sma { period }
+            | Self::Ema { period }
+            | Self::Rsi { period }
+            | Self::Volume { period, .. } => period > 0,
+            Self::Custom { .. } => false,
+        }
+    }
 
     /// Resolve the browser's legacy name/period schema query to an engine definition. The
     /// deviation argument is accepted for compatibility; no remaining built-in study uses it.
@@ -177,6 +195,11 @@ impl IndicatorKind {
             "sma" => Self::Sma { period },
             "ema" => Self::Ema { period },
             "rsi" => Self::Rsi { period },
+            "macd" => Self::Macd {
+                fast: 12,
+                slow: 26,
+                signal: 9,
+            },
             "volume" => Self::Volume {
                 period,
                 exponential: true,
@@ -599,6 +622,12 @@ pub struct IndicatorInfo {
 
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 pub struct IndicatorParameters {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fast: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slow: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signal: Option<usize>,
     pub period: Option<usize>,
     pub exponential: Option<bool>,
     pub custom: Option<BTreeMap<String, serde_json::Value>>,
@@ -659,7 +688,10 @@ fn indicator_default_color(
             1 => Some(SeriesDefaultColor::Fixed(crate::frame::ACCENT)),
             _ => None,
         },
-        IndicatorKind::Rsi { .. } | IndicatorKind::Custom { .. } => None,
+        IndicatorKind::Macd { .. } if output_index < 2 => Some(MA_PALETTE[output_index]),
+        IndicatorKind::Macd { .. } | IndicatorKind::Rsi { .. } | IndicatorKind::Custom { .. } => {
+            None
+        }
     }
 }
 
@@ -1028,6 +1060,16 @@ impl ChartEngine {
                 .position(|&output| output == id)
                 .map(|output_index| {
                     let (kind, period, parameters) = match binding.kind {
+                        IndicatorKind::Macd { fast, slow, signal } => (
+                            "macd",
+                            slow,
+                            IndicatorParameters {
+                                fast: Some(fast),
+                                slow: Some(slow),
+                                signal: Some(signal),
+                                ..Default::default()
+                            },
+                        ),
                         IndicatorKind::Custom { ref parameters, .. } => (
                             "custom",
                             0,
@@ -1288,6 +1330,20 @@ impl ChartEngine {
                     }
                 }
             }
+            IndicatorKind::Macd { .. } => {
+                if let [line, _, histogram] = ids.as_slice() {
+                    self.convert_series_kind(*histogram, SeriesKind::Histogram);
+                    self.place_outputs_in_oscillator_pane(&ids);
+                    self.set_series_reference_lines(
+                        *line,
+                        &[SeriesReferenceLine {
+                            value: 0.0,
+                            style: LineStyle::Dotted,
+                            color: None,
+                        }],
+                    );
+                }
+            }
             IndicatorKind::Rsi { .. } => {
                 if let Some(&id) = ids.first() {
                     self.place_outputs_in_oscillator_pane(&ids);
@@ -1368,6 +1424,20 @@ impl ChartEngine {
             },
             _ => return false,
         };
+        self.replace_indicator_kind(binding_id, kind)
+    }
+
+    /// Replace parameters only within the same native study. Its plots retain their identities.
+    pub fn replace_indicator_kind(&mut self, binding_id: SeriesId, kind: IndicatorKind) -> bool {
+        let Some(index) = self.indicator_index(binding_id) else {
+            return false;
+        };
+        let binding = &self.indicators[index];
+        if std::mem::discriminant(&binding.kind) != std::mem::discriminant(&kind)
+            || !kind.valid_native_parameters()
+        {
+            return false;
+        }
         if binding.kind == kind {
             return true;
         }
@@ -1466,6 +1536,13 @@ impl ChartEngine {
             options: None,
         };
         match *kind {
+            IndicatorKind::Macd { fast, slow, signal } => {
+                parameters.extend([
+                    integer("fast", fast),
+                    integer("slow", slow),
+                    integer("signal", signal),
+                ]);
+            }
             IndicatorKind::Sma { period }
             | IndicatorKind::Ema { period }
             | IndicatorKind::Rsi { period } => parameters.push(integer("period", period)),
@@ -1498,6 +1575,21 @@ impl ChartEngine {
             warm_up_bars: period,
         };
         let (category, recommended_pane, plots) = match *kind {
+            IndicatorKind::Macd { slow, signal, .. } => {
+                let warm = slow.saturating_add(signal.saturating_sub(1));
+                (
+                    "momentum",
+                    IndicatorPane::Separate,
+                    vec![
+                        line(slow),
+                        line(warm),
+                        IndicatorPlot {
+                            plot_type: "histogram".into(),
+                            warm_up_bars: warm,
+                        },
+                    ],
+                )
+            }
             IndicatorKind::Sma { period } | IndicatorKind::Ema { period } => {
                 ("trend", IndicatorPane::Source, vec![line(period)])
             }
@@ -1527,10 +1619,10 @@ impl ChartEngine {
                 allowed_sources: IndicatorInputSource::ALL.to_vec(),
                 recommended_pane,
                 requires_volume: matches!(kind, IndicatorKind::Volume { .. }),
-                levels: if matches!(kind, IndicatorKind::Rsi { .. }) {
-                    vec![RSI_REGION.lower, RSI_REGION.upper]
-                } else {
-                    vec![]
+                levels: match kind {
+                    IndicatorKind::Rsi { .. } => vec![RSI_REGION.lower, RSI_REGION.upper],
+                    IndicatorKind::Macd { .. } => vec![0.0],
+                    _ => vec![],
                 },
                 plots,
             }),
@@ -1614,13 +1706,7 @@ impl ChartEngine {
                 }),
                 _ => volume_source.is_some(),
             }
-            || match &kind {
-                IndicatorKind::Sma { period }
-                | IndicatorKind::Ema { period }
-                | IndicatorKind::Rsi { period }
-                | IndicatorKind::Volume { period, .. } => *period == 0,
-                IndicatorKind::Custom { .. } => true,
-            }
+            || !kind.valid_native_parameters()
         {
             return Vec::new();
         }
@@ -2409,6 +2495,7 @@ fn indicator_kind_name(kind: &IndicatorKind) -> &'static str {
         IndicatorKind::Sma { .. } => "sma",
         IndicatorKind::Ema { .. } => "ema",
         IndicatorKind::Rsi { .. } => "rsi",
+        IndicatorKind::Macd { .. } => "macd",
         IndicatorKind::Volume { .. } => "volume",
         IndicatorKind::Custom { .. } => "custom",
     }
@@ -2419,6 +2506,9 @@ pub(crate) fn incremental_state(kind: &IndicatorKind) -> charts_indicators::Incr
         IndicatorKind::Sma { period } => charts_indicators::IncrementalState::sma(period),
         IndicatorKind::Ema { period } => charts_indicators::IncrementalState::ema(period),
         IndicatorKind::Rsi { period } => charts_indicators::IncrementalState::rsi(period),
+        IndicatorKind::Macd { fast, slow, signal } => {
+            charts_indicators::IncrementalState::macd(fast, slow, signal)
+        }
         IndicatorKind::Volume {
             period,
             exponential,
@@ -2429,7 +2519,7 @@ pub(crate) fn incremental_state(kind: &IndicatorKind) -> charts_indicators::Incr
 
 /// Four-state momentum palette: strong when moving away from zero, weak when falling back toward
 /// it (industry-standard). Packed `0xRRGGBBAA`.
-fn momentum_histogram_color(
+pub(crate) fn momentum_histogram_color(
     value: f64,
     previous: Option<f64>,
     market: crate::frame::MarketColors,
@@ -2500,6 +2590,7 @@ pub(crate) fn indicator_title(kind: &IndicatorKind, language: ChartLanguage) -> 
         IndicatorKind::Sma { period } => period_only(t::SMA, period),
         IndicatorKind::Ema { period } => period_only(t::EMA, period),
         IndicatorKind::Rsi { period } => format!("RSI {period}"),
+        IndicatorKind::Macd { fast, slow, signal } => format!("MACD {fast} {slow} {signal}"),
         IndicatorKind::Volume { .. } => t::VOLUME.text(language).to_string(),
         IndicatorKind::Custom { type_id, .. } => type_id.clone(),
     }
@@ -2540,6 +2631,9 @@ pub(crate) fn indicator_output_title(
                 ("period", period),
             ],
         ),
+        IndicatorKind::Macd { .. } if output_index > 0 => {
+            indicator_output_name(kind, output_index).into()
+        }
         _ => indicator_title(kind, language),
     }
 }
@@ -2601,6 +2695,7 @@ fn indicator_output_name(kind: &IndicatorKind, output_index: usize) -> &'static 
         IndicatorKind::Sma { .. } => "SMA",
         IndicatorKind::Ema { .. } => "EMA",
         IndicatorKind::Rsi { .. } => "RSI",
+        IndicatorKind::Macd { .. } => ["MACD", "Signal", "Histogram"][output_index],
         IndicatorKind::Volume { .. } => ["Volume", "MA"][output_index],
         IndicatorKind::Custom { .. } => "Custom",
     }
@@ -2715,6 +2810,7 @@ mod schema_mapping_tests {
             ("sma", json!({"period":14})),
             ("ema", json!({"period":14})),
             ("rsi", json!({"period":14})),
+            ("macd", json!({"fast":12,"slow":26,"signal":9})),
             ("volume", json!({"period":14,"exponential":true})),
         ] {
             let definition = IndicatorKind::schema_definition(name, 14, 2.0).unwrap();
@@ -2736,14 +2832,7 @@ mod schema_mapping_tests {
             IndicatorKind::schema_definition("sma", 21, 2.0),
             Some(IndicatorKind::Sma { period: 21 })
         );
-        for removed in [
-            "unknown",
-            "macd",
-            "bollinger",
-            "vwap",
-            "pivot_points",
-            "aroon",
-        ] {
+        for removed in ["unknown", "bollinger", "vwap", "pivot_points", "aroon"] {
             assert!(
                 IndicatorKind::schema_definition(removed, 14, 2.0).is_none(),
                 "{removed}"
