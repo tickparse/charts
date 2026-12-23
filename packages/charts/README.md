@@ -82,6 +82,20 @@ const { studies, transforms } = financialCapabilities();
 console.log(studies.map(kind => chart.indicator_schema(kind)), transforms);
 ```
 
+Both builds expose the same native study metadata. For example, to list the plots and
+warm-up for a 20-bar configuration on an initialized chart, use the output index to
+pair each name with its plot. The warm-up count includes the first valid bar.
+
+```ts
+for (const kind of financialCapabilities().studies) {
+  const { catalog, parameters, outputs } = chart.indicator_schema(kind, 20);
+  console.log(kind, catalog.recommended_pane, catalog.requires_volume, parameters);
+  for (const { index, name } of outputs) {
+    console.log(name, catalog.plots[index]);
+  }
+}
+```
+
 ## React Example
 
 ```tsx

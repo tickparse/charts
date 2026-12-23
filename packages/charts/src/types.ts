@@ -1969,7 +1969,19 @@ export interface indicator_output_style {
   area_top_color: string | null;
   area_bottom_color: string | null;
 }
+/** Built-in catalog entry for the requested parameters, in both package builds. */
+export interface indicator_catalog {
+  version: number;
+  category: "trend" | "volume";
+  allowed_sources: indicator_input_source[];
+  recommended_pane: "source" | "separate";
+  requires_volume: boolean;
+  levels: number[];
+  /** In output index order. Warm-up includes the first bar with a defined value. */
+  plots: { plot_type: "line" | "histogram"; warm_up_bars: number }[];
+}
 export interface indicator_schema {
+  catalog: indicator_catalog;
   revision: number;
   kind: indicator_kind | (string & {});
   parameters: indicator_parameter_descriptor[];

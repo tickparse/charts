@@ -29,6 +29,52 @@ test("E06.1 initialized build advertises callable schemas and transform identifi
   expect(result.alias).toEqual(result.capabilities);
 });
 
+test("E07.1 catalog matches callable native plots and first valid bars", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const entries = await page.evaluate(async () => {
+    const api = await import("/dist/charts_financial.js");
+    const chart = window.__chart;
+    const price = chart.add_series("line");
+    const volume = chart.add_series("histogram");
+    const rows = [10, 12, 14, 16].map((value, i) => ({ time: 1_700_000_000 + 60 * i, value }));
+    price.set_data(rows);
+    volume.set_data(rows.map(({ time, value }) => ({ time, value: value * 10 })));
+    const create = {
+      sma: period => [chart.add_sma(price, period)],
+      ema: period => [chart.add_ema(price, period)],
+      volume: period => chart.add_volume(price, period, volume),
+    };
+    return api.financial_capabilities().studies.filter(kind => Object.hasOwn(create, kind)).map(kind => {
+      const schema = chart.indicator_schema(kind, 3);
+      const period = schema.parameters.find(p => p.name === "period");
+      const actual = create[kind](period.default).map(output => {
+        const first = output.data().find(bar => Number.isFinite(bar.value));
+        return {
+          kind: output.indicator_info().kind,
+          pane: output.pane_index() === price.pane_index() ? "source" : "separate",
+          plot_type: output.series_type(),
+          warm_up_bars: rows.findIndex(row => row.time === first?.time) + 1,
+        };
+      });
+      return { schema, period, actual };
+    });
+  });
+  expect(entries.map(entry => entry.schema.kind)).toEqual(["sma", "ema", "volume"]);
+  for (const { schema, period, actual } of entries) {
+    const { catalog, kind } = schema;
+    const volume = kind === "volume";
+    expect(period).toMatchObject({ default: 3, min: 1, max: 1_000_000, parameter_type: "integer" });
+    expect(schema.outputs.map(output => output.name)).toEqual(volume ? ["Volume", "MA"] : [kind.toUpperCase()]);
+    expect(catalog).toMatchObject({
+      version: 1, category: volume ? "volume" : "trend", levels: [], requires_volume: volume,
+      allowed_sources: ["open", "high", "low", "close", "hl2", "hlc3", "ohlc4", "hlcc4"],
+      recommended_pane: volume ? "separate" : "source",
+    });
+    expect(actual).toEqual(catalog.plots.map(plot => ({ ...plot, kind, pane: catalog.recommended_pane })));
+  }
+});
+
 test("E06.2 rejected financial commands preserve state and emit no changes", async ({ page }) => {
   await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
   await wait_for_chart(page);

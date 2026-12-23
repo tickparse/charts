@@ -245,10 +245,10 @@ pub use host_layout::{
     ExportFrame, ExportFrameRequest, FinancialFramePreparation, FinancialFrameRequest,
 };
 pub use indicators::{
-    INDICATOR_SCHEMA_REVISION, IndicatorBindingInfo, IndicatorChromeOptions, IndicatorInputSource,
-    IndicatorKind, IndicatorOutputDescriptor, IndicatorOutputStyle, IndicatorPane,
-    IndicatorParameterDescriptor, IndicatorParameterType, IndicatorSchema, MtfConfig, MtfSchedule,
-    indicator_output_label,
+    INDICATOR_SCHEMA_REVISION, IndicatorBindingInfo, IndicatorCatalog, IndicatorChromeOptions,
+    IndicatorInputSource, IndicatorKind, IndicatorOutputDescriptor, IndicatorOutputStyle,
+    IndicatorPane, IndicatorParameterDescriptor, IndicatorParameterType, IndicatorPlot,
+    IndicatorSchema, MtfConfig, MtfSchedule, indicator_output_label,
 };
 pub(crate) use indicators::{IndicatorBinding, IndicatorChange};
 pub use interaction::{

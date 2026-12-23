@@ -244,6 +244,7 @@ impl ChartEngine {
         Some(IndicatorSchema {
             revision: INDICATOR_SCHEMA_REVISION,
             kind: type_id.to_string(),
+            catalog: None,
             parameters: definition.parameters.clone(),
             outputs: definition
                 .outputs

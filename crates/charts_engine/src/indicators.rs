@@ -109,6 +109,27 @@ pub struct IndicatorSchema {
     pub kind: String,
     pub parameters: Vec<IndicatorParameterDescriptor>,
     pub outputs: Vec<IndicatorOutputDescriptor>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalog: Option<IndicatorCatalog>,
+}
+
+/// Built-in study metadata. Plot positions correspond to schema output indices.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct IndicatorCatalog {
+    pub version: u32,
+    pub category: String,
+    pub allowed_sources: Vec<IndicatorInputSource>,
+    pub recommended_pane: IndicatorPane,
+    pub requires_volume: bool,
+    pub levels: Vec<f64>,
+    pub plots: Vec<IndicatorPlot>,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct IndicatorPlot {
+    pub plot_type: String,
+    /// Number of consecutive valid bars through the first defined output.
+    pub warm_up_bars: usize,
 }
 
 pub const INDICATOR_SCHEMA_REVISION: u32 = 2;
@@ -1331,6 +1352,7 @@ impl ChartEngine {
             return IndicatorSchema {
                 revision: INDICATOR_SCHEMA_REVISION,
                 kind: type_id.clone(),
+                catalog: None,
                 parameters: parameters
                     .iter()
                     .map(|(name, default)| IndicatorParameterDescriptor {
@@ -1395,8 +1417,38 @@ impl ChartEngine {
             }
             IndicatorKind::Custom { .. } => unreachable!("custom schema handled above"),
         }
-        let output_count = incremental_state(kind).output_count();
+        let line = |period| IndicatorPlot {
+            plot_type: "line".into(),
+            warm_up_bars: period,
+        };
+        let (category, recommended_pane, plots) = match *kind {
+            IndicatorKind::Sma { period } | IndicatorKind::Ema { period } => {
+                ("trend", IndicatorPane::Source, vec![line(period)])
+            }
+            IndicatorKind::Volume { period, .. } => (
+                "volume",
+                IndicatorPane::Separate,
+                vec![
+                    IndicatorPlot {
+                        plot_type: "histogram".into(),
+                        warm_up_bars: 1,
+                    },
+                    line(period),
+                ],
+            ),
+            IndicatorKind::Custom { .. } => unreachable!("custom schema handled above"),
+        };
+        let output_count = plots.len();
         IndicatorSchema {
+            catalog: Some(IndicatorCatalog {
+                version: 1,
+                category: category.into(),
+                allowed_sources: IndicatorInputSource::ALL.to_vec(),
+                recommended_pane,
+                requires_volume: matches!(kind, IndicatorKind::Volume { .. }),
+                levels: vec![],
+                plots,
+            }),
             revision: INDICATOR_SCHEMA_REVISION,
             kind: indicator_kind_name(kind).into(),
             parameters,
@@ -2489,6 +2541,27 @@ mod schema_mapping_tests {
             let schema = ChartEngine::indicator_schema(&definition);
             assert_eq!(schema.kind, name);
             assert!(!schema.outputs.is_empty());
+        }
+    }
+
+    #[test]
+    fn native_catalog_describes_each_plot_in_output_order() {
+        for name in ["sma", "ema", "volume"] {
+            let definition = IndicatorKind::schema_definition(name, 7, 2.0).unwrap();
+            let schema = ChartEngine::indicator_schema(&definition);
+            let catalog = serde_json::to_value(&schema).unwrap()["catalog"].clone();
+            assert_eq!(catalog["version"], 1);
+            assert_eq!(catalog["allowed_sources"], json!(IndicatorInputSource::ALL));
+            assert_eq!(catalog["requires_volume"], name == "volume");
+            let plots = catalog["plots"].as_array().unwrap();
+            assert_eq!(plots.len(), schema.outputs.len());
+            assert_eq!(
+                plots.last().unwrap(),
+                &json!({"plot_type":"line","warm_up_bars":7})
+            );
+            if name == "volume" {
+                assert_eq!(plots[0], json!({"plot_type":"histogram","warm_up_bars":1}));
+            }
         }
     }
 

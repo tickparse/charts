@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-24. Start at **E07.1** for native study metadata.
+Updated 2026-12-24. Start at **E07.2** for simultaneous EMA bindings.
 
 ### Maintainer decisions recorded
 
@@ -25,7 +25,7 @@ Updated 2026-12-24. Start at **E07.1** for native study metadata.
 | E04 | P0 | Price increments and formatting | **Complete** | Unified formatter precedence & raw feed survival across ticks/crosshair/markers/drawings/trading/alerts/exports, shared rational `PriceIncrement`/`TickRounding`, exact `u128` decimal & `FractionalFormatter` slash/quote display (1/32, 1/64, 1/128, 1/8), bounded price-dependent `TickTable` with cross-tier stepping & boundary tie handling, `quantize_price`/`step_price`/`format_price_label`/`parse_price`, drift-free drawing/trading snapping & repeated dragging parity, SDK recipe, Rust & Playwright E2E |
 | E05 | P0 | Replay correctness | **Complete** | Cutoff isolation across readouts/autoscale/studies/profiles/drawings/synthetics/screenshots, cutoff-aware read path, dual-calendar & spike-leakage verification |
 | E06 | P0 | SDK contract and lifecycle | **Complete** | Discoverable study/transform catalogs, structured errors, disposal/leak tracking, separate Canvas2D/WebGPU verification & telemetry |
-| E07 | P1 | Native study catalog and binding lifecycle | **Pending** | Standard build; rich catalog metadata, parameter updates/remapping, Wave 1 (7) + Wave 2 (15) studies, study-on-study & cycle rejection, formula/tolerance docs |
+| E07 | P1 | Native study catalog and binding lifecycle | **In progress** | Standard build; rich catalog metadata, parameter updates/remapping, Wave 1 (7) + Wave 2 (15) studies, study-on-study & cycle rejection, formula/tolerance docs |
 | E08 | P1 | Comparison and scale semantics | **Pending** | Multi-instrument alignment (exact/gap/carry-forward), raw/percentage/indexed-to-100 anchors, baselines, log nonpositive handling, 24/7 vs. equity |
 | E09 | P1 | Drawing identity, edits and synchronization | **Pending** | Persistent IDs/restore mapping, unified committed change events separate from drag previews, prepend/interval/sync/migration tests |
 | E10 | P1 | Additional financial presentation modes | **Pending** | Verify HLC/high-low/columns, fill hollow-candle previous-close color + open/close fill semantics, markers/host-overlay event lanes |
@@ -188,7 +188,7 @@ Each study row delivers one working standard-build study, including its catalog 
 
 | Batch | Status | Deliverable and verification |
 | --- | --- | --- |
-| E07.1 | Pending | Expose catalog metadata for existing studies and verify actual callable support in the standard build. |
+| E07.1 | Complete | Versioned native metadata on the existing schema. Verify SMA, EMA and Volume plot order, placement and first valid bars against callable SDK outputs. Standard WASM 5,309,611 raw and 1,316,170 Brotli bytes fit v7. |
 | E07.2 | Pending | Verify creation, inspection and removal by binding with two EMAs on one source. |
 | E07.3 | Pending | Update parameters with output handle preservation or explicit remapping. Test styles, visibility and restore. |
 | E07.4 | Pending | Validate study-on-study dependencies, cycle rejection and source removal. |
