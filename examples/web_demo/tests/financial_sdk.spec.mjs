@@ -252,6 +252,64 @@ test("E07.4 study chains reject cycles before restore and cascade on removal", a
   expect(result.live).toEqual(result.retained);
 });
 
+test("E07.5 multi-output faults and removal are binding-local", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(() => {
+    const chart = window.__chart;
+    const price = chart.add_series("line");
+    price.set_data([{ time: 1_700_000_000, value: 1 }]);
+    const faults = [];
+    chart.subscribe_custom_study_fault(event => faults.push(event));
+    chart.register_custom_study({
+      type: "test.pair", version: 1, title: "Pair",
+      parameters: [{ name: "fail", parameter_type: "boolean", default: false }],
+      outputs: ["first", "second"].map(name => ({ name, plot: "line", pane: "price" })),
+      init: params => params,
+      rebuild: ({ fail }, ctx) => {
+        for (let i = ctx.from; i < ctx.length; i++) {
+          ctx.outputs[0][i - ctx.from] = ctx.close[i];
+          if (fail && i === 1) throw new Error("second plot failed");
+          ctx.outputs[1][i - ctx.from] = ctx.close[i] * 2;
+        }
+      },
+    });
+    const bad = chart.add_custom_study("test.pair", price, { fail: true });
+    const good = chart.add_custom_study("test.pair", price);
+    const dependent = chart.add_sma(bad[0], 1);
+    const survivor = chart.add_sma(good[1], 1);
+    const describe = output => {
+      const info = output.indicator_info();
+      return [info.binding_id, info.output_index, info.output_name, info.output_count];
+    };
+    const ownership = [...bad, ...good].map(describe);
+    const initial = [...bad, dependent].map(output => output.data().at(-1).value);
+    good[0].set_indicator_output_style({ visible: false });
+    price.update({ time: 1_700_000_060, value: 2 });
+    price.update({ time: 1_700_000_120, value: 3 });
+    const cleared = [...bad, dependent].every(output => output.data().every(row => row.value === undefined));
+    const removed = [];
+    chart.subscribe_series_removed(({ series }) => removed.push(series.id));
+    chart.remove_series(bad[1]);
+    price.update({ time: 1_700_000_180, value: 4 });
+    return {
+      ownership, initial, faults, cleared, removed, expected: [...bad, dependent].map(output => output.id),
+      bad: bad[0].id, good: good[0].id, visible: good.map(output => output.indicator_output_style().visible),
+      tips: [...good, survivor].map(output => output.data().at(-1).value),
+    };
+  });
+  expect(result.bad).not.toBe(result.good);
+  expect(result.ownership).toEqual([result.bad, result.good].flatMap(id => [
+    [id, 0, "first", 2], [id, 1, "second", 2],
+  ]));
+  expect(result.faults).toEqual([{ binding: result.bad, message: "second plot failed" }]);
+  expect(result.initial).toEqual([1, 2, 1]);
+  expect(result.cleared).toBe(true);
+  expect(result.removed.sort()).toEqual(result.expected.sort());
+  expect(result.visible).toEqual([false, true]);
+  expect(result.tips).toEqual([4, 8, 8]);
+});
+
 test("E06.2 rejected financial commands preserve state and emit no changes", async ({ page }) => {
   await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
   await wait_for_chart(page);
