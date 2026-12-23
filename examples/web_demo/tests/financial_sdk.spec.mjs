@@ -264,3 +264,87 @@ for (const backend of ["canvas2d", "webgpu"]) {
     expect(released).toEqual({ ...held, charts: 0 });
   });
 }
+
+test.describe("financial backend workload", () => {
+  test.use({ hasTouch: true, deviceScaleFactor: 2 });
+
+  for (const mode of ["canvas2d", "fallback"]) {
+    test(`E06.5 ${mode} resize, touch pan and live frame telemetry`, async ({ page }, info) => {
+      await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+      await wait_for_chart(page);
+      const initial = await page.evaluate(async mode => {
+        const { create_chart } = await import("/dist/charts_financial.js");
+        const host = document.createElement("div");
+        host.style.cssText = "position:fixed;top:0;left:0;width:640px;height:360px;z-index:2147483647";
+        document.body.append(host);
+        const chart = await create_chart(host, {
+          autoSize: false, kinetic_scroll: false, backend: mode === "canvas2d" ? "canvas2d" : "auto",
+          __simulate_webgpu_adapter_failure: mode === "fallback",
+        });
+        const series = chart.add_series("candlestick", { countdown_visible: false });
+        const rows = Array.from({ length: 2048 }, (_, i) => ({
+          time: 1_700_000_000 + 60 * i, open: 100, high: 106, low: 94, close: 100 + i % 5,
+        }));
+        series.set_data(rows);
+        chart.add_ema(series, 20);
+        chart.resize(320, 200, 1);
+        const size = () => Array.from(host.querySelectorAll("canvas"), c => [c.width, c.height]);
+        const small = size();
+        chart.resize(640, 360, devicePixelRatio);
+        chart.time_scale().set_visible_logical_range({ from: 1800, to: 2047 });
+        chart.render();
+        window.workload = { host, chart, series, tip: rows.at(-1) };
+        return { small, large: size(), scroll: chart.time_scale().scroll_position(), status: chart.backend_status() };
+      }, mode);
+      expect(initial.small).toEqual(Array(4).fill([320, 200]));
+      expect(initial.large).toEqual(Array(4).fill([1280, 720]));
+      expect(initial.status.active_backend).toBe("canvas2d");
+      expect(initial.status.requested_backend).toBe(mode === "canvas2d" ? "canvas2d" : "auto");
+      if (mode === "fallback") expect(initial.status.reason).toBe("adapter_unavailable");
+
+      const cdp = await page.context().newCDPSession(page);
+      const touch = (type, x) => cdp.send("Input.dispatchTouchEvent", {
+        type, touchPoints: x === undefined ? [] : [{ x, y: 160 }],
+      });
+      await touch("touchStart", 200);
+      for (const x of [222, 254, 288, 320]) await touch("touchMove", x);
+      await touch("touchEnd");
+      await cdp.detach();
+      await expect.poll(() => page.evaluate(() => window.workload.chart.time_scale().scroll_position()))
+        .not.toBe(initial.scroll);
+
+      const report = await page.evaluate(async () => {
+        const { chart, series, tip, host } = window.workload;
+        const samples = [];
+        try {
+          chart.time_scale().set_visible_logical_range({ from: 1800, to: 2047 });
+          for (let i = 0; i < 55; i++) {
+            await new Promise(resolve => requestAnimationFrame(resolve));
+            const before = chart.frame_stats().presented_frames;
+            const start = performance.now();
+            series.update({ ...tip, close: 100 + i % 5 });
+            chart.render();
+            const elapsed = performance.now() - start;
+            const stats = chart.frame_stats();
+            if (stats.presented_frames <= before) throw new Error("no frame presented");
+            if (i >= 5) samples.push(elapsed);
+          }
+          samples.sort((a, b) => a - b);
+          return {
+            backend: chart.backend(), samples: samples.length, median: (samples[24] + samples[25]) / 2,
+            p95: samples[47], reserved: chart.frame_stats().memory_bytes, dropped: chart.frame_stats().dropped_frames,
+          };
+        } finally {
+          chart.remove();
+          host.remove();
+          delete window.workload;
+        }
+      });
+      expect(report.backend).toBe(initial.status.active_backend);
+      expect(report.dropped).toBe(0);
+      const body = JSON.stringify({ mode, ...report });
+      console.info(body);
+      await info.attach("financial-workload", { body, contentType: "application/json" });
+    });
+  }
+});

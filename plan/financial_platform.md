@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-23. Start at **E06.5** for Canvas2D and fallback measurements.
+Updated 2026-12-23. Start at **E06.6** for WebGPU loss, recovery and comparative measurements.
 
 ### Maintainer decisions recorded
 
@@ -132,7 +132,7 @@ For each affected projection, use the same forward, rewind, repeat and live-exit
 | E06.3 | Complete | Retire the source and dependent handles before callbacks, reject stale reads and new subscriptions, and ignore foreign removals. Verified selection cancellation, playback exit and unsubscribe. |
 | E06.4a | Complete | Unmounted React while GPU adapter acquisition was pending. Late startup removed all four canvases and host children without a ready callback or page error. |
 | E06.4b | Complete | Released retained crosshair and study callbacks. Eight cycles per backend track live SDK and WASM handles, listeners, GPU buffers and textures separately from reserved WASM bytes. |
-| E06.5 | Pending | Exercise Canvas2D and fallback with resize, high DPI and touch. Report the actual backend and measurements. |
+| E06.5 | Complete | Verified explicit Canvas2D and simulated adapter failure on the actual Canvas2D executor. Recorded median and p95 update plus render time after DPR 1 to 2 resize and touch pan in the financial SDK fixture. |
 | E06.6 | Pending | Repeat on WebGPU, including device loss and recovery. Publish comparable latency, retention and build-size results. |
 
 **Acceptance criteria**
