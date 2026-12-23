@@ -1390,6 +1390,10 @@ ordinary time series. For history management, `series_raw_history` borrows the r
 columns without moving the clock. The WASM bridge copies those rows on demand for SDK
 `raw_history()` in both builds. Derived and specialized handles cannot use this source read.
 
+For synthetic series, Rust `synthetic_bars` exposes the retained transform history.
+Read the displayed projection with `synthetic_bar_at` in Rust or the SDK. A synthetic
+step advances by one source timestamp, which may produce several bricks or none.
+
 Bar replay mode (`charts_engine` `replay.rs`) drives that same clock; it adds no second data
 path. Its phases are off, selecting, paused, and playing. Selecting arms the input controller's
 `ChartCursor::Trim`: the pane claims every press, an unmoved release trims at the bar under the
@@ -1409,7 +1413,7 @@ cursor that no live pointer holds. Browsers
 hide the platform cursor; GPUI cannot, so its adapter maps the trim cursor to the I-beam. A trim sets the clock to the close of the
 chosen bar: one microsecond before the next canonical row, the newest print of a trade-stream time
 bar, or the last print that still joins a sequence bar. Steps move between those same boundaries,
-reading the canonical timeline behind the clock, so time, trade, volume, range, synthetic, and
+reading the canonical timeline behind the clock, so time, trade, volume, range, and
 resampled bars reveal or hide one whole bar per step; an interval step moves the clock by a fixed
 time, revealing intrabar prints. A clock change rebuilds resampled targets from the source rows the
 clock leaves visible. Playback runs on the host input clock: `input_wake_deadline_ms` asks for the

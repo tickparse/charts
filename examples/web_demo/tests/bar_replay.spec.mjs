@@ -305,6 +305,86 @@ test("E05.4 profiles and drawing anchors use only the replay prefix", async ({ p
   expect(checks.at(-1).actual.future.data[0].vwap).toBe(10_000);
 });
 
+for (const options of [
+  { kind: "renko_fixed", box_size: 2, wicks: true },
+  { kind: "renko_atr", period: 2 },
+  { kind: "line_break", lines: 2 },
+  { kind: "kagi", reversal_size: 2 },
+  { kind: "point_and_figure", box_size: 2, reversal_boxes: 2 },
+]) {
+  test(`E05.5 ${options.kind} matches fresh source prefixes through repeated steps`, async ({ page }) => {
+    await load(page);
+    const results = await page.evaluate(async ({ options, start }) => {
+      const { create_chart } = await import("/dist/charts_financial.js");
+      // Several bricks can share a source time. Bound the final spike to 500 fixed boxes.
+      // Give Wilder ATR a trending warmup so each selected row produces a completed brick.
+      const prices = options.kind === "renko_atr"
+        ? [100, 101, 110, 125, 145, 170, 200, 235, 1085]
+        : [100, 108, 96, 110, 90, 112, 85, 120, 1085];
+      const rows = prices.map((price, i) => ({
+        time: start + 60 * i, open: price, high: price + 1, low: price - 1, close: price,
+      }));
+      async function fixture(data) {
+        const host = document.createElement("div");
+        document.body.append(host);
+        const chart = await create_chart(host, { backend: "canvas2d", width: 800, height: 400 });
+        const series = chart.add_series("candlestick");
+        chart.configure_synthetic_bar_series(series, options);
+        chart.set_synthetic_bar_source(series, data);
+        return {
+          chart,
+          read() {
+            const data = series.data();
+            return {
+              data, bars: data.map((_, i) => chart.synthetic_bar_at(series, i)),
+              beyond: chart.synthetic_bar_at(series, data.length),
+            };
+          },
+          dispose() {
+            chart.remove();
+            host.remove();
+          },
+        };
+      }
+
+      const replay = await fixture(rows);
+      const checks = [];
+      try {
+        const chart = replay.chart;
+        for (const action of [
+          () => chart.replay_select_time(rows[4].time * 1e6),
+          () => chart.replay_select_time(rows[6].time * 1e6),
+          () => chart.replay_step_back(),
+          () => chart.replay_step_forward(),
+          () => chart.replay_step_back(),
+          () => chart.replay_step_forward(),
+          () => chart.replay_jump_to_realtime(),
+        ]) {
+          action();
+          const clock = chart.replay_clock_micros();
+          const prefix = rows.filter(row => clock === null || row.time * 1e6 <= clock);
+          const fresh = await fixture(prefix);
+          try {
+            checks.push({ count: prefix.length, actual: replay.read(), expected: fresh.read() });
+          } finally {
+            fresh.dispose();
+          }
+        }
+        return checks;
+      } finally {
+        replay.dispose();
+      }
+    }, { options, start: START });
+    for (const { actual, expected } of results) {
+      expect(actual).toEqual(expected);
+      expect(actual.bars.length).toBeGreaterThan(0);
+      expect(actual.beyond).toBeNull();
+    }
+    expect(results.map(check => check.count)).toEqual([5, 7, 6, 7, 6, 7, 9]);
+    expect(results.at(-1).actual.bars.at(-1).close).toBeGreaterThan(500);
+  });
+}
+
 async function next_frame(page) {
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }

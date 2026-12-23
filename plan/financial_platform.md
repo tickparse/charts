@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-23. Start at **E05.5** for synthetic replay projections.
+Updated 2026-12-23. Start at **E05.6** for dual-calendar replay and screenshot parity.
 
 ### Maintainer decisions recorded
 
@@ -114,7 +114,7 @@ For each affected projection, use the same forward, rewind, repeat and live-exit
 | E05.2 | Complete | Chromium compares latest, exact and future snapshots, visible and global readouts and autoscale coordinates with fresh charts through seeks, a future spike correction, an append, reveal and live exit. |
 | E05.3 | Complete | Chromium compares EMA, calendar resampling, confirmed calendar SMA and developing UTC SMA including bucket metadata against fresh prefixes through seeks, hidden and visible corrections and live exit. |
 | E05.4 | Complete | Verified TPO, periodic volume, fixed and anchored profile drawings and anchored VWAP against fresh charts, including a future anchor revealed on live exit. |
-| E05.5 | Pending | Check synthetic projections through forward seeks, rewind and repeated steps, then return to live. |
+| E05.5 | Complete | Compared displayed OHLC and source-time metadata with fresh prefixes for fixed and ATR Renko, Line Break, Kagi and Point and Figure across seeks, repeated steps and live exit. |
 | E05.6 | Pending | Exercise two calendars at one host timestamp. Compare rendered screenshots with fresh charts through replay and live exit. |
 
 **Acceptance criteria**
