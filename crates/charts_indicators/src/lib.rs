@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Devraj Mahar (Tickparse). Additional terms apply; see NOTICE.
 
 //! Pure, allocation-contained built-in studies: simple and exponential moving averages, the
-//! relative strength index, MACD, the volume histogram with its moving average, and volume profiles.
+//! relative strength index, MACD, Bollinger Bands, the volume histogram with its moving average, and volume profiles.
 //!
 //! This layer knows
 //! nothing about charts, panes, WebAssembly, or rendering. It consumes source columns and returns
@@ -21,6 +21,35 @@ pub fn sma(values: &[f64], period: usize) -> Vec<Option<f64>> {
     let mut out = vec![None; values.len()];
     for i in period - 1..values.len() {
         out[i] = Some(values[i + 1 - period..=i].iter().sum::<f64>() / period as f64);
+    }
+    out
+}
+
+// Center first to retain small spreads on a large price baseline. Recompute each
+// window in the same order on full history, tail replacement and repair.
+fn bollinger_window(window: &[f64], deviation: f64) -> [f64; 3] {
+    let origin = window[0];
+    let n = window.len() as f64;
+    let offset = window.iter().map(|x| x - origin).sum::<f64>() / n;
+    let variance = window
+        .iter()
+        .map(|x| (x - origin - offset).powi(2))
+        .sum::<f64>()
+        / n;
+    let width = deviation * variance.sqrt();
+    let middle = origin + offset;
+    [middle + width, middle, middle - width]
+}
+
+/// Upper, middle and lower Bollinger Bands using population variance.
+pub fn bollinger(values: &[f64], period: usize, deviation: f64) -> [Vec<Option<f64>>; 3] {
+    let mut out = std::array::from_fn(|_| vec![None; values.len()]);
+    if period > 0 {
+        for (start, window) in values.windows(period).enumerate() {
+            for (column, value) in out.iter_mut().zip(bollinger_window(window, deviation)) {
+                column[start + period - 1] = value.is_finite().then_some(value);
+            }
+        }
     }
     out
 }
@@ -363,6 +392,10 @@ pub const MAX_OUTPUTS: usize = 5;
 
 #[derive(Clone, Debug)]
 enum IncrementalKind {
+    Bollinger {
+        period: usize,
+        deviation: f64,
+    },
     Macd {
         fast: usize,
         slow: usize,
@@ -422,6 +455,10 @@ impl IncrementalState {
             },
             1,
         )
+    }
+
+    pub fn bollinger(period: usize, deviation: f64) -> Self {
+        Self::new(IncrementalKind::Bollinger { period, deviation }, 3)
     }
 
     pub fn macd(fast: usize, slow: usize, signal: usize) -> Self {
@@ -496,7 +533,7 @@ impl IncrementalState {
 
     pub fn runtime_bytes(&self) -> usize {
         match &self.kind {
-            IncrementalKind::Sma { .. } => 0,
+            IncrementalKind::Sma { .. } | IncrementalKind::Bollinger { .. } => 0,
             IncrementalKind::Ema { state, .. } => state.bytes(),
             IncrementalKind::Rsi { state, .. } => state.bytes(),
             IncrementalKind::Macd { state, .. } => state.bytes(),
@@ -537,6 +574,20 @@ impl IncrementalState {
         }
 
         match &mut self.kind {
+            IncrementalKind::Bollinger { period, deviation } => {
+                let start = self.output_from[0];
+                self.last_work_rows = n - start;
+                for row in start..n {
+                    let window = &input.close[row + 1 - *period..=row];
+                    for (output, value) in self
+                        .outputs
+                        .iter_mut()
+                        .zip(bollinger_window(window, *deviation))
+                    {
+                        output.push(value);
+                    }
+                }
+            }
             IncrementalKind::Sma { period } => {
                 let start = self.output_from[0];
                 self.last_work_rows = n - start;
@@ -643,6 +694,10 @@ fn output_starts(kind: &IncrementalKind) -> [usize; MAX_OUTPUTS] {
         IncrementalKind::Sma { period } | IncrementalKind::Ema { period, .. } => {
             [period.saturating_sub(1), 0, 0, 0, 0]
         }
+        IncrementalKind::Bollinger { period, .. } => {
+            let start = period.checked_sub(1).unwrap_or(usize::MAX);
+            [start, start, start, 0, 0]
+        }
         IncrementalKind::Macd { slow, signal, .. } => {
             let line = slow.saturating_sub(1);
             let average = line.saturating_add(signal.saturating_sub(1));
@@ -666,6 +721,21 @@ mod tests {
             sma(&[1.0, 2.0, 3.0, 4.0], 3),
             vec![None, None, Some(2.0), Some(3.0)]
         );
+    }
+
+    #[test]
+    fn bollinger_uses_population_variance_and_recovers_after_gaps() {
+        // The first eight samples have mean 5 and population variance 4.
+        let bands = bollinger(&[2., 4., 4., 4., 5., 5., 7., 9.], 8, 1.5);
+        for (line, expected) in bands.iter().zip([8., 5., 2.]) {
+            assert!(line[..7].iter().all(Option::is_none));
+            assert!((line[7].unwrap() - expected).abs() < 1e-10);
+        }
+        let base = 1e12;
+        let bands = bollinger(&[base - 1., base + 1., f64::NAN, 3., 3.], 2, 2.);
+        for (line, expected) in bands.iter().zip([base + 2., base, base - 2.]) {
+            assert_eq!(line, &[None, Some(expected), None, None, Some(3.)]);
+        }
     }
 
     #[test]

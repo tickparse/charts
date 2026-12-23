@@ -1899,7 +1899,7 @@ export interface comparison_legend_entry {
 
 /** Scalar input accepted by a built-in indicator. The source series may itself be an indicator output. */
 export type indicator_input_source = "open" | "high" | "low" | "close" | "hl2" | "hlc3" | "ohlc4" | "hlcc4";
-export type indicator_kind = "sma" | "ema" | "volume" | "rsi" | "macd";
+export type indicator_kind = "sma" | "ema" | "volume" | "rsi" | "macd" | "bollinger";
 /** One customizable trading session or killzone window (minutes since midnight in the chosen IANA timezone). */
 export interface session_zone_definition {
   id: string;
@@ -1973,6 +1973,8 @@ export interface indicator_output_style {
 export interface indicator_parameter_patch {
   period?: number;
   exponential?: boolean;
+  /** Nonnegative multiplier of the population standard deviation for Bollinger Bands. */
+  deviation?: number;
   /** MACD fast EMA period, strictly less than slow. */
   fast?: number;
   slow?: number;
@@ -1988,7 +1990,7 @@ export interface indicator_options extends indicator_parameter_patch {
 /** Built-in catalog entry for the requested parameters, in both package builds. */
 export interface indicator_catalog {
   version: number;
-  category: "trend" | "volume" | "momentum";
+  category: "trend" | "volume" | "momentum" | "volatility";
   allowed_sources: indicator_input_source[];
   recommended_pane: "source" | "separate";
   requires_volume: boolean;
@@ -2061,6 +2063,7 @@ export interface indicator_info {
   parameters: {
     period: number | null;
     exponential: boolean | null;
+    deviation?: number;
     fast?: number;
     slow?: number;
     signal?: number;

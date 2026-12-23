@@ -142,6 +142,10 @@ const RSI_REGION: SeriesThresholdRegion = SeriesThresholdRegion {
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum IndicatorKind {
+    Bollinger {
+        period: usize,
+        deviation: f64,
+    },
     Macd {
         fast: usize,
         slow: usize,
@@ -173,10 +177,14 @@ pub enum IndicatorKind {
 
 impl IndicatorKind {
     /// Native binding kinds with a schema in this build. Host plugins register separately.
-    pub const BUILT_INS: &'static [&'static str] = &["sma", "ema", "volume", "rsi", "macd"];
+    pub const BUILT_INS: &'static [&'static str] =
+        &["sma", "ema", "volume", "rsi", "macd", "bollinger"];
 
     pub(crate) fn valid_native_parameters(&self) -> bool {
         match *self {
+            Self::Bollinger { period, deviation } => {
+                (1..=1_000_000).contains(&period) && deviation.is_finite() && deviation >= 0.0
+            }
             Self::Macd { fast, slow, signal } => {
                 fast > 0 && fast < slow && slow <= 1_000_000 && (1..=1_000_000).contains(&signal)
             }
@@ -188,10 +196,15 @@ impl IndicatorKind {
         }
     }
 
-    /// Resolve the browser's legacy name/period schema query to an engine definition. The
-    /// deviation argument is accepted for compatibility; no remaining built-in study uses it.
-    pub fn schema_definition(kind: &str, period: usize, _deviation: f64) -> Option<Self> {
+    /// Resolve a browser schema query. Zero requests the catalog default period.
+    pub fn schema_definition(kind: &str, period: usize, deviation: f64) -> Option<Self> {
+        let period = match (period, kind) {
+            (0, "bollinger") => 20,
+            (0, _) => 14,
+            _ => period,
+        };
         Some(match kind {
+            "bollinger" => Self::Bollinger { period, deviation },
             "sma" => Self::Sma { period },
             "ema" => Self::Ema { period },
             "rsi" => Self::Rsi { period },
@@ -623,6 +636,8 @@ pub struct IndicatorInfo {
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 pub struct IndicatorParameters {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub deviation: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub fast: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub slow: Option<usize>,
@@ -688,6 +703,7 @@ fn indicator_default_color(
             1 => Some(SeriesDefaultColor::Fixed(crate::frame::ACCENT)),
             _ => None,
         },
+        IndicatorKind::Bollinger { .. } => Some(MA_PALETTE[usize::from(output_index == 1)]),
         IndicatorKind::Macd { .. } if output_index < 2 => Some(MA_PALETTE[output_index]),
         IndicatorKind::Macd { .. } | IndicatorKind::Rsi { .. } | IndicatorKind::Custom { .. } => {
             None
@@ -1060,6 +1076,15 @@ impl ChartEngine {
                 .position(|&output| output == id)
                 .map(|output_index| {
                     let (kind, period, parameters) = match binding.kind {
+                        IndicatorKind::Bollinger { period, deviation } => (
+                            "bollinger",
+                            period,
+                            IndicatorParameters {
+                                period: Some(period),
+                                deviation: Some(deviation),
+                                ..Default::default()
+                            },
+                        ),
                         IndicatorKind::Macd { fast, slow, signal } => (
                             "macd",
                             slow,
@@ -1350,7 +1375,9 @@ impl ChartEngine {
                     self.set_series_threshold_region(id, Some(RSI_REGION));
                 }
             }
-            IndicatorKind::Sma { .. } | IndicatorKind::Ema { .. } => {
+            IndicatorKind::Sma { .. }
+            | IndicatorKind::Ema { .. }
+            | IndicatorKind::Bollinger { .. } => {
                 if let Some((pane, target)) = self.series_price_scale(source) {
                     for &id in &ids {
                         if let Some((output_pane, output_target)) = self.series_price_scale(id) {
@@ -1412,6 +1439,9 @@ impl ChartEngine {
         }
         let binding = &self.indicators[index];
         let kind = match binding.kind {
+            IndicatorKind::Bollinger { deviation, .. } if exponential.is_none() => {
+                IndicatorKind::Bollinger { period, deviation }
+            }
             IndicatorKind::Sma { .. } if exponential.is_none() => IndicatorKind::Sma { period },
             IndicatorKind::Ema { .. } if exponential.is_none() => IndicatorKind::Ema { period },
             IndicatorKind::Rsi { .. } if exponential.is_none() => IndicatorKind::Rsi { period },
@@ -1536,6 +1566,17 @@ impl ChartEngine {
             options: None,
         };
         match *kind {
+            IndicatorKind::Bollinger { period, deviation } => {
+                parameters.push(integer("period", period));
+                parameters.push(IndicatorParameterDescriptor {
+                    name: "deviation".into(),
+                    parameter_type: IndicatorParameterType::Number,
+                    default: serde_json::json!(deviation),
+                    min: Some(0.0),
+                    max: None,
+                    options: None,
+                });
+            }
             IndicatorKind::Macd { fast, slow, signal } => {
                 parameters.extend([
                     integer("fast", fast),
@@ -1575,6 +1616,9 @@ impl ChartEngine {
             warm_up_bars: period,
         };
         let (category, recommended_pane, plots) = match *kind {
+            IndicatorKind::Bollinger { period, .. } => {
+                ("volatility", IndicatorPane::Source, vec![line(period); 3])
+            }
             IndicatorKind::Macd { slow, signal, .. } => {
                 let warm = slow.saturating_add(signal.saturating_sub(1));
                 (
@@ -2495,6 +2539,7 @@ fn indicator_kind_name(kind: &IndicatorKind) -> &'static str {
         IndicatorKind::Sma { .. } => "sma",
         IndicatorKind::Ema { .. } => "ema",
         IndicatorKind::Rsi { .. } => "rsi",
+        IndicatorKind::Bollinger { .. } => "bollinger",
         IndicatorKind::Macd { .. } => "macd",
         IndicatorKind::Volume { .. } => "volume",
         IndicatorKind::Custom { .. } => "custom",
@@ -2503,6 +2548,9 @@ fn indicator_kind_name(kind: &IndicatorKind) -> &'static str {
 
 pub(crate) fn incremental_state(kind: &IndicatorKind) -> charts_indicators::IncrementalState {
     match *kind {
+        IndicatorKind::Bollinger { period, deviation } => {
+            charts_indicators::IncrementalState::bollinger(period, deviation)
+        }
         IndicatorKind::Sma { period } => charts_indicators::IncrementalState::sma(period),
         IndicatorKind::Ema { period } => charts_indicators::IncrementalState::ema(period),
         IndicatorKind::Rsi { period } => charts_indicators::IncrementalState::rsi(period),
@@ -2587,6 +2635,7 @@ pub(crate) fn indicator_title(kind: &IndicatorKind, language: ChartLanguage) -> 
         template.format(language, &[("period", period)])
     };
     match kind {
+        IndicatorKind::Bollinger { period, deviation } => format!("BB {period} {deviation}"),
         IndicatorKind::Sma { period } => period_only(t::SMA, period),
         IndicatorKind::Ema { period } => period_only(t::EMA, period),
         IndicatorKind::Rsi { period } => format!("RSI {period}"),
@@ -2630,6 +2679,11 @@ pub(crate) fn indicator_output_title(
                 ("average", &if *exponential { "EMA" } else { "SMA" }),
                 ("period", period),
             ],
+        ),
+        IndicatorKind::Bollinger { .. } => format!(
+            "{} {}",
+            indicator_title(kind, language),
+            indicator_output_name(kind, output_index)
         ),
         IndicatorKind::Macd { .. } if output_index > 0 => {
             indicator_output_name(kind, output_index).into()
@@ -2695,6 +2749,7 @@ fn indicator_output_name(kind: &IndicatorKind, output_index: usize) -> &'static 
         IndicatorKind::Sma { .. } => "SMA",
         IndicatorKind::Ema { .. } => "EMA",
         IndicatorKind::Rsi { .. } => "RSI",
+        IndicatorKind::Bollinger { .. } => ["Upper", "Middle", "Lower"][output_index],
         IndicatorKind::Macd { .. } => ["MACD", "Signal", "Histogram"][output_index],
         IndicatorKind::Volume { .. } => ["Volume", "MA"][output_index],
         IndicatorKind::Custom { .. } => "Custom",
@@ -2810,10 +2865,11 @@ mod schema_mapping_tests {
             ("sma", json!({"period":14})),
             ("ema", json!({"period":14})),
             ("rsi", json!({"period":14})),
+            ("bollinger", json!({"period":20,"deviation":2.0})),
             ("macd", json!({"fast":12,"slow":26,"signal":9})),
             ("volume", json!({"period":14,"exponential":true})),
         ] {
-            let definition = IndicatorKind::schema_definition(name, 14, 2.0).unwrap();
+            let definition = IndicatorKind::schema_definition(name, 0, 2.0).unwrap();
             let schema = ChartEngine::indicator_schema(&definition);
             assert_eq!(schema.kind, name);
             let actual: serde_json::Map<String, Value> = schema
@@ -2832,7 +2888,7 @@ mod schema_mapping_tests {
             IndicatorKind::schema_definition("sma", 21, 2.0),
             Some(IndicatorKind::Sma { period: 21 })
         );
-        for removed in ["unknown", "bollinger", "vwap", "pivot_points", "aroon"] {
+        for removed in ["unknown", "vwap", "pivot_points", "aroon"] {
             assert!(
                 IndicatorKind::schema_definition(removed, 14, 2.0).is_none(),
                 "{removed}"

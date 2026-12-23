@@ -153,6 +153,22 @@ sample 26 and the other outputs on sample 34. Whitespace leaves all three states
 unchanged and emits no values. Volume and session changes have no effect.
 Independent reference vectors use an absolute tolerance of 1e-10 per output.
 
+Bollinger Bands are available in both builds on the source price scale.
+
+```ts
+const [upper, middle, lower] = chart.add_indicator(price, "bollinger", {
+  period: 20, deviation: 2,
+})
+```
+
+The defaults use 20 consecutive closes. The middle line is the arithmetic mean.
+Population variance divides the sum of squared differences from that mean by
+the full period. The upper and lower lines add and subtract the standard deviation
+times the nonnegative multiplier (default 2). All three lines coincide for a
+constant window or zero multiplier. Windows containing whitespace remain blank.
+Volume and session boundaries do not reset the window. Reference tests use an
+absolute tolerance of 1e-10 price units.
+
 ## React Example
 
 ```tsx

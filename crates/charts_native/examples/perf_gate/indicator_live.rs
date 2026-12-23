@@ -35,7 +35,7 @@ const BAR_SECONDS: f64 = 60.0;
 const SPARSE_VOLUME_STRIDE: usize = 10;
 const CUSTOM_TYPE: &str = "perf.close";
 /// `IndicatorKind` variants, including `Custom`.
-const VARIANTS: usize = 6;
+const VARIANTS: usize = 7;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Volume {
@@ -73,11 +73,11 @@ fn variant_slot(kind: &IndicatorKind) -> usize {
         IndicatorKind::Custom { .. } => 3,
         IndicatorKind::Rsi { .. } => 4,
         IndicatorKind::Macd { .. } => 5,
+        IndicatorKind::Bollinger { .. } => 6,
     }
 }
 
-/// Engine schema names. `schema_definition(name, 14, 2.0)` is the documented canonical-default
-/// query; pivot points select their variant by index instead, and 1 is the default (standard).
+/// Query each advertised study with its catalog default period.
 const DEFAULT_KIND_NAMES: &[&str] = IndicatorKind::BUILT_INS;
 
 fn case(label: &str, kind: IndicatorKind, input: IndicatorInputSource, volume: Volume) -> Case {
@@ -95,7 +95,7 @@ pub fn cases() -> Vec<Case> {
     let mut cases = DEFAULT_KIND_NAMES
         .iter()
         .map(|&name| {
-            let kind = IndicatorKind::schema_definition(name, 14, 2.0)
+            let kind = IndicatorKind::schema_definition(name, 0, 2.0)
                 .unwrap_or_else(|| panic!("{name} has a default definition"));
             let volume = if uses_volume(&kind) {
                 Volume::Aligned

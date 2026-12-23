@@ -334,6 +334,7 @@ test("browser schemas retain every multi-parameter Rust canonical default", asyn
   const defaults = {
     volume: { period: 14, exponential: true, volume_source: null },
     macd: { fast: 12, slow: 26, signal: 9 },
+    bollinger: { period: 20, deviation: 2 },
   };
   const actual = await page.evaluate((names) => Object.fromEntries(names.map((name) => {
     const schema = window.__chart.indicator_schema(name);

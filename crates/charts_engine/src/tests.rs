@@ -6693,6 +6693,10 @@ fn add_test_indicator(
 
 fn all_engine_indicator_kinds() -> Vec<IndicatorKind> {
     vec![
+        IndicatorKind::Bollinger {
+            period: 5,
+            deviation: 1.5,
+        },
         IndicatorKind::Sma { period: 5 },
         IndicatorKind::Ema { period: 5 },
         IndicatorKind::Rsi { period: 5 },
@@ -6723,6 +6727,9 @@ fn assert_indicator_binding_matches_full(chart: &ChartEngine, binding_index: usi
     let source = source.map(|column| &column[first_source..]);
     let expected = match binding.kind {
         IndicatorKind::Custom { .. } => return,
+        IndicatorKind::Bollinger { period, deviation } => {
+            charts_indicators::bollinger(source[3], period, deviation).into()
+        }
         IndicatorKind::Sma { period } => vec![charts_indicators::sma(source[3], period)],
         IndicatorKind::Ema { period } => vec![charts_indicators::ema(source[3], period)],
         IndicatorKind::Rsi { period } => vec![charts_indicators::rsi(source[3], period)],

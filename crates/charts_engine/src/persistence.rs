@@ -32,9 +32,6 @@ const MAX_TEXT_BYTES: usize = 65_536;
 const MAX_TOTAL_TEXT_BYTES: usize = 1_048_576;
 const MAX_COLOR_BYTES: usize = 256;
 const MAX_STYLE_NUMBER: f64 = 1_000.0;
-/// Built-in study kinds the engine ships. A saved layout may name any other kind (retired
-/// built-ins are now platform scripts); import skips those and reports them.
-const SUPPORTED_INDICATOR_KINDS: [&str; 6] = ["sma", "ema", "volume", "custom", "rsi", "macd"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PersistenceRestoreResult {
@@ -616,7 +613,7 @@ fn drop_unsupported_indicators(envelope: &mut serde_json::Value) -> Vec<String> 
         let unsupported = indicator
             .pointer("/kind/kind")
             .and_then(serde_json::Value::as_str)
-            .filter(|kind| !SUPPORTED_INDICATOR_KINDS.contains(kind))
+            .filter(|kind| *kind != "custom" && !IndicatorKind::BUILT_INS.contains(kind))
             .map(str::to_owned);
         let mut dropped = unsupported.is_some();
         for field in ["source", "volume_source"] {
@@ -664,7 +661,7 @@ fn incremental_output_count(kind: &IndicatorKind) -> usize {
         IndicatorKind::Custom { output_count, .. } => *output_count,
         IndicatorKind::Sma { .. } | IndicatorKind::Ema { .. } | IndicatorKind::Rsi { .. } => 1,
         IndicatorKind::Volume { .. } => 2,
-        IndicatorKind::Macd { .. } => 3,
+        IndicatorKind::Macd { .. } | IndicatorKind::Bollinger { .. } => 3,
     }
 }
 

@@ -2365,6 +2365,12 @@ const indicator_categories = [
     ],
   },
   {
+    name: "Volatility",
+    items: [
+      ["bollinger", "Bollinger Bands (20, 2)", false, () => chart.add_indicator(main, "bollinger")],
+    ],
+  },
+  {
     name: "Momentum",
     items: [
       ["rsi", "RSI · Relative strength index (14)", false, () => chart.add_indicator(main, "rsi")],

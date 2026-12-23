@@ -6820,7 +6820,8 @@ export class chart_impl implements chart_api {
       const value = patch[key] === undefined ? (current?.[key] ?? parameter.default) : patch[key];
       const valid = parameter.parameter_type === "boolean"
         ? typeof value === "boolean"
-        : typeof value === "number" && Number.isInteger(value)
+        : typeof value === "number" && Number.isFinite(value)
+          && (parameter.parameter_type === "number" || Number.isInteger(value))
           && (parameter.min == null || value >= parameter.min)
           && (parameter.max == null || value <= parameter.max);
       if (!valid) throw new ChartError("invalid_options", `invalid indicator parameter ${key}`);
@@ -6893,8 +6894,17 @@ export class chart_impl implements chart_api {
     return updated;
   }
 
-  indicator_schema(kind: indicator_kind, period = 14, deviation = 2): indicator_schema {
-    const raw = this.wasm.indicator_schema_json(kind, Math.max(1, Math.floor(period)), deviation);
+  private schema_period(period?: number): number {
+    if (period === undefined) return 0;
+    // Preserve legacy schema and MTF rounding while reserving zero for omitted periods.
+    if (!Number.isFinite(period) || period > 0xffff_ffff) {
+      throw new ChartError("invalid_options", "invalid indicator period");
+    }
+    return Math.max(1, Math.floor(period));
+  }
+
+  indicator_schema(kind: indicator_kind, period?: number, deviation = 2): indicator_schema {
+    const raw = this.wasm.indicator_schema_json(kind, this.schema_period(period), deviation);
     const schema = JSON.parse(raw) as indicator_schema | null;
     if (schema === null) throw new ChartError("invalid_options", "unknown indicator kind");
     return schema;
@@ -7395,7 +7405,7 @@ export class chart_impl implements chart_api {
     source: series_api,
     interval_or_config: number | mtf_config,
     kind: indicator_kind,
-    period = 14,
+    period?: number,
     deviation = 2,
     volume_source?: series_api | null,
     options?: Partial<series_options>,
@@ -7417,7 +7427,7 @@ export class chart_impl implements chart_api {
         source_id,
         interval_or_config,
         kind,
-        Math.max(1, Math.floor(period)),
+        this.schema_period(period),
         deviation,
         volume_id,
       );
@@ -7426,7 +7436,7 @@ export class chart_impl implements chart_api {
         source_id,
         JSON.stringify(interval_or_config),
         kind,
-        Math.max(1, Math.floor(period)),
+        this.schema_period(period),
         deviation,
         volume_id,
       );

@@ -481,6 +481,76 @@ test("E07.7 MACD keeps three outputs aligned through repair, replay and restore"
   expect(result.remaining).toBe(1);
 });
 
+test("E07.8 Bollinger Bands use population variance and preserve each line", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const host = document.createElement("div");
+    host.style.cssText = "width:600px;height:400px";
+    document.body.append(host);
+    const chart = await create_chart(host, { backend: "canvas2d" });
+    try {
+      const price = chart.add_series("line");
+      const rows = [1, 3, 5, 7].map((value, i) => ({ time: 1_700_000_000 + 60 * i, value }));
+      price.set_data(rows.slice(0, 2));
+      const [mtf] = chart.add_mtf_indicator(price, 300, "bollinger");
+      const defaults = mtf.indicator_info().parameters;
+      chart.remove_indicator_binding(mtf.indicator_info().binding_id);
+      const lines = chart.add_indicator(price, "bollinger", { period: 2, deviation: 1.5 });
+      const id = lines[0].indicator_info().binding_id;
+      const read = outputs => outputs.map(line => line.data().map(row => row.value));
+      rows.slice(2).forEach(row => price.update(row));
+      const appended = read(lines);
+      price.update({ ...rows[3], value: 5 });
+      const replaced = read(lines);
+      price.update({ ...rows[1], value: 1 });
+      const corrected = read(lines);
+      chart.set_replay_clock_micros(rows[2].time * 1e6);
+      const replay = read(lines);
+      chart.set_replay_clock_micros(null);
+      const errors = [];
+      for (const deviation of [-1, NaN, Infinity, "2"]) {
+        try { chart.update_indicator(id, { deviation }); } catch (error) { errors.push(error.code); }
+      }
+      const unchanged = read(lines);
+      chart.update_indicator(id, { deviation: 0.5 });
+      lines[1].set_indicator_output_style({ visible: false });
+      const edited = read(lines);
+      const source = lines.every(line => line.pane_index() === price.pane_index());
+      const state = chart.export_state();
+      const names = lines.map(line => line.indicator_info().output_name);
+      chart.remove_indicator_binding(id);
+      const remaining = chart.series_order().length;
+      chart.import_state(state);
+      const restored = chart.series_order().filter(line => line.indicator_info());
+      return {
+        defaults, names, source, appended, replaced, corrected, replay, errors, unchanged, edited, remaining,
+        restored: read(restored), visible: restored.map(line => line.indicator_output_style().visible),
+        params: restored[0].indicator_info().parameters, catalog: chart.indicator_schema("bollinger").catalog,
+      };
+    } finally {
+      chart.remove();
+      host.remove();
+    }
+  });
+  expect(result.defaults).toMatchObject({ period: 20, deviation: 2 });
+  expect(result.names).toEqual(["Upper", "Middle", "Lower"]);
+  expect(result.source).toBe(true);
+  expect(result.catalog.plots).toEqual(Array(3).fill({ plot_type: "line", warm_up_bars: 20 }));
+  expect(result.appended).toEqual([[3.5, 5.5, 7.5], [2, 4, 6], [0.5, 2.5, 4.5]]);
+  expect(result.replaced.map(line => line.at(-1))).toEqual([5, 5, 5]);
+  expect(result.corrected).toEqual([[1, 6, 5], [1, 3, 5], [1, 0, 5]]);
+  expect(result.replay).toEqual(result.corrected.map(line => line.slice(0, 2)));
+  expect(result.errors).toEqual(Array(4).fill("invalid_options"));
+  expect(result.unchanged).toEqual(result.corrected);
+  expect(result.edited).toEqual([[1, 4, 5], [1, 3, 5], [1, 2, 5]]);
+  expect(result.remaining).toBe(1);
+  expect(result.restored).toEqual(result.edited);
+  expect(result.visible).toEqual([true, false, true]);
+  expect(result.params).toMatchObject({ period: 2, deviation: 0.5 });
+});
+
 test("E06.2 rejected financial commands preserve state and emit no changes", async ({ page }) => {
   await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
   await wait_for_chart(page);
