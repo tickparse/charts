@@ -47,7 +47,7 @@ import type {
   persistence_restore_result, price_range, price_scale_api, price_scale_create_options,
   price_scale_info, price_scale_options, ring_source_layout,
   series_api, series_change_handler, series_data, series_kind,
-  series_marker, series_marker_options, series_options, single_value_data, size_change_handler, time, time_range,
+  series_marker, series_marker_options, series_options, single_value_data, size_change_handler, tick_rounding, time, time_range,
   replay_change_handler, replay_clock_stats, replay_seek_stats, replay_state, replay_step, resample_boundary, resample_options, resampled_bar, mtf_config, session_filter, session_timestamp_status, synthetic_bar, synthetic_bar_options, trade_stream_stats,
   profile_source, profile_request, profile_snapshot, naked_profile_level, tpo_request, tpo_snapshot, tpo_series_api, tpo_series_options,
   periodic_profile_presentation_request, periodic_profile_presentation_options,
@@ -2150,6 +2150,7 @@ class series_impl implements series_api {
   applyOptions(...args: Parameters<series_api["apply_options"]>): void { this.apply_options(...args); }
   moveToPane(...args: Parameters<series_api["move_to_pane"]>): void { this.move_to_pane(...args); }
   priceScale(): price_scale_api { return this.price_scale(); }
+  quantizePrice(...args: Parameters<series_api["quantize_price"]>): number | null { return this.quantize_price(...args); }
   protected readonly data_changed_subs = new Set<data_changed_handler>();
   private removed = false;
   private last_ingestion: ingestion_diagnostics | null = null;
@@ -2456,6 +2457,19 @@ class series_impl implements series_api {
     return (price: number) => wasm.series_format_price(id, price);
   }
 
+  quantize_price(price: number, rounding?: tick_rounding): number | null {
+    this.assert_live();
+    if (rounding === undefined) {
+      return undef_to_null(this.chart.wasm.series_quantize_price(this.id, price));
+    }
+    try {
+      return undef_to_null(this.chart.wasm.series_quantize_price_with_rounding(this.id, price, rounding));
+    } catch (error) {
+      const message = typeof error === "string" ? error : error instanceof Error ? error.message : String(error);
+      throw new ChartError("invalid_options", message);
+    }
+  }
+
   apply_options(options: Partial<any_series_options>): void {
     this.assert_live();
     if (options.max_points !== undefined) {
@@ -2550,18 +2564,26 @@ class series_impl implements series_api {
     }
     if (options.price_format !== undefined) {
       const pf = options.price_format;
+      if (pf.type === "custom" && typeof pf.formatter !== "function") {
+        throw new ChartError("invalid_options", "price_format.formatter must be a function");
+      }
+      const patch = pf.type === "custom"
+        ? { type: "custom", min_move: pf.min_move, increment: pf.increment, rounding: pf.rounding }
+        : {
+          type: pf.type,
+          precision: pf.precision,
+          min_move: pf.min_move,
+          increment: pf.increment,
+          rounding: pf.rounding,
+        };
+      try {
+        this.chart.wasm.try_series_apply_price_format_json(this.id, JSON.stringify(patch));
+      } catch (error) {
+        const message = typeof error === "string" ? error : error instanceof Error ? error.message : String(error);
+        throw new ChartError("invalid_options", message);
+      }
       if (pf.type === "custom") {
-        // The callback crosses into wasm; min_move (when given) rides the JSON patch.
         this.chart.wasm.set_series_price_formatter(this.id, pf.formatter);
-        if (pf.min_move !== undefined) {
-          this.chart.wasm.series_apply_price_format_json(
-            this.id, JSON.stringify({ type: "custom", min_move: pf.min_move }),
-          );
-        }
-      } else {
-        this.chart.wasm.series_apply_price_format_json(
-          this.id, JSON.stringify({ type: pf.type, precision: pf.precision, min_move: pf.min_move }),
-        );
       }
     }
     // Style keys without a dedicated setter go to the engine as a single JSON patch.

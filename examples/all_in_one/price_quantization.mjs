@@ -1,0 +1,62 @@
+import { createChart } from "@tickparse/charts";
+
+const container = document.querySelector("#chart");
+if (!(container instanceof HTMLElement)) throw new Error("missing #chart container");
+
+const chart = await createChart(container, { autoSize: true });
+
+// 1. E-mini S&P 500 quarter-tick (0.25) with explicit half-to-even rounding.
+const es = chart.add_series("candlestick", {
+  price_format: {
+    type: "price",
+    precision: 2,
+    min_move: 0.25,
+    rounding: "half_to_even",
+  },
+});
+es.set_data([
+  { time: 1_700_000_000, open: 5000.0, high: 5001.25, low: 4999.75, close: 5000.5 },
+  { time: 1_700_000_060, open: 5000.5, high: 5002.0, low: 5000.25, close: 5001.75 },
+]);
+
+// 2. US Treasury 1/32 rational increment (available in both standard and complete builds).
+const zb = chart.add_series("line", {
+  price_scale_id: "left",
+  price_format: {
+    type: "price",
+    precision: 5,
+    increment: { numerator: 1, denominator: 32 },
+    rounding: "half_away_from_zero",
+  },
+});
+zb.set_data([
+  { time: 1_700_000_000, value: 118.0 + 16 / 32 },
+  { time: 1_700_000_060, value: 118.0 + 17 / 32 },
+]);
+
+// 3. Crypto satoshi-scale 8-decimal increment (0.00000001).
+const btc = chart.add_series("line", {
+  pane_index: 1,
+  price_format: {
+    type: "price",
+    precision: 8,
+    min_move: 0.00000001,
+    rounding: "half_away_from_zero",
+  },
+});
+btc.set_data([
+  { time: 1_700_000_000, value: 0.00000001 },
+  { time: 1_700_000_060, value: 0.00000003 },
+]);
+
+chart.time_scale().fit_content();
+
+console.info("quantization summary", {
+  esHalfToEven: es.quantize_price(5000.125),
+  esHalfUp: es.quantize_price(5000.125, "half_up"),
+  esFormatted: es.price_formatter()(5000.125),
+  zbHalfTick: zb.quantize_price(118.0 + 1 / 64),
+  zbFormatted: zb.price_formatter()(118.0 + 1 / 64),
+  btcHalfTick: btc.quantize_price(0.000000015),
+  btcFormatted: btc.price_formatter()(0.000000015),
+});

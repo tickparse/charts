@@ -451,8 +451,12 @@ impl ChartEngine {
                     None
                 } else {
                     Some(
-                        PriceFormatter::from_precision(format.precision, format.min_move)
-                            .format(value),
+                        PriceFormatter::from_increment(
+                            format.effective_increment(),
+                            format.precision,
+                            format.rounding,
+                        )
+                        .format(value),
                     )
                 }
             }

@@ -12448,3 +12448,239 @@ fn e04_1_raw_feed_values_survive_display_format_and_scale_mode_changes() {
         Some("\u{2212}41.23456789")
     );
 }
+
+#[test]
+fn e04_2_shared_rational_quantization_half_tick_rounding_and_high_precision() {
+    let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+    chart
+        .set_series_data(
+            0,
+            &[1_700_000_000.0, 1_700_000_060.0, 1_700_000_120.0],
+            &[100.0, 100.025, -1.005],
+            &[101.0, 100.5, 0.0],
+            &[99.0, 99.5, -2.0],
+            &[100.025, -1.005, -0.001],
+        )
+        .unwrap();
+
+    // 1. Signed decimal increments + all 7 rounding modes on exact half-ticks (0.01).
+    assert!(
+        chart
+            .series_apply_price_format_checked(
+                0,
+                r#"{"type":"price","precision":2,"min_move":0.01,"rounding":"half_away_from_zero"}"#,
+            )
+            .is_ok()
+    );
+    assert_eq!(chart.series_quantize_price(0, 1.005), Some(1.01));
+    assert_eq!(chart.series_quantize_price(0, -1.005), Some(-1.01));
+    assert_eq!(chart.series_format_price(0, 1.005).as_deref(), Some("1.01"));
+    assert_eq!(
+        chart.series_format_price(0, -1.005).as_deref(),
+        Some("\u{2212}1.01")
+    );
+    assert_eq!(
+        chart.series_quantize_price(0, -0.001).unwrap().to_bits(),
+        0.0_f64.to_bits()
+    );
+    assert_eq!(
+        chart.series_format_price(0, -0.001).as_deref(),
+        Some("0.00")
+    );
+    assert_eq!(
+        chart.value_snapshot(Some(2))[0].formatted_close.as_deref(),
+        Some("0.00")
+    );
+
+    assert_eq!(
+        chart.series_quantize_price_with_rounding(0, 1.005, TickRounding::HalfUp),
+        Some(1.01)
+    );
+    assert_eq!(
+        chart.series_quantize_price_with_rounding(0, -1.005, TickRounding::HalfUp),
+        Some(-1.0)
+    );
+    assert_eq!(
+        chart.series_quantize_price_with_rounding(0, 1.005, TickRounding::HalfDown),
+        Some(1.0)
+    );
+    assert_eq!(
+        chart.series_quantize_price_with_rounding(0, -1.005, TickRounding::HalfDown),
+        Some(-1.01)
+    );
+    assert_eq!(
+        chart.series_quantize_price_with_rounding(0, 1.005, TickRounding::HalfToEven),
+        Some(1.0)
+    );
+    assert_eq!(
+        chart.series_quantize_price_with_rounding(0, 1.015, TickRounding::HalfToEven),
+        Some(1.02)
+    );
+    assert_eq!(
+        chart.series_quantize_price_with_rounding(0, -1.005, TickRounding::HalfToEven),
+        Some(-1.0)
+    );
+    assert_eq!(
+        chart.series_quantize_price_with_rounding(0, 0.29, TickRounding::Floor),
+        Some(0.29)
+    );
+    assert_eq!(
+        chart.series_quantize_price_with_rounding(0, 0.07, TickRounding::Ceil),
+        Some(0.07)
+    );
+    assert_eq!(
+        chart.series_quantize_price_with_rounding(0, -1.005, TickRounding::Trunc),
+        Some(-1.0)
+    );
+
+    // 2. Nickel (0.05) and quarter (0.25) with configured HalfToEven rounding.
+    assert!(
+        chart
+            .series_apply_price_format_checked(
+                0,
+                r#"{"type":"price","precision":2,"min_move":0.05,"rounding":"half_to_even"}"#,
+            )
+            .is_ok()
+    );
+    assert_eq!(chart.series_quantize_price(0, 0.15), Some(0.15));
+    assert_eq!(chart.series_quantize_price(0, 100.025), Some(100.0));
+    assert_eq!(chart.series_quantize_price(0, 100.075), Some(100.1));
+    assert_eq!(
+        chart.series_format_price(0, 100.025).as_deref(),
+        Some("100.00")
+    );
+    assert_eq!(
+        chart.series_format_price(0, 100.075).as_deref(),
+        Some("100.10")
+    );
+    let opts: serde_json::Value =
+        serde_json::from_str(&chart.series_options_json(0).unwrap()).unwrap();
+    assert_eq!(opts["price_format"]["rounding"], "half_to_even");
+
+    // 3. Rational increments 1/32 and 1/64 round-trip cleanly and propagate to derived indicators
+    //    and drawing snap increments.
+    assert!(
+        chart
+            .series_apply_price_format_checked(
+                0,
+                r#"{"type":"price","precision":5,"increment":{"numerator":1,"denominator":32},"rounding":"half_away_from_zero"}"#,
+            )
+            .is_ok()
+    );
+    assert_eq!(
+        chart.series_quantize_price(0, 100.0 + 1.0 / 64.0),
+        Some(100.0 + 1.0 / 32.0)
+    );
+    assert_eq!(
+        chart.series_quantize_price_with_rounding(0, 100.0 + 1.0 / 64.0, TickRounding::HalfToEven),
+        Some(100.0)
+    );
+    assert_eq!(
+        chart.series_format_price(0, 100.0 + 1.0 / 64.0).as_deref(),
+        Some("100.03125")
+    );
+    assert_eq!(
+        chart.position_price_increment(0, DrawingPriceScale::Right),
+        Some((
+            PriceIncrement::rational(1, 32).unwrap(),
+            TickRounding::HalfAwayFromZero
+        ))
+    );
+    let opts: serde_json::Value =
+        serde_json::from_str(&chart.series_options_json(0).unwrap()).unwrap();
+    assert_eq!(
+        opts["price_format"]["increment"],
+        serde_json::json!({"numerator": 1, "denominator": 32})
+    );
+    assert_eq!(opts["price_format"]["min_move"], 1.0 / 32.0);
+
+    let sma = chart.add_sma(0, 2).unwrap();
+    assert_eq!(
+        chart.series_quantize_price(sma, 100.0 + 1.0 / 64.0),
+        Some(100.0 + 1.0 / 32.0)
+    );
+
+    assert!(
+        chart
+            .series_apply_price_format_checked(
+                0,
+                r#"{"type":"price","precision":6,"increment":{"numerator":1,"denominator":64},"rounding":"half_down"}"#,
+            )
+            .is_ok()
+    );
+    assert_eq!(
+        chart.series_quantize_price(0, 100.0 + 1.0 / 128.0),
+        Some(100.0)
+    );
+    assert_eq!(
+        chart.series_quantize_price(0, -(100.0 + 1.0 / 128.0)),
+        Some(-(100.0 + 1.0 / 64.0))
+    );
+    assert_eq!(
+        chart
+            .series_format_price(0, -(100.0 + 1.0 / 128.0))
+            .as_deref(),
+        Some("\u{2212}100.015625")
+    );
+
+    // 4. High precision (8 and 12 decimals) without floating-point overflow or step drift.
+    assert!(
+        chart
+            .series_apply_price_format_checked(
+                0,
+                r#"{"type":"price","precision":8,"min_move":0.00000001,"rounding":"half_away_from_zero"}"#,
+            )
+            .is_ok()
+    );
+    assert_eq!(chart.series_quantize_price(0, 0.00000003), Some(0.00000003));
+    assert_eq!(
+        chart.series_quantize_price(0, 0.000000015),
+        Some(0.00000002)
+    );
+    assert_eq!(
+        chart.series_quantize_price(0, -0.000000015),
+        Some(-0.00000002)
+    );
+    assert_eq!(
+        chart.series_format_price(0, 999_999.12345678).as_deref(),
+        Some("999,999.12345678")
+    );
+
+    assert!(
+        chart
+            .series_apply_price_format_checked(
+                0,
+                r#"{"type":"price","precision":12,"min_move":1e-12}"#,
+            )
+            .is_ok()
+    );
+    assert_eq!(
+        chart.series_format_price(0, 0.123456789012).as_deref(),
+        Some("0.123456789012")
+    );
+    assert_eq!(
+        chart.series_format_price(0, -0.123456789012).as_deref(),
+        Some("\u{2212}0.123456789012")
+    );
+
+    // 5. Atomic validation rejects malformed patches without mutating state.
+    let before = chart.series_options_json(0).unwrap();
+    for bad in [
+        r#"{"type":"price","min_move":0}"#,
+        r#"{"type":"price","min_move":-0.01}"#,
+        r#"{"type":"price","precision":16}"#,
+        r#"{"type":"price","increment":{"numerator":0,"denominator":32}}"#,
+        r#"{"type":"price","increment":{"numerator":1,"denominator":0}}"#,
+        r#"{"type":"price","increment":{"numerator":1,"denominator":10000000000000000}}"#,
+        r#"{"type":"price","rounding":"nearest_magic"}"#,
+    ] {
+        let err = chart
+            .series_apply_price_format_checked(0, bad)
+            .expect_err(bad);
+        assert_eq!(err.code, ErrorCode::InvalidOptions, "{bad}");
+    }
+    assert_eq!(chart.series_options_json(0).unwrap(), before);
+    assert_eq!(chart.series_quantize_price(0, f64::NAN), None);
+    assert_eq!(chart.series_quantize_price(0, f64::INFINITY), None);
+    assert_eq!(chart.series_quantize_price(999, 1.0), None);
+}

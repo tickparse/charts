@@ -3400,19 +3400,34 @@ impl ChartEngine {
         pane_index: usize,
         price_scale: DrawingPriceScale,
     ) -> Option<f64> {
+        self.position_price_increment(pane_index, price_scale)
+            .map(|(increment, _)| increment.as_f64())
+    }
+
+    pub(crate) fn position_price_increment(
+        &self,
+        pane_index: usize,
+        price_scale: DrawingPriceScale,
+    ) -> Option<(crate::PriceIncrement, crate::TickRounding)> {
         let target = match price_scale {
             DrawingPriceScale::Right => crate::PriceScaleTarget::Right,
             DrawingPriceScale::Left => crate::PriceScaleTarget::Left,
             DrawingPriceScale::Overlay => crate::PriceScaleTarget::Overlay,
         };
-        self.trading_state
+        let series_format = self
+            .scale_formatter_source(pane_index, target)
+            .map(|series| &series.price_format);
+        let rounding =
+            series_format.map_or(crate::TickRounding::HalfAwayFromZero, |pf| pf.rounding);
+        if let Some(tick) = self
+            .trading_state
             .instrument
             .tick_size
-            .or_else(|| {
-                self.scale_formatter_source(pane_index, target)
-                    .map(|series| series.price_format.min_move)
-            })
-            .filter(|tick| tick.is_finite() && *tick > 0.0)
+            .and_then(crate::PriceIncrement::from_decimal)
+        {
+            return Some((tick, rounding));
+        }
+        series_format.map(|pf| (pf.effective_increment(), pf.rounding))
     }
 
     fn snap_position_price(
@@ -3421,16 +3436,11 @@ impl ChartEngine {
         price_scale: DrawingPriceScale,
         price: f64,
     ) -> f64 {
-        let Some(tick) = self
-            .position_price_tick(pane_index, price_scale)
-            .and_then(charts_core::format::tick::PriceIncrement::from_decimal)
+        let Some((increment, rounding)) = self.position_price_increment(pane_index, price_scale)
         else {
             return price;
         };
-        let snapped = tick.quantize(
-            price,
-            charts_core::format::tick::TickRounding::HalfAwayFromZero,
-        );
+        let snapped = increment.quantize(price, rounding);
         if snapped.is_finite() { snapped } else { price }
     }
 

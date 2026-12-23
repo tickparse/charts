@@ -1490,13 +1490,9 @@ impl ChartEngine {
             IndicatorKind::Volume { .. } => volume_source.unwrap_or(source),
             _ => source,
         };
-        let source_price_format = self.series_entry(format_source).map(|series| {
-            (
-                series.price_format.kind,
-                series.price_format.precision,
-                series.price_format.min_move,
-            )
-        });
+        let source_price_format = self
+            .series_entry(format_source)
+            .map(|series| series.price_format.clone_declarative());
         let ma_cycle_index = if is_moving_average_kind(&kind) {
             self.indicators
                 .iter()
@@ -1534,10 +1530,8 @@ impl ChartEngine {
                 s.default_line_color = indicator_default_color(&kind, output_index, ma_cycle_index);
                 // The last-price pulse marks the traded series, never a derived study line.
                 s.last_price_animation = false;
-                if let Some((kind, precision, min_move)) = source_price_format {
-                    s.price_format.kind = kind;
-                    s.price_format.precision = precision;
-                    s.price_format.min_move = min_move;
+                if let Some(format) = source_price_format.as_ref() {
+                    s.price_format = format.clone_declarative();
                 }
             }
             self.adopt_scale_price_format(id);

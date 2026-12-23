@@ -315,6 +315,7 @@ pub use workspace::{SplitDirection, Workspace, WorkspaceError, WorkspaceLayout};
 
 use charts_core::TimePointIndex;
 use charts_core::format::price_formatter::PriceFormatter;
+pub use charts_core::format::tick::{PriceIncrement, TickRounding};
 use charts_core::format::time_formatter::{
     DEFAULT_DATE_FORMAT, MonthNames, format_clock, format_date_preset_sample,
 };
@@ -564,6 +565,11 @@ pub struct SeriesPriceFormat {
     pub kind: PriceFormatKind,
     pub precision: u32,
     pub min_move: f64,
+    /// Optional exact rational increment (`numerator / denominator`, e.g. `1/32` or `1/64`).
+    /// When `None`, the engine derives the shortest exact rational from `min_move`.
+    pub increment: Option<PriceIncrement>,
+    /// Shared half-tick tie-breaking and directed rounding policy.
+    pub rounding: TickRounding,
     pub formatter: Option<PriceFormatterFn>,
 }
 
@@ -573,6 +579,8 @@ impl Default for SeriesPriceFormat {
             kind: PriceFormatKind::Price,
             precision: 2,
             min_move: 0.01,
+            increment: None,
+            rounding: TickRounding::HalfAwayFromZero,
             formatter: None,
         }
     }
@@ -583,13 +591,42 @@ impl SeriesPriceFormat {
     /// chart-level `localization.priceFormatter`/built-in formatter, exactly like a series
     /// that never set `priceFormat`.
     pub fn is_reference_default(&self) -> bool {
-        self.kind == PriceFormatKind::Price && self.precision == 2 && self.min_move == 0.01
+        self.kind == PriceFormatKind::Price
+            && self.precision == 2
+            && self.min_move == 0.01
+            && self.increment.is_none()
+            && self.rounding == TickRounding::HalfAwayFromZero
+    }
+
+    /// Resolve the shared rational tick increment for quantization, snapping, and formatting.
+    pub fn effective_increment(&self) -> PriceIncrement {
+        self.increment.unwrap_or_else(|| {
+            PriceIncrement::from_decimal(self.min_move)
+                .unwrap_or_else(|| PriceIncrement::from_decimal_precision(self.precision))
+        })
+    }
+
+    /// Quantize `price` onto this series' tick grid using its configured rounding rule.
+    pub fn quantize_price(&self, price: f64) -> f64 {
+        self.effective_increment().quantize(price, self.rounding)
+    }
+
+    /// Clone declarative fields (`kind`, `precision`, `min_move`, `increment`, `rounding`)
+    /// without cloning any custom host callback.
+    pub(crate) fn clone_declarative(&self) -> Self {
+        Self {
+            kind: self.kind,
+            precision: self.precision,
+            min_move: self.min_move,
+            increment: self.increment,
+            rounding: self.rounding,
+            formatter: None,
+        }
     }
 
     /// Reference series `base()`: the price-scale tick base is the reciprocal of `minMove`.
     pub(crate) fn base(&self) -> i64 {
-        const MAX_EXACT_BASE: f64 = 1_000_000_000_000_000.0;
-        self.min_move.recip().round().clamp(1.0, MAX_EXACT_BASE) as i64
+        self.effective_increment().tick_base()
     }
 }
 

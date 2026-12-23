@@ -36,6 +36,8 @@ impl ChartEngine {
                 series.price_format.kind = PriceFormatKind::Price;
                 series.price_format.precision = format.precision;
                 series.price_format.min_move = format.min_move;
+                series.price_format.increment = None;
+                series.price_format.rounding = TickRounding::HalfAwayFromZero;
                 series.price_format.formatter = None;
             }
         }
@@ -64,6 +66,8 @@ impl ChartEngine {
         {
             series.price_format.precision = format.precision;
             series.price_format.min_move = format.min_move;
+            series.price_format.increment = None;
+            series.price_format.rounding = TickRounding::HalfAwayFromZero;
             series.price_format.formatter = None;
         }
     }
@@ -280,50 +284,169 @@ impl ChartEngine {
     }
 
     /// Apply a per-series `priceFormat` JSON patch (reference `series.applyOptions({ priceFormat })`):
-    /// `{"type":"price"|"volume"|"percent"|"custom", "precision"?, "min_move"?}` (`minMove`
-    /// accepted as an alias). Absent keys keep their current values (reference merge semantics).
-    /// Switching to a non-custom type clears any installed custom formatter fn;
-    /// `{type:"custom"}` keeps the installed fn. Returns false for a malformed patch, an
-    /// unknown type, or an unknown/removed id.
-    pub fn series_apply_price_format_json(&mut self, id: SeriesId, json: &str) -> bool {
-        let Ok(serde_json::Value::Object(patch)) = serde_json::from_str::<serde_json::Value>(json)
+    /// `{"type":"price"|"volume"|"percent"|"custom", "precision"?, "min_move"?,
+    ///   "increment"?:{"numerator":u64,"denominator":u64}, "rounding"?}` (`minMove` accepted as an
+    /// alias). Absent keys keep their current values (reference merge semantics). Validation is
+    /// atomic: malformed or out-of-range fields leave series state unchanged.
+    pub fn series_apply_price_format_checked(
+        &mut self,
+        id: SeriesId,
+        json: &str,
+    ) -> Result<(), ChartError> {
+        let serde_json::Value::Object(patch) = serde_json::from_str::<serde_json::Value>(json)
+            .map_err(|_| {
+                ChartError::new(ErrorCode::InvalidOptions, "price_format must be valid JSON")
+            })?
         else {
-            return false;
+            return Err(ChartError::new(
+                ErrorCode::InvalidOptions,
+                "price_format must be a JSON object",
+            ));
         };
-        let Some(s) = self.series.iter_mut().find(|s| s.id == id && !s.removed) else {
-            return false;
-        };
-        let Some(kind) = patch.get("type").and_then(serde_json::Value::as_str) else {
-            return false;
-        };
-        let kind = match kind {
+        if !self.series.iter().any(|s| s.id == id && !s.removed) {
+            return Err(ChartError::new(
+                ErrorCode::InvalidHandle,
+                "unknown or removed series id",
+            ));
+        }
+        let kind_str = patch
+            .get("type")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| {
+                ChartError::new(ErrorCode::InvalidOptions, "price_format.type is required")
+            })?;
+        let kind = match kind_str {
             "price" => PriceFormatKind::Price,
             "volume" => PriceFormatKind::Volume,
             "percent" => PriceFormatKind::Percent,
             "custom" => PriceFormatKind::Custom,
-            _ => return false,
+            _ => {
+                return Err(ChartError::new(
+                    ErrorCode::InvalidOptions,
+                    format!("unsupported price_format.type '{kind_str}'"),
+                ));
+            }
         };
-        if let Some(precision) = patch.get("precision").and_then(serde_json::Value::as_u64) {
-            // 10^precision is computed at format time; clamp to the exact f64 integer range.
-            s.price_format.precision = precision.min(15) as u32;
+        let parsed_precision = match patch.get("precision") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(v) => {
+                let p = v.as_u64().ok_or_else(|| {
+                    ChartError::new(
+                        ErrorCode::InvalidOptions,
+                        "price_format.precision must be a non-negative integer",
+                    )
+                })?;
+                if p > 15 {
+                    return Err(ChartError::new(
+                        ErrorCode::InvalidOptions,
+                        "price_format.precision must be in 0..=15",
+                    ));
+                }
+                Some(p as u32)
+            }
+        };
+        let parsed_min_move = match patch.get("min_move").or_else(|| patch.get("minMove")) {
+            None | Some(serde_json::Value::Null) => None,
+            Some(v) => {
+                let mv = v.as_f64().ok_or_else(|| {
+                    ChartError::new(
+                        ErrorCode::InvalidOptions,
+                        "price_format.min_move must be a finite positive number",
+                    )
+                })?;
+                if !mv.is_finite() || mv <= 0.0 || PriceIncrement::from_decimal(mv).is_none() {
+                    return Err(ChartError::new(
+                        ErrorCode::InvalidOptions,
+                        "price_format.min_move must be a finite positive representable increment",
+                    ));
+                }
+                Some(mv)
+            }
+        };
+        let parsed_increment = match patch.get("increment") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(serde_json::Value::Object(obj)) => {
+                let num = obj
+                    .get("numerator")
+                    .and_then(serde_json::Value::as_u64)
+                    .ok_or_else(|| {
+                        ChartError::new(
+                            ErrorCode::InvalidOptions,
+                            "price_format.increment.numerator must be a positive integer",
+                        )
+                    })?;
+                let den = obj
+                    .get("denominator")
+                    .and_then(serde_json::Value::as_u64)
+                    .ok_or_else(|| {
+                        ChartError::new(
+                            ErrorCode::InvalidOptions,
+                            "price_format.increment.denominator must be a positive integer",
+                        )
+                    })?;
+                let inc = PriceIncrement::rational(num, den).ok_or_else(|| {
+                    ChartError::new(
+                        ErrorCode::InvalidOptions,
+                        "price_format.increment must be a positive rational with denominator <= 10^15",
+                    )
+                })?;
+                Some(inc)
+            }
+            Some(_) => {
+                return Err(ChartError::new(
+                    ErrorCode::InvalidOptions,
+                    "price_format.increment must be { numerator, denominator }",
+                ));
+            }
+        };
+        let parsed_rounding = match patch.get("rounding") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(v) => {
+                let name = v.as_str().ok_or_else(|| {
+                    ChartError::new(
+                        ErrorCode::InvalidOptions,
+                        "price_format.rounding must be a string",
+                    )
+                })?;
+                let mode = TickRounding::parse(name).ok_or_else(|| {
+                    ChartError::new(
+                        ErrorCode::InvalidOptions,
+                        format!("unsupported price_format.rounding '{name}'"),
+                    )
+                })?;
+                Some(mode)
+            }
+        };
+
+        let s = self
+            .series
+            .iter_mut()
+            .find(|s| s.id == id && !s.removed)
+            .expect("validated live series");
+        if let Some(precision) = parsed_precision {
+            s.price_format.precision = precision;
         }
-        if let Some(min_move) = patch
-            .get("min_move")
-            .or_else(|| patch.get("minMove"))
-            .and_then(serde_json::Value::as_f64)
-            && min_move.is_finite()
-            && min_move > 0.0
-        {
+        if let Some(inc) = parsed_increment {
+            s.price_format.increment = Some(inc);
+            s.price_format.min_move = inc.as_f64();
+        } else if let Some(min_move) = parsed_min_move {
+            s.price_format.increment = None;
             s.price_format.min_move = min_move;
+        }
+        if let Some(rounding) = parsed_rounding {
+            s.price_format.rounding = rounding;
         }
         s.price_format.kind = kind;
         if kind != PriceFormatKind::Custom {
             s.price_format.formatter = None;
         }
-        // Formatter changes can alter scale tick spacing, autoscale minimum movement, axis width,
-        // and therefore the pane/time-scale layout. Reference series.applyOptions uses fullUpdate.
         self.invalidate_frame_all();
-        true
+        Ok(())
+    }
+
+    /// Boolean wrapper over [`Self::series_apply_price_format_checked`].
+    pub fn series_apply_price_format_json(&mut self, id: SeriesId, json: &str) -> bool {
+        self.series_apply_price_format_checked(id, json).is_ok()
     }
 
     /// Install the host formatter fn for a custom price format (reference
@@ -367,25 +490,47 @@ impl ChartEngine {
             .unwrap_or("right");
         // reference PriceFormat wire form; a custom format's fn is not serializable (reference `options()`
         // returns it, but the JSON boundary carries only the declarative keys).
-        let price_format = match s.price_format.kind {
-            PriceFormatKind::Price => serde_json::json!({
-                "type": "price",
-                "precision": s.price_format.precision,
-                "min_move": s.price_format.min_move,
-            }),
-            // the reference's `PriceFormatVolume` is exactly `{type: "volume"}` — precision is an accepted
-            // apply-time superset (drives the volume formatter) but is not serialized back.
-            PriceFormatKind::Volume => serde_json::json!({
-                "type": "volume",
-            }),
-            PriceFormatKind::Percent => serde_json::json!({
-                "type": "percent",
-                "precision": s.price_format.precision,
-            }),
-            PriceFormatKind::Custom => serde_json::json!({
-                "type": "custom",
-                "min_move": s.price_format.min_move,
-            }),
+        let price_format = {
+            let mut pf = match s.price_format.kind {
+                PriceFormatKind::Price => serde_json::json!({
+                    "type": "price",
+                    "precision": s.price_format.precision,
+                    "min_move": s.price_format.min_move,
+                }),
+                PriceFormatKind::Volume => serde_json::json!({
+                    "type": "volume",
+                }),
+                PriceFormatKind::Percent => serde_json::json!({
+                    "type": "percent",
+                    "precision": s.price_format.precision,
+                }),
+                PriceFormatKind::Custom => serde_json::json!({
+                    "type": "custom",
+                    "min_move": s.price_format.min_move,
+                }),
+            };
+            if matches!(
+                s.price_format.kind,
+                PriceFormatKind::Price | PriceFormatKind::Custom
+            ) && let serde_json::Value::Object(map) = &mut pf
+            {
+                if let Some(inc) = s.price_format.increment {
+                    map.insert(
+                        "increment".to_string(),
+                        serde_json::json!({
+                            "numerator": inc.numerator(),
+                            "denominator": inc.denominator(),
+                        }),
+                    );
+                }
+                if s.price_format.rounding != TickRounding::HalfAwayFromZero {
+                    map.insert(
+                        "rounding".to_string(),
+                        serde_json::json!(s.price_format.rounding.as_str()),
+                    );
+                }
+            }
+            pf
         };
         // Built imperatively: the field set outgrows the `json!` macro's recursion limit.
         let mut out = serde_json::Map::new();
@@ -799,6 +944,36 @@ impl ChartEngine {
         }
         let series = self.series.iter().find(|s| s.id == id && !s.removed)?;
         Some(self.format_series_resolved(series, value))
+    }
+
+    /// Quantize `value` onto the series' shared rational tick grid using its configured
+    /// [`TickRounding`] rule. Returns `None` for an unknown/removed id or non-finite value.
+    pub fn series_quantize_price(&self, id: SeriesId, value: f64) -> Option<f64> {
+        if !value.is_finite() {
+            return None;
+        }
+        let series = self.series.iter().find(|s| s.id == id && !s.removed)?;
+        Some(series.price_format.quantize_price(value))
+    }
+
+    /// Quantize `value` onto the series' shared rational tick grid under an explicit
+    /// [`TickRounding`] policy. Returns `None` for an unknown/removed id or non-finite value.
+    pub fn series_quantize_price_with_rounding(
+        &self,
+        id: SeriesId,
+        value: f64,
+        rounding: TickRounding,
+    ) -> Option<f64> {
+        if !value.is_finite() {
+            return None;
+        }
+        let series = self.series.iter().find(|s| s.id == id && !s.removed)?;
+        Some(
+            series
+                .price_format
+                .effective_increment()
+                .quantize(value, rounding),
+        )
     }
 
     /// The shared series price-format resolution chain (custom fn / built-in series format →

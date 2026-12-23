@@ -253,4 +253,178 @@ test.describe("E04.1 price formatters trace and raw feed survival", () => {
     expect(result.crosshairRawClose).toBe(101.25789123);
     expect(result.crosshairFormattedClose).toBe("101.25789123");
   });
+
+  test("E04.2 shared rational tick quantization, half-tick rounding, high precision, and atomic rejection", async ({ page }) => {
+    await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d&forceFallbackAdapter=1");
+    await wait_for_chart(page);
+
+    const report = await page.evaluate(() => {
+      const main = window.__main;
+      main.set_data([
+        { time: 1_700_000_000, open: 100, high: 102, low: 99, close: 100.025 },
+        { time: 1_700_000_060, open: 100.025, high: 101, low: -2, close: -1.005 },
+      ]);
+
+      main.apply_options({ price_format: { type: "price", precision: 2, min_move: 0.01, rounding: "half_away_from_zero" } });
+      const cent = {
+        posAway: main.quantize_price(1.005),
+        negAway: main.quantizePrice(-1.005),
+        negZeroFmt: main.price_formatter()(-0.001),
+        negZeroVal: Object.is(main.quantize_price(-0.001), -0),
+        posHalfUp: main.quantize_price(1.005, "half_up"),
+        negHalfUp: main.quantize_price(-1.005, "half_up"),
+        posHalfDown: main.quantize_price(1.005, "half_down"),
+        negHalfDown: main.quantize_price(-1.005, "half_down"),
+        even1005: main.quantize_price(1.005, "half_to_even"),
+        even1015: main.quantize_price(1.015, "half_to_even"),
+        floor029: main.quantize_price(0.29, "floor"),
+        ceil007: main.quantize_price(0.07, "ceil"),
+        truncNeg: main.quantize_price(-1.005, "trunc"),
+        nanVal: main.quantize_price(Number.NaN),
+      };
+
+      main.apply_options({ price_format: { type: "price", precision: 2, min_move: 0.05, rounding: "half_to_even" } });
+      const nickel = {
+        exact015: main.quantize_price(0.15),
+        half100025: main.quantize_price(100.025),
+        half100075: main.quantize_price(100.075),
+        fmt100025: main.price_formatter()(100.025),
+        fmt100075: main.price_formatter()(100.075),
+        optionsRounding: main.options().price_format.rounding,
+      };
+
+      main.apply_options({ price_format: { type: "price", precision: 2, min_move: 0.25, rounding: "half_away_from_zero" } });
+      const quarter = {
+        posHalf: main.quantize_price(100.125),
+        negHalf: main.quantize_price(-100.125),
+        evenHalf: main.quantize_price(100.125, "half_to_even"),
+      };
+
+      main.apply_options({
+        price_format: {
+          type: "price",
+          precision: 5,
+          increment: { numerator: 1, denominator: 32 },
+          rounding: "half_away_from_zero",
+        },
+      });
+      const r32 = {
+        halfTick: main.quantize_price(100 + 1 / 64),
+        halfTickEven: main.quantize_price(100 + 1 / 64, "half_to_even"),
+        formatted: main.price_formatter()(100 + 1 / 64),
+        optionsIncrement: main.options().price_format.increment,
+      };
+
+      main.apply_options({
+        price_format: {
+          type: "price",
+          precision: 6,
+          increment: { numerator: 1, denominator: 64 },
+          rounding: "half_down",
+        },
+      });
+      const r64 = {
+        posHalf: main.quantize_price(100 + 1 / 128),
+        negHalf: main.quantize_price(-(100 + 1 / 128)),
+        negFmt: main.price_formatter()(-(100 + 1 / 128)),
+      };
+
+      main.apply_options({ price_format: { type: "price", precision: 8, min_move: 0.00000001, rounding: "half_away_from_zero" } });
+      const sat = {
+        exact3: main.quantize_price(0.00000003),
+        halfPos: main.quantize_price(0.000000015),
+        halfNeg: main.quantize_price(-0.000000015),
+        fmtLarge: main.price_formatter()(999_999.12345678),
+      };
+
+      main.apply_options({ price_format: { type: "price", precision: 12, min_move: 1e-12 } });
+      const p12 = {
+        fmtPos: main.price_formatter()(0.123456789012),
+        fmtNeg: main.price_formatter()(-0.123456789012),
+      };
+
+      const before = main.options().price_format;
+      const errors = [];
+      for (const bad of [
+        { type: "price", min_move: 0 },
+        { type: "price", precision: 16 },
+        { type: "price", increment: { numerator: 0, denominator: 32 } },
+        { type: "price", rounding: "bogus" },
+      ]) {
+        try {
+          main.apply_options({ price_format: bad });
+        } catch (err) {
+          errors.push({ code: err.code ?? null, name: err.name ?? null });
+        }
+      }
+      let badRoundingCode = null;
+      try {
+        main.quantize_price(1.0, "bogus");
+      } catch (err) {
+        badRoundingCode = err.code ?? null;
+      }
+      const after = main.options().price_format;
+
+      return { cent, nickel, quarter, r32, r64, sat, p12, errors, badRoundingCode, before, after };
+    });
+
+    expect(report.cent).toEqual({
+      posAway: 1.01,
+      negAway: -1.01,
+      negZeroFmt: "0.00",
+      negZeroVal: false,
+      posHalfUp: 1.01,
+      negHalfUp: -1.0,
+      posHalfDown: 1.0,
+      negHalfDown: -1.01,
+      even1005: 1.0,
+      even1015: 1.02,
+      floor029: 0.29,
+      ceil007: 0.07,
+      truncNeg: -1.0,
+      nanVal: null,
+    });
+    expect(report.nickel).toEqual({
+      exact015: 0.15,
+      half100025: 100.0,
+      half100075: 100.1,
+      fmt100025: "100.00",
+      fmt100075: "100.10",
+      optionsRounding: "half_to_even",
+    });
+    expect(report.quarter).toEqual({
+      posHalf: 100.25,
+      negHalf: -100.25,
+      evenHalf: 100.0,
+    });
+    expect(report.r32).toEqual({
+      halfTick: 100 + 1 / 32,
+      halfTickEven: 100.0,
+      formatted: "100.03125",
+      optionsIncrement: { numerator: 1, denominator: 32 },
+    });
+    expect(report.r64).toEqual({
+      posHalf: 100.0,
+      negHalf: -(100 + 1 / 64),
+      negFmt: "\u2212100.015625",
+    });
+    expect(report.sat).toEqual({
+      exact3: 0.00000003,
+      halfPos: 0.00000002,
+      halfNeg: -0.00000002,
+      fmtLarge: "999,999.12345678",
+    });
+    expect(report.p12).toEqual({
+      fmtPos: "0.123456789012",
+      fmtNeg: "\u22120.123456789012",
+    });
+    expect(report.errors).toEqual([
+      { code: "invalid_options", name: "ChartError" },
+      { code: "invalid_options", name: "ChartError" },
+      { code: "invalid_options", name: "ChartError" },
+      { code: "invalid_options", name: "ChartError" },
+    ]);
+    expect(report.badRoundingCode).toBe("invalid_options");
+    expect(report.after).toEqual(report.before);
+  });
 });

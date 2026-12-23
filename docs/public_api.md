@@ -59,6 +59,13 @@ The supported root surface is:
   `mtf_indicator_bars`, filtered `periodic_volume_profiles` / `periodic_naked_profile_levels` /
   `tpo_profiles`, and session/calendar-reset `periodic_vwap` (`resetPeriod: "session" | "day" | "week" | "month"`).
   Display `time_zone` changes and visual `set_session_zones` shading never alter calendar aggregation;
+- shared rational price-increment quantization and half-tick rounding (available in both standard
+  and complete builds): `price_format` accepts optional exact rational `increment`
+  (`{ numerator, denominator }`, e.g. `1/32`, `1/64`, `1/20`) and `rounding` (`half_away_from_zero`,
+  `half_up`, `half_down`, `half_to_even`, `floor`, `ceil`, `trunc`) alongside `precision` and
+  `min_move`, rejecting malformed values atomically with `ChartError("invalid_options")`;
+  `series.quantize_price(price, rounding?)` / `series.quantizePrice(...)` exposes the same tick
+  quantizer used by formatting and snapping without mutating raw feed data;
 - first-class tick-driven footprint / numbers-bar series through `chart.add_series("footprint")`,
   including object and typed-column trade ingestion, explicit/quote/tick-rule aggressor handling,
   per-level Bid × Ask/total/delta, POC, final/Max/Min/session delta, configurable diagonal and

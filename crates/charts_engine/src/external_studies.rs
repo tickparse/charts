@@ -786,13 +786,9 @@ impl ChartEngine {
             }
             let study_visible = self.external_study_visible(study_id).unwrap_or(true);
             let chrome = self.indicator_chrome;
-            let source_price_format = self.series_entry(0).map(|series| {
-                (
-                    series.price_format.kind,
-                    series.price_format.precision,
-                    series.price_format.min_move,
-                )
-            });
+            let source_price_format = self
+                .series_entry(0)
+                .map(|series| series.price_format.clone_declarative());
             let series_id = self.add_series(desired_kind);
             if self
                 .set_series_data_styled(
@@ -814,10 +810,8 @@ impl ChartEngine {
                 series.title_visible = chrome.name_labels_visible;
                 series.last_value_visible = chrome.value_labels_visible;
                 series.price_line_visible = chrome.price_lines_visible;
-                if let Some((kind, precision, min_move)) = source_price_format {
-                    series.price_format.kind = kind;
-                    series.price_format.precision = precision;
-                    series.price_format.min_move = min_move;
+                if let Some(format) = source_price_format.as_ref() {
+                    series.price_format = format.clone_declarative();
                 }
             }
             let mut created_pane = None;
@@ -890,13 +884,9 @@ impl ChartEngine {
         descriptor: ExternalStudyOutputDescriptor<'_>,
         columns: &PreparedColumns,
     ) -> Result<SeriesId, ExternalStudyError> {
-        let source_price_format = self.series_entry(0).map(|series| {
-            (
-                series.price_format.kind,
-                series.price_format.precision,
-                series.price_format.min_move,
-            )
-        });
+        let source_price_format = self
+            .series_entry(0)
+            .map(|series| series.price_format.clone_declarative());
         let chrome = self.indicator_chrome;
         let series_id = self.add_series(series_kind(descriptor.plot));
         if let Err(error) = set_series_data(self, series_id, columns) {
@@ -910,10 +900,8 @@ impl ChartEngine {
             series.price_line_visible = chrome.price_lines_visible;
             series.line_color = Some(default_output_color(output_index));
             series.line_width = Some(DEFAULT_EXTERNAL_STUDY_LINE_WIDTH);
-            if let Some((kind, precision, min_move)) = source_price_format {
-                series.price_format.kind = kind;
-                series.price_format.precision = precision;
-                series.price_format.min_move = min_move;
+            if let Some(format) = source_price_format.as_ref() {
+                series.price_format = format.clone_declarative();
             }
         }
         self.adopt_scale_price_format(series_id);

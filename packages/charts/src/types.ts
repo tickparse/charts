@@ -2675,13 +2675,48 @@ export interface series_options {
   thin_bars?: boolean;
   /**
    * Per-series price formatting (reference `priceFormat`). Built-in types (`"price"`/`"volume"`/
-   * `"percent"`, reference `PriceFormatBuiltIn`) take `precision` and `min_move` (reference
-   * `precision`/`minMove`, snake_case per the package API convention); `"custom"` (reference
-   * `PriceFormatCustom`) installs a JS formatter callback with an optional `min_move`.
+   * `"percent"`, reference `PriceFormatBuiltIn`) take `precision`, `min_move`, optional exact
+   * rational `increment`, and optional `rounding`; `"custom"` (reference `PriceFormatCustom`)
+   * installs a JS formatter callback with optional `min_move`/`increment`/`rounding`.
+   * Available in both standard and complete builds.
    */
   price_format?:
-    | { type: "price" | "volume" | "percent"; precision?: number; min_move?: number }
-    | { type: "custom"; formatter: (price: number) => string; min_move?: number };
+    | series_options_price_format_built_in
+    | series_options_price_format_custom;
+}
+
+/** Half-tick tie-breaking and directed rounding policy for rational tick quantization. */
+export type tick_rounding =
+  | "half_away_from_zero"
+  | "half_up"
+  | "half_down"
+  | "half_to_even"
+  | "floor"
+  | "ceil"
+  | "trunc";
+
+/** Exact positive rational tick increment `numerator / denominator` (e.g. `1/32`, `1/64`, `1/20`). */
+export interface rational_increment {
+  numerator: number;
+  denominator: number;
+}
+
+export interface series_options_price_format_built_in {
+  type: "price" | "volume" | "percent";
+  precision?: number;
+  min_move?: number;
+  /** Exact rational increment (`numerator / denominator`); updates `min_move` to `numerator / denominator`. */
+  increment?: rational_increment;
+  /** Shared half-tick tie-breaking / rounding rule (default `"half_away_from_zero"`). */
+  rounding?: tick_rounding;
+}
+
+export interface series_options_price_format_custom {
+  type: "custom";
+  formatter: (price: number) => string;
+  min_move?: number;
+  increment?: rational_increment;
+  rounding?: tick_rounding;
 }
 
 export interface feature_brush_style {
@@ -3909,6 +3944,7 @@ export interface series_api {
   applyOptions: series_api["apply_options"];
   moveToPane: series_api["move_to_pane"];
   priceScale: series_api["price_scale"];
+  quantizePrice: series_api["quantize_price"];
   /** Replace the series' data. Accepts OHLC or single-value points; packed to typed arrays here. */
   set_data(data: readonly series_data[]): void;
   /** Diagnostics from the most recent set/update call; `null` is the allocation-free clean case. */
@@ -4045,6 +4081,12 @@ export interface series_api {
    * the bare format function `(price) => string`.
    */
   price_formatter(): (price: number) => string;
+  /**
+   * Quantize `price` onto this series' shared rational tick grid using either its configured
+   * `price_format.rounding` policy or an explicit `rounding` override. Returns `null` for
+   * non-finite prices. Available in both standard and complete builds.
+   */
+  quantize_price(price: number, rounding?: tick_rounding): number | null;
   /** Current pane index of this live series. */
   pane_index(): number;
   /** Apply series options (currently: `color`). */

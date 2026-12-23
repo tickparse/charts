@@ -2311,6 +2311,26 @@ impl Chart {
         self.inner.borrow().series_format_price(id, value)
     }
 
+    /// Quantize a value onto the series' shared rational tick grid using its configured
+    /// `TickRounding` policy (`None` -> `undefined` for unknown id or non-finite value).
+    pub fn series_quantize_price(&self, id: u32, value: f64) -> Option<f64> {
+        self.inner.borrow().series_quantize_price(id, value)
+    }
+
+    /// Quantize a value onto the series' shared rational tick grid under an explicit rounding
+    /// mode name (`half_away_from_zero`, `half_up`, `half_down`, `half_to_even`, `floor`, `ceil`,
+    /// `trunc`). Rejects unknown rounding names with a descriptive `JsValue` error.
+    pub fn series_quantize_price_with_rounding(
+        &self,
+        id: u32,
+        value: f64,
+        rounding: &str,
+    ) -> Result<Option<f64>, JsValue> {
+        self.inner
+            .borrow()
+            .series_quantize_price_with_rounding(id, value, rounding)
+    }
+
     /// Series ids in current render order (topmost LAST) as a JSON array — reference
     /// `chart.seriesOrder()` backing.
     pub fn series_order_json(&self) -> String {
@@ -3074,14 +3094,26 @@ impl Chart {
     }
 
     /// Apply a per-series `priceFormat` (reference PriceFormat) as JSON:
-    /// `{"type":"price"|"volume"|"percent", "precision"?, "min_move"?}` or
-    /// `{"type":"custom", "min_move"?}` (keeps a formatter installed via
-    /// [`set_series_price_formatter`]; switching to a non-custom type clears it). Malformed
+    /// `{"type":"price"|"volume"|"percent", "precision"?, "min_move"?, "increment"?, "rounding"?}`
+    /// or `{"type":"custom", "min_move"?, "increment"?, "rounding"?}` (keeps a formatter installed
+    /// via [`set_series_price_formatter`]; switching to a non-custom type clears it). Malformed
     /// JSON or an unknown type/id is ignored with a console warning.
     pub fn series_apply_price_format_json(&mut self, id: u32, json: &str) {
         self.inner
             .borrow_mut()
             .series_apply_price_format_json(id, json);
+    }
+
+    /// Checked variant of [`Self::series_apply_price_format_json`] that rejects invalid patches
+    /// atomically with a descriptive `JsValue` error for structured TS `ChartError` translation.
+    pub fn try_series_apply_price_format_json(
+        &mut self,
+        id: u32,
+        json: &str,
+    ) -> Result<(), JsValue> {
+        self.inner
+            .borrow_mut()
+            .try_series_apply_price_format_json(id, json)
     }
 
     /// reference `priceFormat: {type:"custom", formatter}`: install the series' custom formatter fn

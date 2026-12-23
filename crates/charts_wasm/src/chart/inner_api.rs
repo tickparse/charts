@@ -1002,14 +1002,29 @@ impl ChartInner {
     /// Apply a per-series `priceFormat` JSON patch (reference PriceFormat). Malformed JSON, an
     /// unknown type, or an unknown/removed id warns and is ignored.
     pub fn series_apply_price_format_json(&mut self, id: u32, json: &str) {
-        if !self
+        if let Err(err) = self
             .engine
-            .series_apply_price_format_json(id as SeriesId, json)
+            .series_apply_price_format_checked(id as SeriesId, json)
         {
             web_sys::console::warn_1(
-                &"charts: series_apply_price_format_json ignored (unknown id, type, or malformed JSON)".into(),
+                &format!(
+                    "charts: series_apply_price_format_json ignored ({})",
+                    err.message()
+                )
+                .into(),
             );
         }
+    }
+
+    /// Checked variant returning a descriptive error for structured TS `ChartError` translation.
+    pub fn try_series_apply_price_format_json(
+        &mut self,
+        id: u32,
+        json: &str,
+    ) -> Result<(), JsValue> {
+        self.engine
+            .series_apply_price_format_checked(id as SeriesId, json)
+            .map_err(|err| JsValue::from_str(err.message()))
     }
 
     /// Install a series' custom price formatter fn (reference `priceFormat.formatter`), switching it
@@ -2035,6 +2050,26 @@ impl ChartInner {
         self.engine
             .series_format_price(id as SeriesId, value)
             .unwrap_or_default()
+    }
+
+    /// Quantize a value onto the series' shared rational tick grid.
+    pub fn series_quantize_price(&self, id: u32, value: f64) -> Option<f64> {
+        self.engine.series_quantize_price(id as SeriesId, value)
+    }
+
+    /// Quantize a value onto the series' shared rational tick grid under an explicit rounding rule.
+    pub fn series_quantize_price_with_rounding(
+        &self,
+        id: u32,
+        value: f64,
+        rounding: &str,
+    ) -> Result<Option<f64>, JsValue> {
+        let mode = charts_engine::TickRounding::parse(rounding).ok_or_else(|| {
+            JsValue::from_str(&format!("unsupported tick rounding mode '{rounding}'"))
+        })?;
+        Ok(self
+            .engine
+            .series_quantize_price_with_rounding(id as SeriesId, value, mode))
     }
 
     /// reference `chart.setCrosshairPosition(price, time, series)`: position the crosshair at a

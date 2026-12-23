@@ -3569,6 +3569,8 @@ fn footprint_price_format(tick_size: f64) -> SeriesPriceFormat {
         kind: PriceFormatKind::Price,
         precision,
         min_move: tick_size,
+        increment: None,
+        rounding: crate::TickRounding::HalfAwayFromZero,
         formatter: None,
     }
 }
