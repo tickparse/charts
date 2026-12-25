@@ -293,7 +293,8 @@ fn histogram_value_color(
 ) -> Option<String> {
     snapshot_for(snapshots, series_id)
         .and_then(|snapshot| snapshot.logical_index)
-        .and_then(|index| {
+        .and_then(|slot| {
+            let index = chart.series_entry(series_id)?.data_index(slot);
             chart
                 .histogram_column_color_at(series_id, index)
                 .or_else(|| chart.trend_color_at(series_id, index))

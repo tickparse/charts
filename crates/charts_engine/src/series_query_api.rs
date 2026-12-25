@@ -207,17 +207,17 @@ impl ChartEngine {
         let plot = self.data.plot(id);
         let row = match requested_index {
             Some(index) => plot
-                .search(index, MismatchDirection::None)
+                .search(series.data_index(index), MismatchDirection::None)
                 .filter(|&row| !plot.is_whitespace_row(row)),
             None => plot.last_non_whitespace_row(TimePointIndex::MAX),
         };
         let Some(row) = row else {
             return Some(snapshot);
         };
-        let index = plot.index_at(row)?;
-        let time = self.axis_time_key_at(index as usize)?;
-        snapshot.logical_index = Some(index);
-        snapshot.time = Some(time);
+        // The slot the row is drawn at, which a displaced series moves away from its data index.
+        let slot = plot.index_at(row)? + i64::from(series.bar_offset);
+        snapshot.logical_index = Some(slot);
+        snapshot.time = self.axis_time_key_at_logical(slot);
 
         let format = |value: f64| {
             value
@@ -1403,13 +1403,14 @@ impl ChartEngine {
             plot.last_non_whitespace_row(TimePointIndex::MAX)
         } else {
             let to = self.time_scale.visible_strict_range()?.right();
-            plot.last_non_whitespace_row(to)
+            plot.last_non_whitespace_row(series.data_index(to))
         }?;
         let value = plot.value_at(row, PlotValueIndex::Close);
         if !value.is_finite() {
             return None;
         }
-        let time = self.axis_time_key_at(plot.index_at(row)? as usize)?;
+        let time =
+            self.axis_time_key_at_logical(plot.index_at(row)? + i64::from(series.bar_offset))?;
         let formatted = self.format_series_resolved(series, value);
         Some(
             serde_json::json!({

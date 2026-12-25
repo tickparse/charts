@@ -23796,6 +23796,59 @@ fn v5_horizontal_bar_offset_shifts_frame_and_hit_test() {
 }
 
 #[test]
+fn displaced_series_readouts_name_the_bar_drawn_at_the_slot() {
+    let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+    let times: Vec<f64> = (0..30).map(|i| 1_700_000_000.0 + i as f64 * 60.0).collect();
+    let vals: Vec<f64> = (0..30).map(|i| 100.0 + i as f64).collect();
+    let line = chart.add_series(SeriesKind::Line);
+    for id in [0, line] {
+        chart
+            .set_series_data(id, &times, &vals, &vals, &vals, &vals)
+            .unwrap();
+    }
+    chart
+        .series_entry_mut(line)
+        .unwrap()
+        .crosshair_marker_visible = true;
+    assert!(chart.set_series_bar_offset(line, 5));
+    chart.time_scale.set_width(800.0);
+    chart.set_visible_logical_range(0.0, 40.0);
+    chart.build_frame();
+
+    let at = |chart: &ChartEngine, slot| {
+        let rows = chart.value_snapshot(slot);
+        let row = rows.into_iter().find(|row| row.series_id == line).unwrap();
+        (row.logical_index, row.time, row.value)
+    };
+    // Slot 15 draws row 10; slots before the offset draw nothing.
+    assert_eq!(
+        at(&chart, Some(15)),
+        (Some(15), Some(1_700_000_900), Some(110.0))
+    );
+    assert_eq!(at(&chart, Some(3)).2, None);
+    // The last row is drawn five slots ahead of the data, where no time is known yet.
+    assert_eq!(at(&chart, None), (Some(34), None, Some(129.0)));
+    assert_eq!(at(&chart, Some(34)).2, Some(129.0));
+    assert!(chart.set_comparison_anchor(Some(times[15])));
+    let comparison = chart.comparison_legend_snapshot();
+    let entry = comparison.iter().find(|row| row.series_id == line).unwrap();
+    assert_eq!((entry.anchor_value, entry.latest_time), (Some(110.0), None));
+    assert!(chart.set_comparison_anchor(None));
+
+    // The crosshair marker sits on the drawn line.
+    chart.set_crosshair_at(chart.time_scale.index_to_coordinate(15), 250.0);
+    let frame = chart.build_frame();
+    let expected = chart.series_price_to_coordinate(line, 110.0).unwrap() as f32;
+    assert!(
+        frame.panes[0]
+            .main
+            .iter()
+            .chain(&frame.panes[0].top_prims)
+            .any(|prim| matches!(prim, Prim::Circle { cy, .. } if (cy - expected).abs() < 0.5))
+    );
+}
+
+#[test]
 fn p5_mtf_indicator_is_non_repainting_stepped_and_persists_in_v3() {
     let mut chart = ChartEngine::new(900.0, 500.0, 1.0);
     // 16 x 15-minute bars spanning 4 full 1-hour buckets (00:00..04:00 UTC).

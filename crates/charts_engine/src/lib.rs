@@ -1548,6 +1548,11 @@ pub struct SeriesEntry {
 }
 
 impl SeriesEntry {
+    /// The data index of the bar drawn at logical slot `slot`, undoing `bar_offset`.
+    pub(crate) fn data_index(&self, slot: i64) -> i64 {
+        slot.saturating_sub(i64::from(self.bar_offset))
+    }
+
     pub fn new(id: SeriesId, kind: SeriesKind) -> Self {
         Self {
             id,

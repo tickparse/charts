@@ -815,18 +815,19 @@ impl ChartEngine {
             return Some(value);
         }
         let history = self.footprint_history_series(id)?;
-        let offset = i64::from(self.series_entry(history)?.bar_offset);
-        self.plot_base_value(history, visible_from.saturating_sub(offset))
+        self.plot_base_value(history, visible_from)
     }
 
     fn plot_base_value(&self, id: SeriesId, visible_from: i64) -> Option<f64> {
         let plot = self.data.plot(id);
+        let series = self.series_entry(id)?;
         let row = self
             .comparison_anchor
             .and_then(|time| self.axis_index_for_time(time))
-            .and_then(|index| plot.search(index as i64, MismatchDirection::NearestLeft))
+            .map(|index| series.data_index(index as i64))
+            .and_then(|index| plot.search(index, MismatchDirection::NearestLeft))
             .filter(|&row| !plot.is_whitespace_row(row))
-            .or_else(|| plot.first_non_whitespace_row(visible_from))?;
+            .or_else(|| plot.first_non_whitespace_row(series.data_index(visible_from)))?;
         let value = self
             .heikin_ashi_row(id, row)
             .map(|values| values[3])
@@ -879,7 +880,8 @@ impl ChartEngine {
             .filter_map(|series| {
                 let plot = self.data.plot(series.id);
                 let anchor_value = anchor_index
-                    .and_then(|index| plot.search(index as i64, MismatchDirection::NearestLeft))
+                    .map(|index| series.data_index(index as i64))
+                    .and_then(|index| plot.search(index, MismatchDirection::NearestLeft))
                     .filter(|&row| !plot.is_whitespace_row(row))
                     .map(|row| plot.value_at(row, PlotValueIndex::Close))
                     .filter(|value| value.is_finite());
@@ -888,9 +890,9 @@ impl ChartEngine {
                 if !latest_value.is_finite() {
                     return None;
                 }
-                let latest_time = plot
-                    .index_at(latest_row)
-                    .and_then(|index| self.axis_time_key_at(index as usize));
+                let latest_time = plot.index_at(latest_row).and_then(|index| {
+                    self.axis_time_key_at_logical(index + i64::from(series.bar_offset))
+                });
                 let change = anchor_value.map(|value| latest_value - value);
                 let percent_change = anchor_value
                     .filter(|value| *value != 0.0)

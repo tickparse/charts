@@ -1817,7 +1817,7 @@ impl ChartEngine {
             // final bar, LastVisible the last bar at or left of the visible right edge.
             // Whitespace rows are skipped (the reference's plot list never contains them).
             let row = if series.price_line_source == 1 {
-                plot.last_non_whitespace_row(to)
+                plot.last_non_whitespace_row(series.data_index(to))
             } else {
                 plot.last_non_whitespace_row(TimePointIndex::MAX)
             };
@@ -1944,7 +1944,8 @@ impl ChartEngine {
         // Reference centering: x snaps to the device grid with the odd-tick half-pixel correction.
         let tick_width = hpr.floor().max(1.0);
         let correction = (tick_width % 2.0) / 2.0;
-        let cx = ((self.time_scale.index_to_coordinate(index) * hpr).round() + correction) as f32;
+        let slot = index + i64::from(series.bar_offset);
+        let cx = ((self.time_scale.index_to_coordinate(slot) * hpr).round() + correction) as f32;
         let cy = (scale.price_to_coordinate(close, base_value) * vpr) as f32;
         // The pulse takes the series' own resolved stroke color, like the reference's
         // `lastValueData.color`, so a recolored line or area pulses in its own color.

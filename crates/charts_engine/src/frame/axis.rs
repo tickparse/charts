@@ -1952,7 +1952,7 @@ impl ChartEngine {
                 } else {
                     self.data
                         .plot(series.id)
-                        .last_non_whitespace_row(to)
+                        .last_non_whitespace_row(series.data_index(to))
                         .map(|row| {
                             self.heikin_ashi_row(series.id, row)
                                 .map(|values| values[3])
@@ -2535,7 +2535,7 @@ impl ChartEngine {
                     (value.clone(), value, false)
                 } else {
                     // whitespace rows are skipped (the reference's plot list omits them).
-                    let Some(row) = plot.last_non_whitespace_row(to) else {
+                    let Some(row) = plot.last_non_whitespace_row(series.data_index(to)) else {
                         continue;
                     };
                     let last = plot

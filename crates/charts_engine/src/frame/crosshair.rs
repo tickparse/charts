@@ -151,7 +151,7 @@ impl ChartEngine {
                 continue;
             }
             let plot = self.data.plot(series.id);
-            let Some(row) = plot.search(index, MismatchDirection::None) else {
+            let Some(row) = plot.search(series.data_index(index), MismatchDirection::None) else {
                 continue;
             };
             let close = plot.value_at(row, PlotValueIndex::Close);
@@ -390,15 +390,17 @@ impl ChartEngine {
             }
             let plot = self.data.plot(s.id);
             // Whitespace rows hold no bar (the reference's plot list omits them); scan past them.
-            if let Some(row) = plot.last_non_whitespace_row(index) {
-                let candidate = plot.index_at(row).expect("crosshair row index");
+            if let Some(row) = plot.last_non_whitespace_row(s.data_index(index)) {
+                let candidate =
+                    plot.index_at(row).expect("crosshair row index") + i64::from(s.bar_offset);
                 if candidate == index {
                     return index; // already snapped
                 }
                 closest_left = Some(closest_left.map_or(candidate, |l: i64| l.max(candidate)));
             }
-            if let Some(row) = plot.first_non_whitespace_row(index) {
-                let candidate = plot.index_at(row).expect("crosshair row index");
+            if let Some(row) = plot.first_non_whitespace_row(s.data_index(index)) {
+                let candidate =
+                    plot.index_at(row).expect("crosshair row index") + i64::from(s.bar_offset);
                 if candidate == index {
                     return index; // already snapped
                 }
@@ -483,7 +485,7 @@ impl ChartEngine {
                 continue;
             }
             let plot = self.data.plot(series.id);
-            let Some(row) = plot.search(index, MismatchDirection::None) else {
+            let Some(row) = plot.search(series.data_index(index), MismatchDirection::None) else {
                 continue;
             };
             if plot.is_whitespace_row(row) {
