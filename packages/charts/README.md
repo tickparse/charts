@@ -243,6 +243,17 @@ The newest of `period` rows has weight `period` and the oldest has weight 1.
 Whitespace in the window leaves that row blank. Reference vectors use a
 tolerance of 1e-10 price units.
 
+Both builds provide Wilder's moving average, also called RMA or SMMA, on the
+price pane.
+
+```ts
+const [rma] = chart.add_indicator(price, "rma", { period: 14 })
+```
+
+The mean of the first `period` values seeds the line, then each value moves it
+by `1 / period` of the difference. Whitespace emits no value and leaves the
+average untouched. Reference vectors use a tolerance of 1e-10 price units.
+
 ## React Example
 
 ```tsx

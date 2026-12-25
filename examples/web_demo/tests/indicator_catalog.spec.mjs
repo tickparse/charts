@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 test("catalog exposes every categorized built-in indicator with working creation and removal", async ({ page }) => {
   await page.goto("/?backend=canvas2d");
   await page.waitForFunction(() => window.__demo_indicators);
-  const ids = ["sma", "ema", "wma", "mtf_ema_4h", "bollinger", "atr", "rsi", "macd", "volume", "session_vwap", "stochastic", "adx", "volume_profile"];
+  const ids = ["sma", "ema", "wma", "rma", "mtf_ema_4h", "bollinger", "atr", "rsi", "macd", "volume", "session_vwap", "stochastic", "adx", "volume_profile"];
   await expect(page.locator("#indicator_catalog .indicator-category")).toHaveCount(4);
   await expect(page.locator("#indicator_catalog input")).toHaveCount(ids.length);
   for (const id of ids) {
@@ -25,7 +25,7 @@ test("catalog exposes every categorized built-in indicator with working creation
   await expect(page.locator("#indicator_catalog label:visible")).toHaveCount(1);
   await expect(page.locator("#indicator_catalog .indicator-category:visible")).toHaveCount(1);
   await page.locator("#indicator_search").fill("moving averages");
-  await expect(page.locator("#indicator_catalog label:visible")).toHaveCount(4);
+  await expect(page.locator("#indicator_catalog label:visible")).toHaveCount(5);
   await page.locator("#indicator_search").fill("no matching formula");
   await expect(page.locator("#indicator_empty")).toBeVisible();
 });

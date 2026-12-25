@@ -273,7 +273,8 @@ struct EmaState {
     value: f64,
 }
 
-fn ema_step(state: &mut EmaState, sample: f64, period: usize) -> Option<f64> {
+/// One step of an SMA-seeded recursive average with smoothing factor `alpha`.
+fn smoothed_step(state: &mut EmaState, sample: f64, period: usize, alpha: f64) -> Option<f64> {
     if !sample.is_finite() {
         return None;
     }
@@ -287,10 +288,27 @@ fn ema_step(state: &mut EmaState, sample: f64, period: usize) -> Option<f64> {
             None
         }
     } else {
-        let alpha = 2.0 / (period as f64 + 1.0);
         state.value = alpha * sample + (1.0 - alpha) * state.value;
         Some(state.value)
     }
+}
+
+fn ema_step(state: &mut EmaState, sample: f64, period: usize) -> Option<f64> {
+    smoothed_step(state, sample, period, 2.0 / (period as f64 + 1.0))
+}
+
+/// Wilder's moving average, the EMA recurrence with `alpha = 1 / period`.
+fn rma_step(state: &mut EmaState, sample: f64, period: usize) -> Option<f64> {
+    smoothed_step(state, sample, period, 1.0 / period as f64)
+}
+
+/// Wilder's moving average (RMA/SMMA). Whitespace emits no value and leaves the state untouched.
+pub fn rma(values: &[f64], period: usize) -> Vec<Option<f64>> {
+    let mut state = EmaState::default();
+    values
+        .iter()
+        .map(|&value| (period > 0).then(|| rma_step(&mut state, value, period))?)
+        .collect()
 }
 
 /// Running volume-weighted mean and population variance for one anchor or session.
@@ -748,8 +766,10 @@ enum IncrementalKind {
     Stochastic {
         periods: [usize; 3],
     },
+    /// EMA, or RMA when `wilder` is set.
     Ema {
         period: usize,
+        wilder: bool,
         state: RecursiveHistory<EmaState>,
     },
     Rsi {
@@ -805,9 +825,19 @@ impl IncrementalState {
     }
 
     pub fn ema(period: usize) -> Self {
+        Self::smoothed(period, false)
+    }
+
+    /// See [`rma`] for the conventions.
+    pub fn rma(period: usize) -> Self {
+        Self::smoothed(period, true)
+    }
+
+    fn smoothed(period: usize, wilder: bool) -> Self {
         Self::new(
             IncrementalKind::Ema {
                 period,
+                wilder,
                 state: RecursiveHistory::new(),
             },
             1,
@@ -1012,13 +1042,18 @@ impl IncrementalState {
                     self.outputs[0].push(wma_window(&input.close[row + 1 - *period..=row]));
                 }
             }
-            IncrementalKind::Ema { period, state } => {
+            IncrementalKind::Ema {
+                period,
+                wilder,
+                state,
+            } => {
+                let step = if *wilder { rma_step } else { ema_step };
                 self.last_work_rows = state.repair_line(
                     &input.close[..n],
                     requested,
                     self.output_from[0],
                     &mut self.outputs[0],
-                    |s, v| ema_step(s, v, *period),
+                    |s, v| step(s, v, *period),
                 );
             }
             IncrementalKind::Macd {
@@ -1503,6 +1538,46 @@ mod tests {
             let start = state.output_from(0);
             assert_eq!(state.output(0).len(), rows - start);
             for (value, expected) in state.output(0).iter().zip(&wma(&close, 14)[start..]) {
+                assert_eq!(Some(value.to_bits()), expected.map(f64::to_bits));
+            }
+        }
+    }
+
+    #[test]
+    fn rma_seeds_with_the_mean_and_repairs_match_a_full_run() {
+        let values = [1., 2., 6., f64::NAN, 9., 3.];
+        // Seed (1 + 2 + 6) / 3 = 3, then move a third of the way to each new value.
+        let expected = [None, None, Some(3.), None, Some(5.), Some(5. - 2. / 3.)];
+        let actual = rma(&values, 3);
+        assert_eq!(actual.len(), expected.len());
+        for (value, expected) in actual.into_iter().zip(expected) {
+            assert_eq!(value.is_some(), expected.is_some());
+            assert!((value.unwrap_or(0.) - expected.unwrap_or(0.)).abs() < 1e-10);
+        }
+        assert!(rma(&values, 0).iter().all(Option::is_none));
+
+        let rows = 3_000;
+        let mut close = (0..rows)
+            .map(|row| 100. + (row % 23) as f64)
+            .collect::<Vec<_>>();
+        let times = (0..rows as i64).collect::<Vec<_>>();
+        let mut state = IncrementalState::rma(14);
+        for from in [0, rows - 1, 1_500] {
+            close[from] += 9.;
+            state.rebuild_from(
+                IndicatorInput {
+                    times: &times,
+                    open: &close,
+                    high: &close,
+                    low: &close,
+                    close: &close,
+                    volume: &[],
+                },
+                from,
+            );
+            let start = state.output_from(0);
+            assert_eq!(state.output(0).len(), rows - start);
+            for (value, expected) in state.output(0).iter().zip(&rma(&close, 14)[start..]) {
                 assert_eq!(Some(value.to_bits()), expected.map(f64::to_bits));
             }
         }

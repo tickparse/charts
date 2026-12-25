@@ -182,6 +182,10 @@ pub enum IndicatorKind {
     Ema {
         period: usize,
     },
+    /// Wilder's moving average, also called SMMA.
+    Rma {
+        period: usize,
+    },
     /// Linearly weighted moving average.
     Wma {
         period: usize,
@@ -221,6 +225,7 @@ impl IndicatorKind {
         "stochastic",
         "adx",
         "wma",
+        "rma",
     ];
 
     /// Whether the study reads a parallel volume series.
@@ -255,7 +260,7 @@ impl IndicatorKind {
             | Self::Atr { period }
             | Self::Rsi { period }
             | Self::Volume { period, .. } => period > 0,
-            Self::Wma { period } => (1..=1_000_000).contains(&period),
+            Self::Wma { period } | Self::Rma { period } => (1..=1_000_000).contains(&period),
             Self::Adx { period } => (1..=1_000_000).contains(&period),
             Self::Stochastic {
                 period,
@@ -290,6 +295,7 @@ impl IndicatorKind {
             "sma" => Self::Sma { period },
             "ema" => Self::Ema { period },
             "wma" => Self::Wma { period },
+            "rma" => Self::Rma { period },
             "adx" => Self::Adx { period },
             "atr" => Self::Atr { period },
             "rsi" => Self::Rsi { period },
@@ -786,7 +792,10 @@ const MA_PALETTE: [SeriesDefaultColor; 6] = [
 fn is_moving_average_kind(kind: &IndicatorKind) -> bool {
     matches!(
         kind,
-        IndicatorKind::Sma { .. } | IndicatorKind::Ema { .. } | IndicatorKind::Wma { .. }
+        IndicatorKind::Sma { .. }
+            | IndicatorKind::Ema { .. }
+            | IndicatorKind::Wma { .. }
+            | IndicatorKind::Rma { .. }
     )
 }
 
@@ -796,9 +805,10 @@ fn indicator_default_color(
     ma_cycle_index: usize,
 ) -> Option<SeriesDefaultColor> {
     match kind {
-        IndicatorKind::Sma { .. } | IndicatorKind::Ema { .. } | IndicatorKind::Wma { .. } => {
-            Some(MA_PALETTE[ma_cycle_index % MA_PALETTE.len()])
-        }
+        IndicatorKind::Sma { .. }
+        | IndicatorKind::Ema { .. }
+        | IndicatorKind::Wma { .. }
+        | IndicatorKind::Rma { .. } => Some(MA_PALETTE[ma_cycle_index % MA_PALETTE.len()]),
         IndicatorKind::Volume { .. } => match output_index {
             1 => Some(SeriesDefaultColor::Fixed(crate::frame::ACCENT)),
             _ => None,
@@ -1239,6 +1249,7 @@ impl ChartEngine {
                         IndicatorKind::Sma { period }
                         | IndicatorKind::Ema { period }
                         | IndicatorKind::Wma { period }
+                        | IndicatorKind::Rma { period }
                         | IndicatorKind::Atr { period }
                         | IndicatorKind::Adx { period }
                         | IndicatorKind::Rsi { period } => (
@@ -1528,6 +1539,7 @@ impl ChartEngine {
             IndicatorKind::Sma { .. }
             | IndicatorKind::Ema { .. }
             | IndicatorKind::Wma { .. }
+            | IndicatorKind::Rma { .. }
             | IndicatorKind::Bollinger { .. }
             | IndicatorKind::SessionVwap { .. } => {
                 if let Some((pane, target)) = self.series_price_scale(source) {
@@ -1597,6 +1609,7 @@ impl ChartEngine {
             IndicatorKind::Sma { .. } if exponential.is_none() => IndicatorKind::Sma { period },
             IndicatorKind::Ema { .. } if exponential.is_none() => IndicatorKind::Ema { period },
             IndicatorKind::Wma { .. } if exponential.is_none() => IndicatorKind::Wma { period },
+            IndicatorKind::Rma { .. } if exponential.is_none() => IndicatorKind::Rma { period },
             IndicatorKind::Atr { .. } if exponential.is_none() => IndicatorKind::Atr { period },
             IndicatorKind::Adx { .. } if exponential.is_none() => IndicatorKind::Adx { period },
             IndicatorKind::Rsi { .. } if exponential.is_none() => IndicatorKind::Rsi { period },
@@ -1780,6 +1793,7 @@ impl ChartEngine {
             IndicatorKind::Sma { period }
             | IndicatorKind::Ema { period }
             | IndicatorKind::Wma { period }
+            | IndicatorKind::Rma { period }
             | IndicatorKind::Atr { period }
             | IndicatorKind::Adx { period }
             | IndicatorKind::Rsi { period } => parameters.push(integer("period", period)),
@@ -1837,7 +1851,8 @@ impl ChartEngine {
             }
             IndicatorKind::Sma { period }
             | IndicatorKind::Ema { period }
-            | IndicatorKind::Wma { period } => ("trend", IndicatorPane::Source, vec![line(period)]),
+            | IndicatorKind::Wma { period }
+            | IndicatorKind::Rma { period } => ("trend", IndicatorPane::Source, vec![line(period)]),
             IndicatorKind::Atr { period } => {
                 ("volatility", IndicatorPane::Separate, vec![line(period)])
             }
@@ -2773,6 +2788,7 @@ fn indicator_kind_name(kind: &IndicatorKind) -> &'static str {
         IndicatorKind::Sma { .. } => "sma",
         IndicatorKind::Ema { .. } => "ema",
         IndicatorKind::Wma { .. } => "wma",
+        IndicatorKind::Rma { .. } => "rma",
         IndicatorKind::Adx { .. } => "adx",
         IndicatorKind::Atr { .. } => "atr",
         IndicatorKind::Rsi { .. } => "rsi",
@@ -2801,6 +2817,7 @@ pub(crate) fn incremental_state(kind: &IndicatorKind) -> charts_indicators::Incr
         IndicatorKind::Sma { period } => charts_indicators::IncrementalState::sma(period),
         IndicatorKind::Ema { period } => charts_indicators::IncrementalState::ema(period),
         IndicatorKind::Wma { period } => charts_indicators::IncrementalState::wma(period),
+        IndicatorKind::Rma { period } => charts_indicators::IncrementalState::rma(period),
         IndicatorKind::Adx { period } => charts_indicators::IncrementalState::adx(period),
         IndicatorKind::Atr { period } => charts_indicators::IncrementalState::atr(period),
         IndicatorKind::Rsi { period } => charts_indicators::IncrementalState::rsi(period),
@@ -2913,6 +2930,7 @@ pub(crate) fn indicator_title(kind: &IndicatorKind, language: ChartLanguage) -> 
         IndicatorKind::Sma { period } => period_only(t::SMA, period),
         IndicatorKind::Ema { period } => period_only(t::EMA, period),
         IndicatorKind::Wma { period } => format!("WMA {period}"),
+        IndicatorKind::Rma { period } => format!("RMA {period}"),
         IndicatorKind::Adx { period } => format!("ADX {period}"),
         IndicatorKind::Atr { period } => format!("ATR {period}"),
         IndicatorKind::Rsi { period } => format!("RSI {period}"),
@@ -3037,6 +3055,7 @@ fn indicator_output_name(kind: &IndicatorKind, output_index: usize) -> &'static 
         IndicatorKind::Sma { .. } => "SMA",
         IndicatorKind::Ema { .. } => "EMA",
         IndicatorKind::Wma { .. } => "WMA",
+        IndicatorKind::Rma { .. } => "RMA",
         IndicatorKind::Adx { .. } => ["ADX", "+DI", "-DI"][output_index],
         IndicatorKind::Atr { .. } => "ATR",
         IndicatorKind::Rsi { .. } => "RSI",
@@ -3233,6 +3252,7 @@ mod schema_mapping_tests {
             ("sma", json!({"period":14})),
             ("ema", json!({"period":14})),
             ("wma", json!({"period":14})),
+            ("rma", json!({"period":14})),
             ("adx", json!({"period":14})),
             ("atr", json!({"period":14})),
             ("rsi", json!({"period":14})),
