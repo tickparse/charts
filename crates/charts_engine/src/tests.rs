@@ -6735,6 +6735,7 @@ fn all_engine_indicator_kinds() -> Vec<IndicatorKind> {
         IndicatorKind::Vwma { period: 5 },
         IndicatorKind::Obv,
         IndicatorKind::Mfi { period: 5 },
+        IndicatorKind::Cci { period: 5 },
         IndicatorKind::Supertrend {
             period: 5,
             multiplier: 1.5,
@@ -6837,6 +6838,9 @@ fn assert_indicator_binding_matches_full(chart: &ChartEngine, binding_index: usi
         IndicatorKind::Hma { period } => vec![charts_indicators::hma(source[3], period)],
         IndicatorKind::Dema { period } => vec![charts_indicators::dema(source[3], period)],
         IndicatorKind::Tema { period } => vec![charts_indicators::tema(source[3], period)],
+        IndicatorKind::Cci { period } => vec![charts_indicators::cci(
+            source[1], source[2], source[3], period,
+        )],
         IndicatorKind::Mfi { period } => vec![charts_indicators::mfi(
             source[1],
             source[2],

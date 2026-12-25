@@ -353,6 +353,18 @@ price, and an unchanged price counts as neither. The value is `100 x rising /
 Missing or negative volume counts as none. A window with a price gap or no money
 flow is blank. Reference vectors use a tolerance of 1e-10.
 
+Both builds provide the Commodity Channel Index in its own pane with ±100 guides.
+
+```ts
+const [cci] = chart.add_indicator(price, "cci", { period: 20 })
+```
+
+The value is `(typical - mean) / (0.015 x mean deviation)` over `period` typical
+prices, `(high + low + close) / 3`. The mean deviation is the average absolute
+distance from that window's mean. A flat window reads 0, and a window with a
+price gap is blank. The first value is at row `period - 1`. Reference vectors use
+a tolerance of 1e-10.
+
 ## React Example
 
 ```tsx

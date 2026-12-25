@@ -125,6 +125,40 @@ pub fn mfi(
         .collect()
 }
 
+/// Commodity Channel Index of the `period` typical prices ending at `row`: the last price's
+/// distance from their mean in units of 0.015 mean absolute deviations. 0 in a flat window; NaN
+/// before the window fills or with a missing price in it.
+fn cci_window([high, low, close]: [&[f64]; 3], row: usize, period: usize) -> f64 {
+    let Some(start) = (row + 1).checked_sub(period).filter(|_| period > 0) else {
+        return f64::NAN;
+    };
+    let typical = |index: usize| (high[index] + low[index] + close[index]) / 3.0;
+    // Offsets from the first price keep a small spread on a large price level.
+    let origin = typical(start);
+    let offset = |index: usize| typical(index) - origin;
+    let mean = (start..=row).map(offset).sum::<f64>() / period as f64;
+    let deviation = (start..=row)
+        .map(|index| (offset(index) - mean).abs())
+        .sum::<f64>()
+        / period as f64;
+    if deviation == 0.0 {
+        0.0
+    } else {
+        (offset(row) - mean) / (0.015 * deviation)
+    }
+}
+
+/// Commodity Channel Index through the shortest input column.
+pub fn cci(high: &[f64], low: &[f64], close: &[f64], period: usize) -> Vec<Option<f64>> {
+    let n = high.len().min(low.len()).min(close.len());
+    (0..n)
+        .map(|row| {
+            let value = cci_window([high, low, close], row, period);
+            value.is_finite().then_some(value)
+        })
+        .collect()
+}
+
 /// Rows the Hull average smooths over, `round(sqrt(period))`.
 fn hma_smooth(period: usize) -> usize {
     (period as f64).sqrt().round() as usize
@@ -1101,6 +1135,9 @@ enum IncrementalKind {
     Mfi {
         period: usize,
     },
+    Cci {
+        period: usize,
+    },
     Hma {
         period: usize,
     },
@@ -1170,6 +1207,11 @@ impl IncrementalState {
     /// See [`mfi`] for the conventions.
     pub fn mfi(period: usize) -> Self {
         Self::new(IncrementalKind::Mfi { period }, 1)
+    }
+
+    /// See [`cci`] for the conventions.
+    pub fn cci(period: usize) -> Self {
+        Self::new(IncrementalKind::Cci { period }, 1)
     }
 
     /// See [`hma`] for the conventions.
@@ -1370,6 +1412,7 @@ impl IncrementalState {
             | IncrementalKind::Hma { .. }
             | IncrementalKind::Vwma { .. }
             | IncrementalKind::Mfi { .. }
+            | IncrementalKind::Cci { .. }
             | IncrementalKind::Bollinger { .. }
             | IncrementalKind::Stochastic { .. }
             | IncrementalKind::Ichimoku { .. } => 0,
@@ -1498,6 +1541,14 @@ impl IncrementalState {
                 ];
                 for row in start..n {
                     self.outputs[0].push(mfi_window(columns, row, *period));
+                }
+            }
+            IncrementalKind::Cci { period } => {
+                let start = self.output_from[0];
+                self.last_work_rows = n - start;
+                let columns = [&input.high[..n], &input.low[..n], &input.close[..n]];
+                for row in start..n {
+                    self.outputs[0].push(cci_window(columns, row, *period));
                 }
             }
             IncrementalKind::Hma { period } => {
@@ -1697,7 +1748,8 @@ fn output_starts(kind: &IncrementalKind) -> [usize; MAX_OUTPUTS] {
         | IncrementalKind::Wma { period }
         | IncrementalKind::Vwma { period }
         | IncrementalKind::Ema { period, .. }
-        | IncrementalKind::Atr { period, .. } => [period.saturating_sub(1), 0, 0, 0, 0],
+        | IncrementalKind::Atr { period, .. }
+        | IncrementalKind::Cci { period } => [period.saturating_sub(1), 0, 0, 0, 0],
         IncrementalKind::Obv { .. } => [0; MAX_OUTPUTS],
         // The first money flow needs the bar before it.
         IncrementalKind::Mfi { period } => [*period, 0, 0, 0, 0],
@@ -2319,6 +2371,45 @@ mod tests {
                 from,
             );
             let full = mfi(&close, &close, &close, &volume, 14);
+            let start = state.output_from(0);
+            assert_eq!(state.output(0).len(), rows - start);
+            for (value, expected) in state.output(0).iter().zip(&full[start..]) {
+                assert_eq!(Some(value.to_bits()), expected.map(f64::to_bits));
+            }
+        }
+    }
+
+    #[test]
+    fn cci_scales_by_mean_deviation_and_repairs_match_a_full_run() {
+        let price = [1., 2., 3., 6., 6., 6., f64::NAN];
+        let values = cci(&price, &price, &price, 3);
+        assert_eq!(values[..2], [None, None]);
+        for (row, expected) in [(2, 100.), (3, 100.), (4, 50.), (5, 0.)] {
+            assert!((values[row].unwrap() - expected).abs() < 1e-10, "{row}");
+        }
+        assert_eq!(values[6], None);
+        assert!(cci(&price, &price, &price, 0).iter().all(Option::is_none));
+
+        let rows = 300;
+        let mut close = (0..rows)
+            .map(|row| 100. + (row % 23) as f64)
+            .collect::<Vec<_>>();
+        let times = (0..rows as i64).collect::<Vec<_>>();
+        let mut state = IncrementalState::cci(20);
+        for from in [0, rows - 1, 150] {
+            close[from] += 9.;
+            state.rebuild_from(
+                IndicatorInput {
+                    times: &times,
+                    open: &close,
+                    high: &close,
+                    low: &close,
+                    close: &close,
+                    volume: &[],
+                },
+                from,
+            );
+            let full = cci(&close, &close, &close, 20);
             let start = state.output_from(0);
             assert_eq!(state.output(0).len(), rows - start);
             for (value, expected) in state.output(0).iter().zip(&full[start..]) {
