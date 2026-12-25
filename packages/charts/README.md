@@ -387,6 +387,17 @@ source `period` rows back. It is blank when either row is missing or `earlier` i
 zero. The first value is at row `period`. Reference vectors use a tolerance of
 1e-10.
 
+Both builds provide Donchian channels on the price pane.
+
+```ts
+const [upper, middle, lower] = chart.add_indicator(price, "donchian", { period: 20 })
+```
+
+`upper` is the highest high and `lower` the lowest low of `period` rows, the
+current one included, and `middle` is halfway between them. A window with a
+missing high or low is blank. The first values are at row `period - 1`. Reference
+vectors use a tolerance of 1e-10.
+
 ## React Example
 
 ```tsx

@@ -6738,6 +6738,7 @@ fn all_engine_indicator_kinds() -> Vec<IndicatorKind> {
         IndicatorKind::Cci { period: 5 },
         IndicatorKind::WilliamsR { period: 5 },
         IndicatorKind::Roc { period: 5 },
+        IndicatorKind::Donchian { period: 5 },
         IndicatorKind::Supertrend {
             period: 5,
             multiplier: 1.5,
@@ -6831,6 +6832,9 @@ fn assert_indicator_binding_matches_full(chart: &ChartEngine, binding_index: usi
         }
         IndicatorKind::Sma { period } => vec![charts_indicators::sma(source[3], period)],
         IndicatorKind::Roc { period } => vec![charts_indicators::roc(source[3], period)],
+        IndicatorKind::Donchian { period } => {
+            charts_indicators::donchian(source[1], source[2], period).into()
+        }
         IndicatorKind::Ema { period } => vec![charts_indicators::ema(source[3], period)],
         IndicatorKind::Atr { period } => vec![charts_indicators::atr(
             source[1], source[2], source[3], period,

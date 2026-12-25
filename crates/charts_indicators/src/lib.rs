@@ -196,6 +196,36 @@ pub fn roc(values: &[f64], period: usize) -> Vec<Option<f64>> {
         .collect()
 }
 
+/// `[upper, middle, lower]` of the `period` rows ending at `row`, NaN before the window fills or
+/// with a missing high or low in it.
+fn donchian_window(high: &[f64], low: &[f64], row: usize, period: usize) -> [f64; 3] {
+    let Some(start) = (row + 1).checked_sub(period).filter(|_| period > 0) else {
+        return [f64::NAN; 3];
+    };
+    let (mut upper, mut lower) = (f64::NEG_INFINITY, f64::INFINITY);
+    for index in start..=row {
+        if !(high[index].is_finite() && low[index].is_finite()) {
+            return [f64::NAN; 3];
+        }
+        upper = upper.max(high[index]);
+        lower = lower.min(low[index]);
+    }
+    [upper, (upper + lower) / 2.0, lower]
+}
+
+/// Donchian channels `[upper, middle, lower]`: the highest high, the lowest low and their midpoint
+/// over `period` rows, the current one included.
+pub fn donchian(high: &[f64], low: &[f64], period: usize) -> [Vec<Option<f64>>; 3] {
+    let n = high.len().min(low.len());
+    let mut out = std::array::from_fn(|_| vec![None; n]);
+    for row in 0..n {
+        for (column, value) in out.iter_mut().zip(donchian_window(high, low, row, period)) {
+            column[row] = value.is_finite().then_some(value);
+        }
+    }
+    out
+}
+
 /// Rows the Hull average smooths over, `round(sqrt(period))`.
 fn hma_smooth(period: usize) -> usize {
     (period as f64).sqrt().round() as usize
@@ -1181,6 +1211,9 @@ enum IncrementalKind {
     Roc {
         period: usize,
     },
+    Donchian {
+        period: usize,
+    },
     Hma {
         period: usize,
     },
@@ -1265,6 +1298,11 @@ impl IncrementalState {
     /// See [`roc`] for the conventions.
     pub fn roc(period: usize) -> Self {
         Self::new(IncrementalKind::Roc { period }, 1)
+    }
+
+    /// See [`donchian`] for the conventions.
+    pub fn donchian(period: usize) -> Self {
+        Self::new(IncrementalKind::Donchian { period }, 3)
     }
 
     /// See [`hma`] for the conventions.
@@ -1468,6 +1506,7 @@ impl IncrementalState {
             | IncrementalKind::Cci { .. }
             | IncrementalKind::WilliamsR { .. }
             | IncrementalKind::Roc { .. }
+            | IncrementalKind::Donchian { .. }
             | IncrementalKind::Bollinger { .. }
             | IncrementalKind::Stochastic { .. }
             | IncrementalKind::Ichimoku { .. } => 0,
@@ -1619,6 +1658,17 @@ impl IncrementalState {
                 self.last_work_rows = n - start;
                 for row in start..n {
                     self.outputs[0].push(roc_at(&input.close[..n], row, *period));
+                }
+            }
+            IncrementalKind::Donchian { period } => {
+                let start = self.output_from[0];
+                self.last_work_rows = n - start;
+                let (high, low) = (&input.high[..n], &input.low[..n]);
+                for row in start..n {
+                    let bands = donchian_window(high, low, row, *period);
+                    for (output, value) in self.outputs.iter_mut().zip(bands) {
+                        output.push(value);
+                    }
                 }
             }
             IncrementalKind::Hma { period } => {
@@ -1848,7 +1898,7 @@ fn output_starts(kind: &IncrementalKind) -> [usize; MAX_OUTPUTS] {
             });
             [start, 0, 0, 0, 0]
         }
-        IncrementalKind::Bollinger { period, .. } => {
+        IncrementalKind::Bollinger { period, .. } | IncrementalKind::Donchian { period } => {
             let start = period.checked_sub(1).unwrap_or(usize::MAX);
             [start, start, start, 0, 0]
         }
@@ -2570,6 +2620,46 @@ mod tests {
             assert_eq!(state.output(0).len(), rows - start);
             for (value, expected) in state.output(0).iter().zip(&full[start..]) {
                 assert_eq!(Some(value.to_bits()), expected.map(f64::to_bits));
+            }
+        }
+    }
+
+    #[test]
+    fn donchian_tracks_window_extremes_and_repairs_match_a_full_run() {
+        let high = [10., 12., 11., 15., 9., f64::NAN];
+        let low = [8., 9., 7., 10., 6., 5.];
+        let [upper, middle, lower] = donchian(&high, &low, 3);
+        assert_eq!(upper, [None, None, Some(12.), Some(15.), Some(15.), None]);
+        assert_eq!(middle, [None, None, Some(9.5), Some(11.), Some(10.5), None]);
+        assert_eq!(lower, [None, None, Some(7.), Some(7.), Some(6.), None]);
+        assert!(donchian(&high, &low, 0)[0].iter().all(Option::is_none));
+
+        let rows = 300;
+        let mut close = (0..rows)
+            .map(|row| 100. + (row % 23) as f64)
+            .collect::<Vec<_>>();
+        let times = (0..rows as i64).collect::<Vec<_>>();
+        let mut state = IncrementalState::donchian(20);
+        for from in [0, rows - 1, 150] {
+            close[from] += 9.;
+            state.rebuild_from(
+                IndicatorInput {
+                    times: &times,
+                    open: &close,
+                    high: &close,
+                    low: &close,
+                    close: &close,
+                    volume: &[],
+                },
+                from,
+            );
+            let full = donchian(&close, &close, 20);
+            for (output, column) in full.iter().enumerate() {
+                let start = state.output_from(output);
+                assert_eq!(state.output(output).len(), rows - start);
+                for (value, expected) in state.output(output).iter().zip(&column[start..]) {
+                    assert_eq!(Some(value.to_bits()), expected.map(f64::to_bits));
+                }
             }
         }
     }

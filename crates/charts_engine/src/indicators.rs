@@ -229,6 +229,10 @@ pub enum IndicatorKind {
     Roc {
         period: usize,
     },
+    /// Donchian channels: the window's highest high, lowest low and their midpoint.
+    Donchian {
+        period: usize,
+    },
     /// ATR-banded trend line, colored by trend direction.
     Supertrend {
         period: usize,
@@ -297,6 +301,7 @@ impl IndicatorKind {
         "cci",
         "williams_r",
         "roc",
+        "donchian",
     ];
 
     /// Whether the study reads a parallel volume series.
@@ -349,7 +354,8 @@ impl IndicatorKind {
             | Self::Mfi { period }
             | Self::Cci { period }
             | Self::WilliamsR { period }
-            | Self::Roc { period } => (1..=1_000_000).contains(&period),
+            | Self::Roc { period }
+            | Self::Donchian { period } => (1..=1_000_000).contains(&period),
             Self::Adx { period } => (1..=1_000_000).contains(&period),
             Self::Supertrend { period, multiplier } => {
                 (1..=1_000_000).contains(&period) && multiplier.is_finite() && multiplier >= 0.0
@@ -390,7 +396,7 @@ impl IndicatorKind {
     /// Resolve a browser schema query. Zero requests the catalog default period.
     pub fn schema_definition(kind: &str, period: usize, deviation: f64) -> Option<Self> {
         let period = match (period, kind) {
-            (0, "bollinger" | "cci") => 20,
+            (0, "bollinger" | "cci" | "donchian") => 20,
             (0, "supertrend") => 10,
             (0, _) => 14,
             _ => period,
@@ -411,6 +417,7 @@ impl IndicatorKind {
             "cci" => Self::Cci { period },
             "williams_r" => Self::WilliamsR { period },
             "roc" => Self::Roc { period },
+            "donchian" => Self::Donchian { period },
             "supertrend" => Self::Supertrend {
                 period,
                 multiplier: 3.0,
@@ -964,7 +971,9 @@ fn indicator_default_color(
             1 => Some(SeriesDefaultColor::Fixed(crate::frame::ACCENT)),
             _ => None,
         },
-        IndicatorKind::Bollinger { .. } => Some(MA_PALETTE[usize::from(output_index == 1)]),
+        IndicatorKind::Bollinger { .. } | IndicatorKind::Donchian { .. } => {
+            Some(MA_PALETTE[usize::from(output_index == 1)])
+        }
         IndicatorKind::SessionVwap { .. } => Some(MA_PALETTE[usize::from(output_index == 0)]),
         IndicatorKind::Stochastic { .. } | IndicatorKind::Adx { .. } => {
             Some(MA_PALETTE[output_index])
@@ -1470,6 +1479,7 @@ impl ChartEngine {
                         | IndicatorKind::Cci { period }
                         | IndicatorKind::WilliamsR { period }
                         | IndicatorKind::Roc { period }
+                        | IndicatorKind::Donchian { period }
                         | IndicatorKind::Atr { period }
                         | IndicatorKind::Adx { period }
                         | IndicatorKind::Rsi { period } => (
@@ -1793,6 +1803,7 @@ impl ChartEngine {
             | IndicatorKind::Supertrend { .. }
             | IndicatorKind::Ichimoku { .. }
             | IndicatorKind::Bollinger { .. }
+            | IndicatorKind::Donchian { .. }
             | IndicatorKind::SessionVwap { .. } => {
                 if let Some((pane, target)) = self.series_price_scale(source) {
                     for &id in &ids {
@@ -1872,6 +1883,9 @@ impl ChartEngine {
                 IndicatorKind::WilliamsR { period }
             }
             IndicatorKind::Roc { .. } if exponential.is_none() => IndicatorKind::Roc { period },
+            IndicatorKind::Donchian { .. } if exponential.is_none() => {
+                IndicatorKind::Donchian { period }
+            }
             IndicatorKind::Atr { .. } if exponential.is_none() => IndicatorKind::Atr { period },
             IndicatorKind::Adx { .. } if exponential.is_none() => IndicatorKind::Adx { period },
             IndicatorKind::Supertrend { multiplier, .. } if exponential.is_none() => {
@@ -2068,7 +2082,8 @@ impl ChartEngine {
             | IndicatorKind::Rsi { period }
             | IndicatorKind::Cci { period }
             | IndicatorKind::WilliamsR { period }
-            | IndicatorKind::Roc { period } => parameters.push(integer("period", period)),
+            | IndicatorKind::Roc { period }
+            | IndicatorKind::Donchian { period } => parameters.push(integer("period", period)),
             IndicatorKind::Vwma { period } | IndicatorKind::Mfi { period } => {
                 parameters.push(integer("period", period));
                 parameters.push(volume_parameter());
@@ -2126,7 +2141,7 @@ impl ChartEngine {
             warm_up_bars: period,
         };
         let (category, recommended_pane, plots) = match *kind {
-            IndicatorKind::Bollinger { period, .. } => {
+            IndicatorKind::Bollinger { period, .. } | IndicatorKind::Donchian { period } => {
                 ("volatility", IndicatorPane::Source, vec![line(period); 3])
             }
             IndicatorKind::SessionVwap { .. } => {
@@ -3200,6 +3215,7 @@ fn indicator_kind_name(kind: &IndicatorKind) -> &'static str {
         IndicatorKind::Cci { .. } => "cci",
         IndicatorKind::WilliamsR { .. } => "williams_r",
         IndicatorKind::Roc { .. } => "roc",
+        IndicatorKind::Donchian { .. } => "donchian",
         IndicatorKind::Adx { .. } => "adx",
         IndicatorKind::Atr { .. } => "atr",
         IndicatorKind::Rsi { .. } => "rsi",
@@ -3249,6 +3265,7 @@ pub(crate) fn incremental_state(kind: &IndicatorKind) -> charts_indicators::Incr
             charts_indicators::IncrementalState::williams_r(period)
         }
         IndicatorKind::Roc { period } => charts_indicators::IncrementalState::roc(period),
+        IndicatorKind::Donchian { period } => charts_indicators::IncrementalState::donchian(period),
         IndicatorKind::Adx { period } => charts_indicators::IncrementalState::adx(period),
         IndicatorKind::Atr { period } => charts_indicators::IncrementalState::atr(period),
         IndicatorKind::Rsi { period } => charts_indicators::IncrementalState::rsi(period),
@@ -3380,6 +3397,7 @@ pub(crate) fn indicator_title(kind: &IndicatorKind, language: ChartLanguage) -> 
         IndicatorKind::Cci { period } => format!("CCI {period}"),
         IndicatorKind::WilliamsR { period } => format!("Williams %R {period}"),
         IndicatorKind::Roc { period } => format!("ROC {period}"),
+        IndicatorKind::Donchian { period } => format!("DC {period}"),
         IndicatorKind::Adx { period } => format!("ADX {period}"),
         IndicatorKind::Atr { period } => format!("ATR {period}"),
         IndicatorKind::Rsi { period } => format!("RSI {period}"),
@@ -3431,7 +3449,9 @@ pub(crate) fn indicator_output_title(
             ],
         ),
         IndicatorKind::SessionVwap { .. } if output_index == 0 => indicator_title(kind, language),
-        IndicatorKind::Bollinger { .. } | IndicatorKind::SessionVwap { .. } => format!(
+        IndicatorKind::Bollinger { .. }
+        | IndicatorKind::Donchian { .. }
+        | IndicatorKind::SessionVwap { .. } => format!(
             "{} {}",
             indicator_title(kind, language),
             indicator_output_name(kind, output_index)
@@ -3522,7 +3542,9 @@ fn indicator_output_name(kind: &IndicatorKind, output_index: usize) -> &'static 
         IndicatorKind::Adx { .. } => ["ADX", "+DI", "-DI"][output_index],
         IndicatorKind::Atr { .. } => "ATR",
         IndicatorKind::Rsi { .. } => "RSI",
-        IndicatorKind::Bollinger { .. } => ["Upper", "Middle", "Lower"][output_index],
+        IndicatorKind::Bollinger { .. } | IndicatorKind::Donchian { .. } => {
+            ["Upper", "Middle", "Lower"][output_index]
+        }
         IndicatorKind::Macd { .. } => ["MACD", "Signal", "Histogram"][output_index],
         IndicatorKind::SessionVwap { .. } => ["VWAP", "Upper", "Lower"][output_index],
         IndicatorKind::Stochastic { .. } => ["%K", "%D"][output_index],
@@ -3748,6 +3770,7 @@ mod schema_mapping_tests {
             ("cci", json!({"period":20})),
             ("williams_r", json!({"period":14})),
             ("roc", json!({"period":14})),
+            ("donchian", json!({"period":20})),
             ("atr", json!({"period":14})),
             ("rsi", json!({"period":14})),
             ("bollinger", json!({"period":20,"deviation":2.0})),

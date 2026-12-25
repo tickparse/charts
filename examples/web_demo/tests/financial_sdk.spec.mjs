@@ -2010,3 +2010,54 @@ test("E07.25 ROC compares with the earlier close through corrections, replay, ed
   close(result.edited, [-10]);
   close(result.restored, result.edited);
 });
+
+test("E07.26 Donchian channels span the window through corrections, replay, edits and restore", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const host = document.createElement("div");
+    host.style.cssText = "width:600px;height:400px";
+    document.body.append(host);
+    const chart = await create_chart(host, { backend: "canvas2d" });
+    try {
+      const at = (i) => 1_700_000_000 + i * 60;
+      const rows = [10, 12, 11, 15, 9].map((close, i) =>
+        ({ time: at(i), open: close, high: close + 1, low: close - 1, close }));
+      const price = chart.add_series("candlestick");
+      price.set_data(rows.slice(0, 4));
+      const lines = chart.add_indicator(price, "donchian", { period: 3 });
+      const id = lines[0].indicator_info().binding_id;
+      const read = (series) => series.map(line => line.data().map(row => row.value));
+      price.update(rows[4]);
+      const appended = read(lines);
+      price.update({ ...rows[4], high: 20 });
+      const corrected = read(lines);
+      price.update(rows[4]);
+      chart.set_replay_clock_micros(at(3) * 1e6);
+      const replay = read(lines);
+      chart.set_replay_clock_micros(null);
+      chart.update_indicator(id, { period: 4 });
+      const edited = read(lines);
+      const state = chart.export_state();
+      const panes = lines.map(line => line.pane_index());
+      chart.remove_indicator_binding(id);
+      chart.import_state(state);
+      const restored = read(chart.series_order().filter(series => series.indicator_info()));
+      return { appended, corrected, replay, edited, restored, panes,
+        catalog: chart.indicator_schema("donchian").catalog };
+    } finally {
+      chart.remove();
+      host.remove();
+    }
+  });
+  expect(result.panes).toEqual([0, 0, 0]);
+  expect(result.catalog.requires_volume).toBe(false);
+  expect(result.catalog.plots.map(plot => plot.warm_up_bars)).toEqual([20, 20, 20]);
+  // [upper, middle, lower] over the three-row windows ending at rows 2, 3 and 4.
+  expect(result.appended).toEqual([[13, 16, 16], [11, 13, 12], [9, 10, 8]]);
+  expect(result.corrected).toEqual([[13, 16, 20], [11, 13, 14], [9, 10, 8]]);
+  expect(result.replay).toEqual([[13, 16], [11, 13], [9, 10]]);
+  expect(result.edited).toEqual([[16, 16], [12.5, 12], [9, 8]]);
+  expect(result.restored).toEqual(result.edited);
+});
