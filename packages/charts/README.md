@@ -276,6 +276,15 @@ inputs, so the first value needs `2 x period - 1` rows. Whitespace emits no valu
 and leaves both averages untouched. Reference vectors use a tolerance of 1e-10
 price units.
 
+The triple exponential moving average uses the same seeding with a third layer.
+
+```ts
+const [tema] = chart.add_indicator(price, "tema", { period: 14 })
+```
+
+It is `3 x EMA - 3 x EMA(EMA) + EMA(EMA(EMA))`, so the first value needs
+`3 x period - 2` rows. Whitespace and tolerance follow the double average.
+
 ## React Example
 
 ```tsx

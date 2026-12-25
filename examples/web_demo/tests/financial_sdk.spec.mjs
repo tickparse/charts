@@ -716,6 +716,57 @@ test("E07.16 DEMA seeds both layers and repairs, replays, edits and restores", a
   close(result.restored, result.edited);
 });
 
+test("E07.17 TEMA seeds all three layers and repairs, replays, edits and restores", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const host = document.createElement("div");
+    host.style.cssText = "width:600px;height:400px";
+    document.body.append(host);
+    const chart = await create_chart(host, { backend: "canvas2d" });
+    try {
+      const price = chart.add_series("line");
+      const rows = [1, 2, 4, 7, 11, 16].map((value, i) => ({ time: 1_700_000_000 + i * 60, value }));
+      price.set_data(rows.slice(0, 5));
+      const [line] = chart.add_indicator(price, "tema", { period: 2 });
+      const id = line.indicator_info().binding_id;
+      const read = () => line.data().map(row => row.value);
+      price.update(rows[5]);
+      const appended = read();
+      price.update({ ...rows[2], value: 10 });
+      const corrected = read();
+      chart.set_replay_clock_micros(rows[4].time * 1e6);
+      const replay = read();
+      chart.set_replay_clock_micros(null);
+      chart.update_indicator(id, { period: 1 });
+      const edited = read();
+      const state = chart.export_state();
+      const pane = line.pane_index();
+      chart.remove_indicator_binding(id);
+      chart.import_state(state);
+      const restored = chart.series_order().filter(series => series.indicator_info())[0]
+        .data().map(row => row.value);
+      return { appended, corrected, replay, edited, restored, pane,
+        catalog: chart.indicator_schema("tema").catalog };
+    } finally {
+      chart.remove();
+      host.remove();
+    }
+  });
+  const close = (actual, expected) => {
+    expect(actual.length).toBe(expected.length);
+    actual.forEach((value, i) => expect(value).toBeCloseTo(expected[i], 10));
+  };
+  expect(result.pane).toBe(0);
+  expect(result.catalog.plots.map(plot => plot.warm_up_bars)).toEqual([40]);
+  close(result.appended, [185 / 27, 2656 / 243, 11641 / 729]);
+  close(result.corrected, [215 / 27, 2662 / 243, 11611 / 729]);
+  close(result.replay, [215 / 27, 2662 / 243]);
+  close(result.edited, [1, 2, 10, 7, 11, 16]);
+  close(result.restored, result.edited);
+});
+
 test("E07.13 WMA weights the newest row most and repairs, replays, edits and restores", async ({ page }) => {
   await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
   await wait_for_chart(page);

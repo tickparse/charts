@@ -355,20 +355,40 @@ pub fn rma(values: &[f64], period: usize) -> Vec<Option<f64>> {
         .collect()
 }
 
-/// The second layer averages the first one's values, so it seeds `period - 1` rows later.
-fn dema_step(state: &mut [EmaState; 2], sample: f64, period: usize) -> Option<f64> {
+/// EMA layers each average the previous one, so every layer seeds `period - 1` rows later.
+/// `triple` selects `3 * E1 - 3 * E2 + E3`, otherwise `2 * E1 - E2`.
+fn layered_step(
+    state: &mut [EmaState; 3],
+    sample: f64,
+    period: usize,
+    triple: bool,
+) -> Option<f64> {
     let first = ema_step(&mut state[0], sample, period)?;
     let second = ema_step(&mut state[1], first, period)?;
-    Some(2.0 * first - second)
+    if !triple {
+        return Some(2.0 * first - second);
+    }
+    let third = ema_step(&mut state[2], second, period)?;
+    Some(3.0 * (first - second) + third)
+}
+
+fn layered(values: &[f64], period: usize, triple: bool) -> Vec<Option<f64>> {
+    let mut state = Default::default();
+    values
+        .iter()
+        .map(|&value| (period > 0).then(|| layered_step(&mut state, value, period, triple))?)
+        .collect()
 }
 
 /// Double exponential average, `2 * EMA - EMA(EMA)`. Whitespace leaves the state untouched.
 pub fn dema(values: &[f64], period: usize) -> Vec<Option<f64>> {
-    let mut state = Default::default();
-    values
-        .iter()
-        .map(|&value| (period > 0).then(|| dema_step(&mut state, value, period))?)
-        .collect()
+    layered(values, period, false)
+}
+
+/// Triple exponential average, `3 * EMA - 3 * EMA(EMA) + EMA(EMA(EMA))`. Whitespace leaves the
+/// state untouched.
+pub fn tema(values: &[f64], period: usize) -> Vec<Option<f64>> {
+    layered(values, period, true)
 }
 
 /// Running volume-weighted mean and population variance for one anchor or session.
@@ -825,9 +845,11 @@ enum IncrementalKind {
     Hma {
         period: usize,
     },
-    Dema {
+    /// DEMA, or TEMA when `triple` is set.
+    Layered {
         period: usize,
-        state: RecursiveHistory<[EmaState; 2]>,
+        triple: bool,
+        state: RecursiveHistory<[EmaState; 3]>,
     },
     /// `period`, `smooth` and `signal` rows.
     Stochastic {
@@ -888,9 +910,19 @@ impl IncrementalState {
 
     /// See [`dema`] for the conventions.
     pub fn dema(period: usize) -> Self {
+        Self::layered(period, false)
+    }
+
+    /// See [`tema`] for the conventions.
+    pub fn tema(period: usize) -> Self {
+        Self::layered(period, true)
+    }
+
+    fn layered(period: usize, triple: bool) -> Self {
         Self::new(
-            IncrementalKind::Dema {
+            IncrementalKind::Layered {
                 period,
+                triple,
                 state: RecursiveHistory::new(),
             },
             1,
@@ -1042,7 +1074,7 @@ impl IncrementalState {
             | IncrementalKind::Bollinger { .. }
             | IncrementalKind::Stochastic { .. } => 0,
             IncrementalKind::Ema { state, .. } => state.bytes(),
-            IncrementalKind::Dema { state, .. } => state.bytes(),
+            IncrementalKind::Layered { state, .. } => state.bytes(),
             IncrementalKind::Adx { state, .. } => state.bytes(),
             IncrementalKind::Atr { state, .. } => state.bytes(),
             IncrementalKind::Rsi { state, .. } => state.bytes(),
@@ -1149,13 +1181,17 @@ impl IncrementalState {
                     |s, v| step(s, v, *period),
                 );
             }
-            IncrementalKind::Dema { period, state } => {
+            IncrementalKind::Layered {
+                period,
+                triple,
+                state,
+            } => {
                 self.last_work_rows = state.repair_line(
                     &input.close[..n],
                     requested,
                     self.output_from[0],
                     &mut self.outputs[0],
-                    |s, v| dema_step(s, v, *period),
+                    |s, v| layered_step(s, v, *period, *triple),
                 );
             }
             IncrementalKind::Macd {
@@ -1297,11 +1333,10 @@ fn output_starts(kind: &IncrementalKind) -> [usize; MAX_OUTPUTS] {
                 .unwrap_or(usize::MAX);
             [start, 0, 0, 0, 0]
         }
-        IncrementalKind::Dema { period, .. } => {
-            let start = match period.checked_sub(1) {
-                Some(last) => last.saturating_add(last),
-                None => usize::MAX,
-            };
+        IncrementalKind::Layered { period, triple, .. } => {
+            let start = period.checked_sub(1).map_or(usize::MAX, |last| {
+                last.saturating_mul(2 + usize::from(*triple))
+            });
             [start, 0, 0, 0, 0]
         }
         IncrementalKind::Bollinger { period, .. } => {
@@ -1653,6 +1688,44 @@ mod tests {
             let start = state.output_from(0);
             assert_eq!(state.output(0).len(), rows - start);
             for (value, expected) in state.output(0).iter().zip(&wma(&close, 14)[start..]) {
+                assert_eq!(Some(value.to_bits()), expected.map(f64::to_bits));
+            }
+        }
+    }
+
+    #[test]
+    fn tema_seeds_three_layers_and_repairs_match_a_full_run() {
+        let values = [1., 2., 4., f64::NAN, 7., 11., 16.];
+        // Period 2 layers give TEMA 185/27 on the fourth sample.
+        let out = tema(&values, 2);
+        assert_eq!(out[..4], [None; 4]);
+        for (row, expected) in [(4, 185. / 27.), (5, 2656. / 243.), (6, 11641. / 729.)] {
+            assert!((out[row].unwrap() - expected).abs() < 1e-10);
+        }
+        assert!(tema(&values, 0).iter().all(Option::is_none));
+
+        let rows = 3_000;
+        let mut close = (0..rows)
+            .map(|row| 100. + (row % 23) as f64)
+            .collect::<Vec<_>>();
+        let times = (0..rows as i64).collect::<Vec<_>>();
+        let mut state = IncrementalState::tema(14);
+        for from in [0, rows - 1, 1_500] {
+            close[from] += 9.;
+            state.rebuild_from(
+                IndicatorInput {
+                    times: &times,
+                    open: &close,
+                    high: &close,
+                    low: &close,
+                    close: &close,
+                    volume: &[],
+                },
+                from,
+            );
+            let start = state.output_from(0);
+            assert_eq!(state.output(0).len(), rows - start);
+            for (value, expected) in state.output(0).iter().zip(&tema(&close, 14)[start..]) {
                 assert_eq!(Some(value.to_bits()), expected.map(f64::to_bits));
             }
         }

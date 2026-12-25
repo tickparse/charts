@@ -35,7 +35,7 @@ const BAR_SECONDS: f64 = 60.0;
 const SPARSE_VOLUME_STRIDE: usize = 10;
 const CUSTOM_TYPE: &str = "perf.close";
 /// `IndicatorKind` variants, including `Custom`.
-const VARIANTS: usize = 15;
+const VARIANTS: usize = 16;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Volume {
@@ -85,6 +85,7 @@ fn variant_slot(kind: &IndicatorKind) -> usize {
         IndicatorKind::Rma { .. } => 12,
         IndicatorKind::Hma { .. } => 13,
         IndicatorKind::Dema { .. } => 14,
+        IndicatorKind::Tema { .. } => 15,
     }
 }
 
