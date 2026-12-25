@@ -9678,6 +9678,196 @@ fn group_visibility_lock_and_selection_report_changes() {
 }
 
 #[test]
+fn undo_redo_and_import_report_their_net_effect() {
+    use crate::{
+        DrawingChangeCause as Cause, DrawingChangeKind as Kind, DrawingChangeSource as Source,
+    };
+
+    let mut chart = settled_chart();
+    let summary = |chart: &mut ChartEngine| {
+        chart
+            .take_drawing_changes()
+            .into_iter()
+            .filter(|change| change.kind != Kind::Selected)
+            .map(|change| (change.kind, change.cause, change.ids))
+            .collect::<Vec<_>>()
+    };
+    let first = add_trend(&mut chart);
+    let second = add_trend(&mut chart);
+    assert!(chart.set_drawing_group(second, Some("levels".to_string())));
+    summary(&mut chart);
+
+    assert!(chart.undo());
+    assert_eq!(
+        summary(&mut chart),
+        [(Kind::Edited, Cause::Undo, vec![second])]
+    );
+    assert!(chart.undo());
+    assert_eq!(
+        summary(&mut chart),
+        [(Kind::Deleted, Cause::Undo, vec![second])]
+    );
+    assert!(chart.redo());
+    assert_eq!(
+        summary(&mut chart),
+        [(Kind::Created, Cause::Redo, vec![second])]
+    );
+
+    // A group is one step: only what it changed overall is reported.
+    chart.begin_history_group();
+    let third = add_trend(&mut chart);
+    assert_eq!(chart.move_drawing_group("levels", 1.0, 0.0), 0);
+    assert!(chart.set_drawing_group(third, Some("levels".to_string())));
+    chart.end_history_group();
+    summary(&mut chart);
+    assert!(chart.undo());
+    assert_eq!(
+        summary(&mut chart),
+        [(Kind::Deleted, Cause::Undo, vec![third])]
+    );
+
+    // The keyboard shortcut is the user's undo, reported once.
+    assert!(chart.input_key_down(
+        crate::ChartKey::Undo,
+        crate::InputModifiers {
+            control: true,
+            ..Default::default()
+        },
+        false,
+        0.0
+    ));
+    let changes = chart.take_drawing_changes();
+    let undone = changes
+        .iter()
+        .filter(|change| change.kind != Kind::Selected)
+        .collect::<Vec<_>>();
+    assert_eq!(undone.len(), 1, "{changes:?}");
+    assert_eq!(
+        (undone[0].source, undone[0].cause),
+        (Source::User, Cause::Undo)
+    );
+
+    // Importing a drawings document replaces every drawing under new ids.
+    let document = chart.export_drawings_json().unwrap();
+    let revision = chart.drawing_revision();
+    let imported = chart.import_drawings_json(&document).unwrap();
+    assert!(chart.drawing_revision() > revision);
+    assert_eq!(
+        summary(&mut chart),
+        [
+            (Kind::Deleted, Cause::Import, vec![first]),
+            (Kind::Created, Cause::Import, vec![imported[0].id]),
+        ]
+    );
+
+    // Restoring state keeps ids, so a fresh chart reports them as created.
+    let state = chart.export_state_json().unwrap();
+    let mut restored = settled_chart();
+    restored.import_state_json(&state).unwrap();
+    assert!(restored.drawing_revision() > 0);
+    assert_eq!(
+        summary(&mut restored),
+        [(Kind::Created, Cause::Import, vec![imported[0].id])]
+    );
+}
+
+#[test]
+fn selection_reports_the_cause_that_changed_it() {
+    use crate::{
+        DrawingChangeCause as Cause, DrawingChangeKind as Kind, DrawingChangeSource as Source,
+    };
+
+    let mut chart = settled_chart();
+    let selections = |chart: &mut ChartEngine| {
+        chart
+            .take_drawing_changes()
+            .into_iter()
+            .filter(|change| change.kind == Kind::Selected)
+            .map(|change| (change.source, change.cause, change.ids))
+            .collect::<Vec<_>>()
+    };
+    let first = add_trend(&mut chart);
+    let second = add_trend(&mut chart);
+    chart.set_selected_drawings(&[]);
+    chart.take_drawing_changes();
+
+    // The host's selection has not been drained when the step changes it.
+    chart.set_selected_drawings(&[first, second]);
+    assert!(chart.undo());
+    assert_eq!(
+        selections(&mut chart),
+        [
+            (Source::Api, Cause::Edit, vec![first, second]),
+            (Source::Api, Cause::Undo, vec![first]),
+        ]
+    );
+    assert!(chart.redo());
+    assert_eq!(
+        selections(&mut chart),
+        [(Source::Api, Cause::Redo, vec![second])]
+    );
+    // A selection made after a step is an edit again.
+    chart.set_selected_drawings(&[first]);
+    assert_eq!(
+        selections(&mut chart),
+        [(Source::Api, Cause::Edit, vec![first])]
+    );
+
+    // A drawings-document restore clears the selection.
+    let document = chart.export_drawings_json().unwrap();
+    chart.set_selected_drawings(&[second]);
+    chart.import_drawings_json(&document).unwrap();
+    assert_eq!(
+        selections(&mut chart),
+        [
+            (Source::Api, Cause::Edit, vec![second]),
+            (Source::Api, Cause::Import, vec![]),
+        ]
+    );
+
+    // The keyboard shortcut's selection change is the user's undo.
+    let third = add_trend(&mut chart);
+    chart.set_selected_drawings(&[third]);
+    chart.take_drawing_changes();
+    assert!(chart.input_key_down(
+        crate::ChartKey::Undo,
+        crate::InputModifiers {
+            control: true,
+            ..Default::default()
+        },
+        false,
+        0.0
+    ));
+    assert_eq!(
+        selections(&mut chart),
+        [(Source::User, Cause::Undo, vec![])]
+    );
+}
+
+#[test]
+fn drawings_documents_with_legacy_option_names_still_import() {
+    let mut chart = settled_chart();
+    add_trend(&mut chart);
+    let mut saved: serde_json::Value =
+        serde_json::from_str(&chart.export_drawings_json().unwrap()).unwrap();
+    let item = saved["drawings"][0].as_object_mut().unwrap();
+    item.remove("text_weight");
+    item.remove("text_h_align");
+    item.remove("extend_right");
+    item.insert("text_bold".into(), true.into());
+    item.insert("textHorzAlign".into(), "left".into());
+    item.insert("extendRight".into(), true.into());
+
+    let mut restored = settled_chart();
+    let id = restored.import_drawings_json(&saved.to_string()).unwrap()[0].id;
+    let options: serde_json::Value =
+        serde_json::from_str(&restored.drawing_options_json(id).unwrap()).unwrap();
+    assert_eq!(options["text_weight"], 700, "{options}");
+    assert_eq!(options["text_h_align"], "left", "{options}");
+    assert_eq!(options["extend_right"], true, "{options}");
+}
+
+#[test]
 fn the_delete_key_leaves_hidden_drawings_alone() {
     let mut chart = settled_chart();
     let hidden = add_trend(&mut chart);

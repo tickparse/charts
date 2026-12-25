@@ -54,8 +54,9 @@ order of the copied drawings.
 forward it:
 
 ```ts
-chart.subscribe_drawing_changes(({ kind, source, revision, ids }) => {
+chart.subscribe_drawing_changes(({ kind, source, cause, revision, ids }) => {
   // kind: "created" | "moved" | "edited" | "deleted" | "selected"; source: "user" | "api"
+  // cause: "edit" | "undo" | "redo" | "import"
   if (kind !== "selected") save(chart.export_state(), revision);
 });
 ```
@@ -65,6 +66,11 @@ pointer, keyboard and text-editor input the chart handled. Group, visibility and
 changes arrive as `edited`. `selected` lists the whole selection (empty when cleared) and
 leaves `revision` unchanged. Delete and the arrow keys skip selected drawings that are
 hidden.
+
+`cause` says how the change came about. Undo, redo and `import_state` report the net
+difference they made, so a step over several edits reports each drawing once, and a
+selection they change carries their cause too. A restore that keeps drawing ids into a
+fresh chart reports them as `created`. A selection you made before the step keeps `edit`.
 
 ## Replay and retained history
 

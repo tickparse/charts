@@ -105,3 +105,67 @@ test("E09.3 group, lock, visibility and selection changes reach the host", async
     [["selected", "api", []]],
   ]);
 });
+
+test("E09.4 undo, redo and state import report their cause once", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const api = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const open = async () => {
+      const host = document.createElement("div");
+      host.style.cssText = "position:fixed;left:0;top:0;width:720px;height:420px;z-index:1000";
+      document.body.append(host);
+      const chart = await create_chart(host, { width: 720, height: 420, autoSize: false, backend: "canvas2d" });
+      chart.add_series("line").set_data(Array.from({ length: 20 }, (_, i) =>
+        ({ time: 1_700_000_000 + i * 60, value: 100 + i })));
+      chart.time_scale().fit_content();
+      const changes = [];
+      chart.subscribe_drawing_changes(({ kind, source, cause, ids }) =>
+        changes.push([kind, source, cause, ids]));
+      return { chart, changes, host };
+    };
+    const { chart, changes, host } = await open();
+    window.drawing_events = { chart, changes, host, open };
+    const step = edit => { edit(); chart.render(); return changes.splice(0); };
+    let id;
+    const steps = [
+      step(() => { id = chart.add_drawing("horizontal_line", [{ logical: 5, price: 110 }]).id; }),
+      step(() => chart.undo_drawing()),
+      step(() => chart.redo_drawing()),
+      step(() => chart.set_selected_drawings([])),
+    ];
+    return { id, steps };
+  });
+  const { id } = api;
+  expect(api.steps).toEqual([
+    [["created", "api", "edit", [id]]],
+    [["deleted", "api", "undo", [id]]],
+    [["created", "api", "redo", [id]], ["selected", "api", "redo", [id]]],
+    [["selected", "api", "edit", []]],
+  ]);
+
+  // The keyboard shortcuts are the user's undo and redo. The click focuses the chart on empty space.
+  const take = () => page.evaluate(() => window.drawing_events.changes.splice(0));
+  await page.mouse.click(300, 40);
+  expect(await take()).toEqual([]);
+  await page.keyboard.press("Control+z");
+  expect(await take()).toEqual([["deleted", "user", "undo", [id]]]);
+  await page.keyboard.press("Control+Shift+Z");
+  expect(await take()).toEqual([["created", "user", "redo", [id]], ["selected", "user", "redo", [id]]]);
+
+  // A state restore keeps ids, so a fresh chart reports the drawing as created once.
+  const restored = await page.evaluate(async () => {
+    const { chart, host, open } = window.drawing_events;
+    const state = chart.export_state();
+    chart.remove();
+    host.remove();
+    const next = await open();
+    next.chart.import_state(state);
+    next.chart.render();
+    const seen = next.changes.splice(0);
+    next.chart.remove();
+    next.host.remove();
+    return seen;
+  });
+  expect(restored).toEqual([["created", "api", "import", [id]]]);
+});

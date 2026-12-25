@@ -14,7 +14,7 @@
 use std::any::Any;
 use std::collections::{HashMap, VecDeque};
 
-use crate::drawings::{Drawing, DrawingCommand};
+use crate::drawings::{Drawing, DrawingChangeCause, DrawingCommand};
 use crate::indicators::{IndicatorPane, indicator_output_style};
 use crate::native_primitives::NativeSeriesPrimitiveKind;
 use crate::{
@@ -408,6 +408,13 @@ impl ChartEngine {
     }
 
     fn step_history(&mut self, undo: bool) -> bool {
+        let cause = if undo {
+            DrawingChangeCause::Undo
+        } else {
+            DrawingChangeCause::Redo
+        };
+        // A selection made before this step keeps its own cause.
+        self.note_drawing_selection(DrawingChangeCause::Edit);
         self.commit_drawing_options_edit();
         loop {
             let popped = if undo {
@@ -419,6 +426,7 @@ impl ChartEngine {
                 return false;
             };
             let drawings = entry.has_drawings();
+            let before = drawings.then(|| self.drawings.clone());
             if drawings {
                 self.invalidate_frame_drawings();
                 self.drawing_controller.pending = None;
@@ -439,6 +447,11 @@ impl ChartEngine {
                 self.bump_drawing_sync_revision();
                 self.drawing_revision = self.drawing_revision.wrapping_add(1);
             }
+            if let Some(before) = before {
+                self.note_drawing_replacement(&before, cause);
+            }
+            // Restoring a study or profile can change the drawing selection too.
+            self.note_drawing_selection(cause);
             if self.history.changes.len() != noted || !ids.is_empty() {
                 self.note_history_changed();
             }

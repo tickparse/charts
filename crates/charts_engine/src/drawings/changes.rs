@@ -3,6 +3,8 @@
 //! Every committed edit passes through one recording point, so a change is reported there once.
 //! Drags, placements and settings previews report nothing until they commit.
 
+use std::collections::{HashMap, HashSet};
+
 use super::{Drawing, DrawingCommand, DrawingId};
 use crate::ChartEngine;
 
@@ -35,11 +37,23 @@ pub enum DrawingChangeSource {
     User,
 }
 
+/// How a committed change came about.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DrawingChangeCause {
+    Edit,
+    Undo,
+    Redo,
+    /// A state or drawings-document restore.
+    Import,
+}
+
 /// One committed change to one or more drawings.
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct DrawingChange {
     pub kind: DrawingChangeKind,
     pub source: DrawingChangeSource,
+    pub cause: DrawingChangeCause,
     /// [`ChartEngine::drawing_revision`] after the change.
     pub revision: u64,
     pub ids: Vec<DrawingId>,
@@ -112,7 +126,7 @@ fn describe(command: &DrawingCommand, changed: &mut Vec<(DrawingChangeKind, Vec<
 impl ChartEngine {
     /// Drain the committed drawing changes since the last call, oldest first.
     pub fn take_drawing_changes(&mut self) -> Vec<DrawingChange> {
-        self.note_drawing_selection();
+        self.note_drawing_selection(DrawingChangeCause::Edit);
         self.drawing_changes.drain(..).collect()
     }
 
@@ -121,40 +135,96 @@ impl ChartEngine {
         let mut changed = Vec::new();
         describe(command, &mut changed);
         for (kind, ids) in changed {
-            self.push_drawing_change(kind, ids);
+            self.push_drawing_change(kind, ids, DrawingChangeCause::Edit);
         }
     }
 
-    fn push_drawing_change(&mut self, kind: DrawingChangeKind, ids: Vec<DrawingId>) {
+    /// Queue the net difference after `before` was replaced by the current drawings, by an
+    /// undo, redo or import, followed by the selection it left. Call
+    /// [`Self::note_drawing_selection`] with `Edit` before replacing, so an earlier selection
+    /// is not attributed to `cause`.
+    pub(crate) fn note_drawing_replacement(
+        &mut self,
+        before: &[Drawing],
+        cause: DrawingChangeCause,
+    ) {
+        let previous = before
+            .iter()
+            .map(|drawing| (drawing.id, drawing))
+            .collect::<HashMap<_, _>>();
+        let current = self
+            .drawings
+            .iter()
+            .map(|drawing| drawing.id)
+            .collect::<HashSet<_>>();
+        let mut changed = Vec::new();
+        for drawing in before {
+            if !current.contains(&drawing.id) {
+                collect(&mut changed, DrawingChangeKind::Deleted, drawing.id);
+            }
+        }
+        // Drawings present on both sides, in their old order, to find the reordered ones.
+        let mut survivors = before
+            .iter()
+            .filter(|drawing| current.contains(&drawing.id));
+        for drawing in &self.drawings {
+            let Some(&old) = previous.get(&drawing.id) else {
+                collect(&mut changed, DrawingChangeKind::Created, drawing.id);
+                continue;
+            };
+            if survivors.next().is_some_and(|own| own.id != drawing.id) {
+                collect(&mut changed, DrawingChangeKind::Edited, drawing.id);
+                continue;
+            }
+            let mut old = old.clone();
+            old.revision = drawing.revision;
+            if old != *drawing {
+                collect(&mut changed, update_kind(&old, drawing), drawing.id);
+            }
+        }
+        for (kind, ids) in changed {
+            self.push_drawing_change(kind, ids, cause);
+        }
+        self.note_drawing_selection(cause);
+    }
+
+    fn push_drawing_change(
+        &mut self,
+        kind: DrawingChangeKind,
+        ids: Vec<DrawingId>,
+        cause: DrawingChangeCause,
+    ) {
         if self.drawing_changes.len() == MAX_PENDING_DRAWING_CHANGES {
             self.drawing_changes.pop_front();
         }
         self.drawing_changes.push_back(DrawingChange {
             kind,
             source: self.drawing_change_source,
+            cause,
             revision: self.drawing_revision,
             ids,
         });
     }
 
-    /// Queue the selection if it differs from the last one reported.
-    fn note_drawing_selection(&mut self) {
+    /// Queue the selection if it differs from the last one reported. An undo, redo or import
+    /// first queues what is pending as an edit, then what it left selected under its own cause.
+    pub(crate) fn note_drawing_selection(&mut self, cause: DrawingChangeCause) {
         if self.selected_drawings == self.reported_drawing_selection {
             return;
         }
         self.reported_drawing_selection
             .clone_from(&self.selected_drawings);
         let ids = self.selected_drawings.clone();
-        self.push_drawing_change(DrawingChangeKind::Selected, ids);
+        self.push_drawing_change(DrawingChangeKind::Selected, ids, cause);
     }
 
     /// Run `edit` as input the engine handled, so the changes it commits are the user's.
     pub(crate) fn as_user_input<R>(&mut self, edit: impl FnOnce(&mut Self) -> R) -> R {
         // A selection the host changed since the last drain stays the host's.
-        self.note_drawing_selection();
+        self.note_drawing_selection(DrawingChangeCause::Edit);
         let prior = std::mem::replace(&mut self.drawing_change_source, DrawingChangeSource::User);
         let result = edit(self);
-        self.note_drawing_selection();
+        self.note_drawing_selection(DrawingChangeCause::Edit);
         self.drawing_change_source = prior;
         result
     }

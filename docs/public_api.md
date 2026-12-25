@@ -392,7 +392,8 @@ Every former brand-bearing public identifier was hard renamed:
 
 Persisted chart and workspace schema identifiers, browser event names, generated WebAssembly
 asset names, DOM IDs/classes, CSS selectors, and benchmark environment variables now use the
-`charts_charts` prefix. There are no compatibility aliases for the retired brand.
+`charts` prefix (for example `charts-state`, `charts_wasm` and `CHARTS_*`). There are no
+compatibility aliases for the retired brand.
 
 `chart.remove()` is idempotent. Every operation that needs live chart state throws `disposed`
 after removal. Identity fields already held by the caller may still be read. Removed series,

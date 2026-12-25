@@ -33,7 +33,7 @@ mod text_block;
 mod tools;
 
 pub(crate) use annotations::{SIGNPOST_PRESET_HEIGHT, drawing_text_weight};
-pub use changes::{DrawingChange, DrawingChangeKind, DrawingChangeSource};
+pub use changes::{DrawingChange, DrawingChangeCause, DrawingChangeKind, DrawingChangeSource};
 pub use document::{DRAWINGS_DOCUMENT_SCHEMA, DRAWINGS_DOCUMENT_VERSION, ImportedDrawing};
 pub(crate) use geometry::{
     DrawingBodyGeometry, DrawingGeometryOptions, FibonacciGeometry, MeasureAxes, MeasureGeometry,

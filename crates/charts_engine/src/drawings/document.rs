@@ -312,7 +312,8 @@ impl ChartEngine {
         }
 
         self.invalidate_frame_drawings();
-        self.drawings = drawings;
+        self.note_drawing_selection(super::DrawingChangeCause::Edit);
+        let before = std::mem::replace(&mut self.drawings, drawings);
         self.drawing_anchor_times = pending_bars;
         self.drawing_time_anchors = pending_times;
         self.next_drawing_id = next_drawing_id;
@@ -327,6 +328,7 @@ impl ChartEngine {
         self.hovered_text = None;
         self.history.forget_drawings();
         self.drawing_revision = self.drawing_revision.wrapping_add(1);
+        self.note_drawing_replacement(&before, super::DrawingChangeCause::Import);
         self.bump_drawing_sync_revision();
         self.drawing_runtime
             .borrow_mut()

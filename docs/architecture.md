@@ -1677,9 +1677,14 @@ Hosts that persist drawings apart from chart state use the versioned drawings do
 Committed drawing changes are reported from the one function that records them
 (`drawings/changes.rs`), so settings previews and in-flight drags never appear. Each change names
 its kind (created, moved, edited, deleted, selected), its source (`user` for input the engine
-controller or text editor handled, `api` otherwise), the drawing revision and the affected ids.
+controller or text editor handled, `api` otherwise), its cause (`edit`, `undo`, `redo` or
+`import`), the drawing revision and the affected ids.
 Selection is not an edit: the engine compares it with the last reported selection around handled
 input and at each drain, so API selections coalesce into one change carrying the whole selection.
+Undo, redo, `import_state` and drawings-document import replace drawings without passing through
+the recording function. They report the net difference between the drawings before and after,
+one change per kind, under their cause. A pending selection is reported as `edit` before the
+replacement, and the selection the replacement leaves is reported under its cause.
 The engine keeps at most 1,024 undrained changes; the SDK drains them after each repaint and input batch while a
 `subscribe_drawing_changes` handler exists.
 

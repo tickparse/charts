@@ -3781,6 +3781,8 @@ export interface drawing_change {
   kind: "created" | "moved" | "edited" | "deleted" | "selected";
   /** `user` for pointer, keyboard and text-editor input the chart handled, else `api`. */
   source: "api" | "user";
+  /** `edit` for a direct change; `import` for a change `import_state` made. */
+  cause: "edit" | "undo" | "redo" | "import";
   /** Drawing revision after the change. Committed edits increase it; selection does not. */
   revision: number;
   /** The affected drawings. For `selected`, the whole selection, empty when cleared. */

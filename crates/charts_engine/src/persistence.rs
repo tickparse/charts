@@ -2397,7 +2397,7 @@ impl ChartEngine {
         self.general_transitions.clear();
         self.general_transition_duration_ms = 0.0;
         self.general_series = None;
-        self.drawings = state.drawings;
+        let previous_drawings = std::mem::replace(&mut self.drawings, state.drawings);
         self.drawing_anchor_times = state.drawing_anchor_times;
         self.drawing_time_anchors.clear();
         self.next_pane_id = next_runtime;
@@ -2438,6 +2438,7 @@ impl ChartEngine {
         }
         self.layout_panes(self.pane_h);
         self.invalidate_frame_all();
+        self.note_drawing_import(&previous_drawings);
         Ok(PersistenceRestoreResult {
             schema_version: PERSISTENCE_SCHEMA_VERSION,
             panes: self.panes.len(),
@@ -2446,6 +2447,15 @@ impl ChartEngine {
             unresolved_custom_studies: Vec::new(),
             skipped_indicators: Vec::new(),
         })
+    }
+
+    /// Advance the revision and report a state restore that replaced `before`.
+    fn note_drawing_import(&mut self, before: &[Drawing]) {
+        if before.is_empty() && self.drawings.is_empty() {
+            return;
+        }
+        self.drawing_revision = self.drawing_revision.wrapping_add(1);
+        self.note_drawing_replacement(before, crate::DrawingChangeCause::Import);
     }
 
     /// Validate first, then install atomically. Any error leaves the chart unchanged.
@@ -2993,7 +3003,7 @@ impl ChartEngine {
         self.general_dataset_handles_issued = staged.general_dataset_handles_issued;
         self.general_series = staged.general_series;
         self.general_layout_data = staged.general_layout_data;
-        self.drawings = staged.drawings;
+        let previous_drawings = std::mem::replace(&mut self.drawings, staged.drawings);
         self.drawing_anchor_times = staged.drawing_anchor_times;
         self.drawing_time_anchors.clear();
         self.next_pane_id = staged.next_pane_id;
@@ -3020,6 +3030,7 @@ impl ChartEngine {
         #[cfg(feature = "complete")]
         self.settle_network_simulations();
         self.invalidate_frame_all();
+        self.note_drawing_import(&previous_drawings);
         result.schema_version = PERSISTENCE_SCHEMA_VERSION_GENERAL;
         Ok(result)
     }
