@@ -233,6 +233,12 @@ pub enum IndicatorKind {
     Donchian {
         period: usize,
     },
+    /// Keltner channels: an EMA of the close with bands at a multiple of Wilder's ATR.
+    Keltner {
+        period: usize,
+        atr_period: usize,
+        multiplier: f64,
+    },
     /// ATR-banded trend line, colored by trend direction.
     Supertrend {
         period: usize,
@@ -302,6 +308,7 @@ impl IndicatorKind {
         "williams_r",
         "roc",
         "donchian",
+        "keltner",
     ];
 
     /// Whether the study reads a parallel volume series.
@@ -360,6 +367,17 @@ impl IndicatorKind {
             Self::Supertrend { period, multiplier } => {
                 (1..=1_000_000).contains(&period) && multiplier.is_finite() && multiplier >= 0.0
             }
+            Self::Keltner {
+                period,
+                atr_period,
+                multiplier,
+            } => {
+                [period, atr_period]
+                    .iter()
+                    .all(|period| (1..=1_000_000).contains(period))
+                    && multiplier.is_finite()
+                    && multiplier >= 0.0
+            }
             Self::Stochastic {
                 period,
                 smooth,
@@ -396,7 +414,7 @@ impl IndicatorKind {
     /// Resolve a browser schema query. Zero requests the catalog default period.
     pub fn schema_definition(kind: &str, period: usize, deviation: f64) -> Option<Self> {
         let period = match (period, kind) {
-            (0, "bollinger" | "cci" | "donchian") => 20,
+            (0, "bollinger" | "cci" | "donchian" | "keltner") => 20,
             (0, "supertrend") => 10,
             (0, _) => 14,
             _ => period,
@@ -418,6 +436,11 @@ impl IndicatorKind {
             "williams_r" => Self::WilliamsR { period },
             "roc" => Self::Roc { period },
             "donchian" => Self::Donchian { period },
+            "keltner" => Self::Keltner {
+                period,
+                atr_period: 10,
+                multiplier: 2.0,
+            },
             "supertrend" => Self::Supertrend {
                 period,
                 multiplier: 3.0,
@@ -882,6 +905,8 @@ pub struct IndicatorParameters {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub multiplier: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub atr_period: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub conversion: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub base: Option<usize>,
@@ -971,9 +996,9 @@ fn indicator_default_color(
             1 => Some(SeriesDefaultColor::Fixed(crate::frame::ACCENT)),
             _ => None,
         },
-        IndicatorKind::Bollinger { .. } | IndicatorKind::Donchian { .. } => {
-            Some(MA_PALETTE[usize::from(output_index == 1)])
-        }
+        IndicatorKind::Bollinger { .. }
+        | IndicatorKind::Donchian { .. }
+        | IndicatorKind::Keltner { .. } => Some(MA_PALETTE[usize::from(output_index == 1)]),
         IndicatorKind::SessionVwap { .. } => Some(MA_PALETTE[usize::from(output_index == 0)]),
         IndicatorKind::Stochastic { .. } | IndicatorKind::Adx { .. } => {
             Some(MA_PALETTE[output_index])
@@ -1440,6 +1465,20 @@ impl ChartEngine {
                                 ..Default::default()
                             },
                         ),
+                        IndicatorKind::Keltner {
+                            period,
+                            atr_period,
+                            multiplier,
+                        } => (
+                            "keltner",
+                            period,
+                            IndicatorParameters {
+                                period: Some(period),
+                                atr_period: Some(atr_period),
+                                multiplier: Some(multiplier),
+                                ..Default::default()
+                            },
+                        ),
                         IndicatorKind::Supertrend { period, multiplier } => (
                             "supertrend",
                             period,
@@ -1804,6 +1843,7 @@ impl ChartEngine {
             | IndicatorKind::Ichimoku { .. }
             | IndicatorKind::Bollinger { .. }
             | IndicatorKind::Donchian { .. }
+            | IndicatorKind::Keltner { .. }
             | IndicatorKind::SessionVwap { .. } => {
                 if let Some((pane, target)) = self.series_price_scale(source) {
                     for &id in &ids {
@@ -1886,6 +1926,15 @@ impl ChartEngine {
             IndicatorKind::Donchian { .. } if exponential.is_none() => {
                 IndicatorKind::Donchian { period }
             }
+            IndicatorKind::Keltner {
+                atr_period,
+                multiplier,
+                ..
+            } if exponential.is_none() => IndicatorKind::Keltner {
+                period,
+                atr_period,
+                multiplier,
+            },
             IndicatorKind::Atr { .. } if exponential.is_none() => IndicatorKind::Atr { period },
             IndicatorKind::Adx { .. } if exponential.is_none() => IndicatorKind::Adx { period },
             IndicatorKind::Supertrend { multiplier, .. } if exponential.is_none() => {
@@ -2093,6 +2142,15 @@ impl ChartEngine {
                 parameters.push(integer("period", period));
                 parameters.push(number("multiplier", multiplier));
             }
+            IndicatorKind::Keltner {
+                period,
+                atr_period,
+                multiplier,
+            } => {
+                parameters.push(integer("period", period));
+                parameters.push(integer("atr_period", atr_period));
+                parameters.push(number("multiplier", multiplier));
+            }
             IndicatorKind::Ichimoku {
                 conversion,
                 base,
@@ -2184,6 +2242,16 @@ impl ChartEngine {
             ),
             IndicatorKind::Supertrend { period, .. } => {
                 ("trend", IndicatorPane::Source, vec![line(period)])
+            }
+            IndicatorKind::Keltner {
+                period, atr_period, ..
+            } => {
+                let band = line(period.max(atr_period));
+                (
+                    "volatility",
+                    IndicatorPane::Source,
+                    vec![band.clone(), line(period), band],
+                )
             }
             IndicatorKind::Ichimoku {
                 conversion,
@@ -3216,6 +3284,7 @@ fn indicator_kind_name(kind: &IndicatorKind) -> &'static str {
         IndicatorKind::WilliamsR { .. } => "williams_r",
         IndicatorKind::Roc { .. } => "roc",
         IndicatorKind::Donchian { .. } => "donchian",
+        IndicatorKind::Keltner { .. } => "keltner",
         IndicatorKind::Adx { .. } => "adx",
         IndicatorKind::Atr { .. } => "atr",
         IndicatorKind::Rsi { .. } => "rsi",
@@ -3266,6 +3335,11 @@ pub(crate) fn incremental_state(kind: &IndicatorKind) -> charts_indicators::Incr
         }
         IndicatorKind::Roc { period } => charts_indicators::IncrementalState::roc(period),
         IndicatorKind::Donchian { period } => charts_indicators::IncrementalState::donchian(period),
+        IndicatorKind::Keltner {
+            period,
+            atr_period,
+            multiplier,
+        } => charts_indicators::IncrementalState::keltner(period, atr_period, multiplier),
         IndicatorKind::Adx { period } => charts_indicators::IncrementalState::adx(period),
         IndicatorKind::Atr { period } => charts_indicators::IncrementalState::atr(period),
         IndicatorKind::Rsi { period } => charts_indicators::IncrementalState::rsi(period),
@@ -3398,6 +3472,11 @@ pub(crate) fn indicator_title(kind: &IndicatorKind, language: ChartLanguage) -> 
         IndicatorKind::WilliamsR { period } => format!("Williams %R {period}"),
         IndicatorKind::Roc { period } => format!("ROC {period}"),
         IndicatorKind::Donchian { period } => format!("DC {period}"),
+        IndicatorKind::Keltner {
+            period,
+            atr_period,
+            multiplier,
+        } => format!("KC {period} {atr_period} {multiplier}"),
         IndicatorKind::Adx { period } => format!("ADX {period}"),
         IndicatorKind::Atr { period } => format!("ATR {period}"),
         IndicatorKind::Rsi { period } => format!("RSI {period}"),
@@ -3451,6 +3530,7 @@ pub(crate) fn indicator_output_title(
         IndicatorKind::SessionVwap { .. } if output_index == 0 => indicator_title(kind, language),
         IndicatorKind::Bollinger { .. }
         | IndicatorKind::Donchian { .. }
+        | IndicatorKind::Keltner { .. }
         | IndicatorKind::SessionVwap { .. } => format!(
             "{} {}",
             indicator_title(kind, language),
@@ -3542,9 +3622,9 @@ fn indicator_output_name(kind: &IndicatorKind, output_index: usize) -> &'static 
         IndicatorKind::Adx { .. } => ["ADX", "+DI", "-DI"][output_index],
         IndicatorKind::Atr { .. } => "ATR",
         IndicatorKind::Rsi { .. } => "RSI",
-        IndicatorKind::Bollinger { .. } | IndicatorKind::Donchian { .. } => {
-            ["Upper", "Middle", "Lower"][output_index]
-        }
+        IndicatorKind::Bollinger { .. }
+        | IndicatorKind::Donchian { .. }
+        | IndicatorKind::Keltner { .. } => ["Upper", "Middle", "Lower"][output_index],
         IndicatorKind::Macd { .. } => ["MACD", "Signal", "Histogram"][output_index],
         IndicatorKind::SessionVwap { .. } => ["VWAP", "Upper", "Lower"][output_index],
         IndicatorKind::Stochastic { .. } => ["%K", "%D"][output_index],
@@ -3771,6 +3851,10 @@ mod schema_mapping_tests {
             ("williams_r", json!({"period":14})),
             ("roc", json!({"period":14})),
             ("donchian", json!({"period":20})),
+            (
+                "keltner",
+                json!({"period":20,"atr_period":10,"multiplier":2.0}),
+            ),
             ("atr", json!({"period":14})),
             ("rsi", json!({"period":14})),
             ("bollinger", json!({"period":20,"deviation":2.0})),

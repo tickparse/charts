@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-25. Start at **E07.27** for the Wave 2 Keltner channels study.
+Updated 2026-12-25. Start at **E07.28** to verify the combined study catalog.
 
 ### Maintainer decisions recorded
 
@@ -224,7 +224,7 @@ Each study row delivers one working standard-build study, including its catalog 
 | E07.24 | Complete | Wave 2 · `williams_r` (14) places the close in the window's high-low range, from -100 to 0, in its own pane with -80 and -20 guides. A flat window reads -50 and a gapped window is blank. Hand vectors, append, correction, replay, period edit and restore pass at 1e-10. Standard WASM Brotli is 1,316,204 bytes under the v8 ceiling. |
 | E07.25 | Complete | Wave 2 · `roc` (14) is the percent change of the selected source from the row `period` back, in its own pane with a zero line. A missing value or a zero base is blank. Hand vectors, append, correction, replay, period edit and restore pass at 1e-10. Standard WASM Brotli is 1,316,043 bytes under the v8 ceiling. |
 | E07.26 | Complete | Wave 2 · `donchian` (20) draws the window's highest high, lowest low and their midpoint on the price pane, with the current row included. A missing high or low blanks all three lines. Hand vectors, append, correction, replay, period edit and restore pass. Standard WASM Brotli is 1,316,788 bytes under the v8 ceiling. |
-| E07.27 | Pending | Wave 2 · Keltner channels |
+| E07.27 | Complete | Wave 2 · `keltner` (20, 10, 2) draws an SMA-seeded EMA of the close with bands at a multiple of Wilder's ATR on the price pane; `atr_period` is a new parameter. A bar missing any price is skipped by both averages. Hand vectors, append, correction, replay, edits and restore pass at 1e-10. Standard WASM Brotli is 1,317,402 bytes under the v8 ceiling. |
 | E07.28 | Pending | Verify combined dependencies, independent visibility, correction, replay, persistence and standard-build size across both waves. |
 
 **Acceptance criteria**

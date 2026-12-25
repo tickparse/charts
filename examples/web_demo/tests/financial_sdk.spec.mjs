@@ -2061,3 +2061,60 @@ test("E07.26 Donchian channels span the window through corrections, replay, edit
   expect(result.edited).toEqual([[16, 16], [12.5, 12], [9, 8]]);
   expect(result.restored).toEqual(result.edited);
 });
+
+test("E07.27 Keltner bands an EMA by ATR through corrections, replay, edits and restore", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const host = document.createElement("div");
+    host.style.cssText = "width:600px;height:400px";
+    document.body.append(host);
+    const chart = await create_chart(host, { backend: "canvas2d" });
+    try {
+      const at = (i) => 1_700_000_000 + i * 60;
+      const rows = [10, 12, 11, 15, 9].map((close, i) =>
+        ({ time: at(i), open: close, high: close + 1, low: close - 1, close }));
+      const price = chart.add_series("candlestick");
+      price.set_data(rows.slice(0, 4));
+      const lines = chart.add_indicator(price, "keltner", { period: 3, atr_period: 2 });
+      const id = lines[0].indicator_info().binding_id;
+      const read = (series) => series.map(line => line.data().map(row => row.value));
+      price.update(rows[4]);
+      const appended = read(lines);
+      price.update({ ...rows[4], high: 14, low: 12, close: 13 });
+      const corrected = read(lines);
+      price.update(rows[4]);
+      chart.set_replay_clock_micros(at(3) * 1e6);
+      const replay = read(lines);
+      chart.set_replay_clock_micros(null);
+      chart.update_indicator(id, { period: 4, multiplier: 1 });
+      const edited = read(lines);
+      const parameters = lines[0].indicator_info().parameters;
+      const state = chart.export_state();
+      const panes = lines.map(line => line.pane_index());
+      chart.remove_indicator_binding(id);
+      chart.import_state(state);
+      const restored = read(chart.series_order().filter(series => series.indicator_info()));
+      return { appended, corrected, replay, edited, restored, panes, parameters,
+        catalog: chart.indicator_schema("keltner").catalog };
+    } finally {
+      chart.remove();
+      host.remove();
+    }
+  });
+  const close = (actual, expected) => {
+    expect(actual.map(line => line.length)).toEqual(expected.map(line => line.length));
+    actual.forEach((line, i) => line.forEach((value, j) => expect(value).toBeCloseTo(expected[i][j], 10)));
+  };
+  expect(result.panes).toEqual([0, 0, 0]);
+  expect(result.catalog.requires_volume).toBe(false);
+  expect(result.catalog.plots.map(plot => plot.warm_up_bars)).toEqual([20, 20, 20]);
+  // [upper, middle, lower]: EMA(3) is 11, 13, 11 and ATR(2) is 2.25, 3.625, 5.3125.
+  close(result.appended, [[15.5, 20.25, 21.625], [11, 13, 11], [6.5, 5.75, 0.375]]);
+  close(result.corrected, [[15.5, 20.25, 19.625], [11, 13, 13], [6.5, 5.75, 6.375]]);
+  close(result.replay, [[15.5, 20.25], [11, 13], [6.5, 5.75]]);
+  expect(result.parameters).toMatchObject({ period: 4, atr_period: 2, multiplier: 1 });
+  close(result.edited, [[15.625, 16.1125], [12, 10.8], [8.375, 5.4875]]);
+  close(result.restored, result.edited);
+});

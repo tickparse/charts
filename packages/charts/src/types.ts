@@ -1899,7 +1899,7 @@ export interface comparison_legend_entry {
 
 /** Scalar input accepted by a built-in indicator. The source series may itself be an indicator output. */
 export type indicator_input_source = "open" | "high" | "low" | "close" | "hl2" | "hlc3" | "ohlc4" | "hlcc4";
-export type indicator_kind = "sma" | "ema" | "volume" | "rsi" | "macd" | "bollinger" | "atr" | "session_vwap" | "stochastic" | "adx" | "wma" | "rma" | "hma" | "dema" | "tema" | "vwma" | "supertrend" | "ichimoku" | "obv" | "mfi" | "cci" | "williams_r" | "roc" | "donchian";
+export type indicator_kind = "sma" | "ema" | "volume" | "rsi" | "macd" | "bollinger" | "atr" | "session_vwap" | "stochastic" | "adx" | "wma" | "rma" | "hma" | "dema" | "tema" | "vwma" | "supertrend" | "ichimoku" | "obv" | "mfi" | "cci" | "williams_r" | "roc" | "donchian" | "keltner";
 /** One customizable trading session or killzone window (minutes since midnight in the chosen IANA timezone). */
 export interface session_zone_definition {
   id: string;
@@ -1987,8 +1987,10 @@ export interface indicator_parameter_patch {
   signal?: number;
   /** Stochastic %K average. 1 gives the fast stochastic. */
   smooth?: number;
-  /** Nonnegative multiplier of Wilder's ATR for the Supertrend bands. */
+  /** Nonnegative multiplier of Wilder's ATR for the Supertrend and Keltner bands. */
   multiplier?: number;
+  /** Wilder ATR period of the Keltner bands. */
+  atr_period?: number;
   /** Ichimoku conversion-line window. */
   conversion?: number;
   /** Ichimoku base-line window. */
@@ -2087,6 +2089,7 @@ export interface indicator_info {
     signal?: number;
     smooth?: number;
     multiplier?: number;
+    atr_period?: number;
     conversion?: number;
     base?: number;
     span?: number;

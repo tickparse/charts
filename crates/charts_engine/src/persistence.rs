@@ -679,6 +679,7 @@ fn incremental_output_count(kind: &IndicatorKind) -> usize {
         IndicatorKind::Adx { .. }
         | IndicatorKind::Macd { .. }
         | IndicatorKind::Bollinger { .. }
+        | IndicatorKind::Keltner { .. }
         | IndicatorKind::Donchian { .. }
         | IndicatorKind::SessionVwap { .. } => 3,
         IndicatorKind::Ichimoku { .. } => 5,

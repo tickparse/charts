@@ -398,6 +398,18 @@ current one included, and `middle` is halfway between them. A window with a
 missing high or low is blank. The first values are at row `period - 1`. Reference
 vectors use a tolerance of 1e-10.
 
+Both builds provide Keltner channels on the price pane.
+
+```ts
+const [upper, middle, lower] = chart.add_indicator(price, "keltner", { period: 20, atr_period: 10, multiplier: 2 })
+```
+
+`middle` is the SMA-seeded EMA of the selected source over `period` rows. The
+bands sit `multiplier` times Wilder's `atr_period` ATR above and below it. A bar
+missing any price is blank and leaves both averages unchanged. `middle` starts at
+row `period - 1`, and the bands once both averages have started. Reference vectors
+use a tolerance of 1e-10.
+
 ## React Example
 
 ```tsx

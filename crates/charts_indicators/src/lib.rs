@@ -771,6 +771,58 @@ pub fn supertrend(
         .collect()
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+struct KeltnerState {
+    ema: EmaState,
+    atr: AtrState,
+}
+
+impl KeltnerState {
+    /// `[upper, middle, lower]`, NaN where an average is still warming up. A bar missing any price
+    /// leaves both averages untouched.
+    fn step(
+        &mut self,
+        [high, low, close]: [f64; 3],
+        period: usize,
+        atr_period: usize,
+        multiplier: f64,
+    ) -> [f64; 3] {
+        if period == 0
+            || atr_period == 0
+            || !(high.is_finite() && low.is_finite() && close.is_finite())
+        {
+            return [f64::NAN; 3];
+        }
+        let middle = ema_step(&mut self.ema, close, period).unwrap_or(f64::NAN);
+        let width = self
+            .atr
+            .step(high, low, close, atr_period)
+            .map_or(f64::NAN, |atr| atr * multiplier);
+        [middle + width, middle, middle - width]
+    }
+}
+
+/// Keltner channels `[upper, middle, lower]`: an SMA-seeded EMA of `period` closes with bands
+/// `multiplier` Wilder ATRs of `atr_period` bars away, through the shortest input column.
+pub fn keltner(
+    high: &[f64],
+    low: &[f64],
+    close: &[f64],
+    period: usize,
+    atr_period: usize,
+    multiplier: f64,
+) -> [Vec<Option<f64>>; 3] {
+    let mut state = KeltnerState::default();
+    let mut out: [Vec<Option<f64>>; 3] = Default::default();
+    for ((&h, &l), &c) in high.iter().zip(low).zip(close) {
+        let bands = state.step([h, l, c], period, atr_period, multiplier);
+        for (column, value) in out.iter_mut().zip(bands) {
+            column.push(value.is_finite().then_some(value));
+        }
+    }
+    out
+}
+
 /// Midpoint of the highest high and lowest low over the `period` rows ending at `row`. NaN before
 /// the window fills or with a missing price inside it.
 fn range_midpoint(high: &[f64], low: &[f64], row: usize, period: usize) -> f64 {
@@ -1214,6 +1266,12 @@ enum IncrementalKind {
     Donchian {
         period: usize,
     },
+    Keltner {
+        period: usize,
+        atr_period: usize,
+        multiplier: f64,
+        state: RecursiveHistory<KeltnerState>,
+    },
     Hma {
         period: usize,
     },
@@ -1303,6 +1361,19 @@ impl IncrementalState {
     /// See [`donchian`] for the conventions.
     pub fn donchian(period: usize) -> Self {
         Self::new(IncrementalKind::Donchian { period }, 3)
+    }
+
+    /// See [`keltner`] for the conventions.
+    pub fn keltner(period: usize, atr_period: usize, multiplier: f64) -> Self {
+        Self::new(
+            IncrementalKind::Keltner {
+                period,
+                atr_period,
+                multiplier,
+                state: RecursiveHistory::new(),
+            },
+            3,
+        )
     }
 
     /// See [`hma`] for the conventions.
@@ -1516,6 +1587,7 @@ impl IncrementalState {
             IncrementalKind::Obv { state } => state.bytes(),
             IncrementalKind::Atr { state, .. } => state.bytes(),
             IncrementalKind::Supertrend { state, .. } => state.bytes(),
+            IncrementalKind::Keltner { state, .. } => state.bytes(),
             IncrementalKind::Rsi { state, .. } => state.bytes(),
             IncrementalKind::Macd { state, .. } => state.bytes(),
             IncrementalKind::SessionVwap { windows, state, .. } => {
@@ -1780,6 +1852,23 @@ impl IncrementalState {
                         }
                     });
             }
+            IncrementalKind::Keltner {
+                period,
+                atr_period,
+                multiplier,
+                state,
+            } => {
+                self.last_work_rows =
+                    state.repair(&input.close[..n], requested, |s, row, close| {
+                        let bar = [input.high[row], input.low[row], close];
+                        let bands = s.step(bar, *period, *atr_period, *multiplier);
+                        for (output, value) in bands.into_iter().enumerate() {
+                            if row >= self.output_from[output] {
+                                self.outputs[output].push(value);
+                            }
+                        }
+                    });
+            }
             IncrementalKind::Supertrend {
                 period,
                 multiplier,
@@ -1881,6 +1970,16 @@ fn output_starts(kind: &IncrementalKind) -> [usize; MAX_OUTPUTS] {
             let start = |period: usize| period.checked_sub(1).unwrap_or(usize::MAX);
             let (conversion, base) = (start(*conversion), start(*base));
             [conversion.max(base), start(*span), conversion, base, 0]
+        }
+        IncrementalKind::Keltner {
+            period, atr_period, ..
+        } => {
+            // The middle line needs only its average; the bands also wait for the ATR.
+            let middle = period.checked_sub(1).unwrap_or(usize::MAX);
+            let bands = atr_period
+                .checked_sub(1)
+                .map_or(usize::MAX, |atr| atr.max(middle));
+            [bands, middle, bands, 0, 0]
         }
         IncrementalKind::Supertrend { period, .. } => {
             let start = period.checked_sub(1).unwrap_or(usize::MAX);
@@ -2659,6 +2758,63 @@ mod tests {
                 assert_eq!(state.output(output).len(), rows - start);
                 for (value, expected) in state.output(output).iter().zip(&column[start..]) {
                     assert_eq!(Some(value.to_bits()), expected.map(f64::to_bits));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn keltner_bands_an_ema_by_atr_and_repairs_match_a_full_run() {
+        let close = [10., 12., 11., 15.];
+        let high = close.map(|value| value + 1.);
+        let low = close.map(|value| value - 1.);
+        // True ranges 2, 3, 2, 5 give ATR(3) of 7/3 and 29/9; EMA(2) is 11, 11, 41/3.
+        let [upper, middle, lower] = keltner(&high, &low, &close, 2, 3, 2.);
+        let expected = [
+            (&upper, [None, None, Some(47. / 3.), Some(181. / 9.)]),
+            (&middle, [None, Some(11.), Some(11.), Some(41. / 3.)]),
+            (&lower, [None, None, Some(19. / 3.), Some(65. / 9.)]),
+        ];
+        for (column, expected) in expected {
+            for (value, expected) in column.iter().zip(expected) {
+                assert_eq!(value.is_some(), expected.is_some());
+                assert!((value.unwrap_or(0.) - expected.unwrap_or(0.)).abs() < 1e-10);
+            }
+        }
+        for (period, atr_period) in [(0, 3), (2, 0)] {
+            let bands = keltner(&high, &low, &close, period, atr_period, 2.);
+            assert!(bands.iter().flatten().all(Option::is_none));
+        }
+
+        let rows = 2_600;
+        let mut close = (0..rows)
+            .map(|row| 100. + (row % 23) as f64)
+            .collect::<Vec<_>>();
+        close[40] = f64::NAN;
+        let times = (0..rows as i64).collect::<Vec<_>>();
+        let mut state = IncrementalState::keltner(20, 10, 2.);
+        for from in [0, rows - 1, 1_500] {
+            close[from] += 9.;
+            state.rebuild_from(
+                IndicatorInput {
+                    times: &times,
+                    open: &close,
+                    high: &close,
+                    low: &close,
+                    close: &close,
+                    volume: &[],
+                },
+                from,
+            );
+            let full = keltner(&close, &close, &close, 20, 10, 2.);
+            for (output, column) in full.iter().enumerate() {
+                let start = state.output_from(output);
+                assert_eq!(state.output(output).len(), rows - start);
+                for (value, expected) in state.output(output).iter().zip(&column[start..]) {
+                    assert_eq!(
+                        value.is_finite().then(|| value.to_bits()),
+                        expected.map(f64::to_bits)
+                    );
                 }
             }
         }
