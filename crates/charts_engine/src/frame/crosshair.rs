@@ -445,7 +445,7 @@ impl ChartEngine {
             .iter()
             .find(|s| s.visible && s.pane_index == pane_index && series_scale_target(s) == target);
         let base_value = series
-            .and_then(|s| self.series_base_value(s.id, from))
+            .and_then(|s| self.scale_base_value(s.id, from))
             .unwrap_or(0.0);
         (pane_scale(&self.panes[pane_index], target), base_value)
     }

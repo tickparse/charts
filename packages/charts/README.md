@@ -153,6 +153,19 @@ The comparison anchor resolves to the last axis time at or before the requested
 time. Each series takes its last value at or before that slot, and reports no
 anchor value if it has none yet.
 
+Set a scale's `mode` to 2 (percentage) or 3 (indexed to 100) to compare moves
+from the anchor. Without an anchor, each series is based on its first visible
+value. With one, a series that has no value yet uses its first value as base,
+whatever part of the chart is in view. A zero base has no percentage, so that
+series is not drawn on a relative scale until the anchor or mode changes.
+`value_snapshot` and `comparison_legend_snapshot` keep raw values in every mode;
+the legend's `percent_change` is `null` for a zero or missing anchor value.
+
+```ts
+chart.price_scale("right").apply_options({ mode: 2 })
+chart.set_comparison_anchor(start_time)
+```
+
 ### Simple and exponential moving averages
 
 `sma` and `ema` draw on the source price scale and default to 14 bars of the

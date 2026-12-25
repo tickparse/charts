@@ -3340,7 +3340,7 @@ impl ChartEngine {
                         && s.pane_index == pane_index
                         && crate::frame::series_scale_target(s) == target
                 })?;
-                self.series_base_value(series.id, from)
+                self.scale_base_value(series.id, from)
             })
             .unwrap_or(0.0)
     }

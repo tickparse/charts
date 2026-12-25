@@ -202,7 +202,7 @@ impl ChartEngine {
                         && series.pane_index == pane_index
                         && series_scale_target(series) == target
                 })?;
-                self.series_base_value(series.id, from)
+                self.scale_base_value(series.id, from)
             })
             .unwrap_or(0.0)
     }

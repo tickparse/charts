@@ -156,3 +156,85 @@ test("E08.2 instruments align by timestamp with explicit gaps and opt-in carry-f
   expect(result.afternoon.carried).toEqual([null, null, 3, 4]);
   expect(result.disjoint_anchor).toEqual([1, null]);
 });
+
+test("E08.3 comparisons share one anchor and leave zero baselines off relative scales", async ({ page }, testInfo) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const host = document.createElement("div");
+    host.id = "comparison-host";
+    host.style.cssText = "position:fixed;left:0;top:0;z-index:9999;width:720px;height:420px";
+    document.body.append(host);
+    const chart = await create_chart(host, { backend: "canvas2d" });
+    const frames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const at = i => 1_700_000_000 + i * 60;
+    const rows = values => values.map((value, i) => value === null ? { time: at(i) } : { time: at(i), value });
+    const add = values => {
+      const series = chart.add_series("line");
+      series.set_data(rows(values));
+      return series;
+    };
+    // The zero series comes first, so scale-wide readouts have to look past it.
+    const zero = add([0, 10, 5, 20]);
+    const first = add([100, 110, 120, 130]);
+    const second = add([50, 60, 45, 90]);
+    const later = add([null, null, 200, 210]);
+    chart.time_scale().fit_content();
+    const series = [zero, first, second, later];
+    // The y of each series after a 10% move from its expected base.
+    const heights = async (mode, anchor, bases) => {
+      chart.price_scale("right").apply_options({ mode });
+      chart.set_comparison_anchor(anchor);
+      await frames();
+      return series.map((entry, i) => entry.price_to_coordinate(bases[i] * 1.1));
+    };
+    const legend = () => chart.comparison_legend_snapshot()
+      .map(entry => [entry.anchor_value, entry.change, entry.percent_change]);
+    const latest = () => chart.value_snapshot().map(entry => entry.value);
+    const out = {};
+    for (const [name, mode] of [["percentage", 2], ["indexed", 3]]) {
+      out[name] = {
+        start: await heights(mode, at(0), [1, 100, 50, 200]),
+        start_legend: legend(),
+        start_values: latest(),
+        moved: await heights(mode, at(1), [10, 110, 60, 200]),
+        moved_legend: legend(),
+      };
+    }
+    out.raw = { heights: await heights(0, at(0), [1, 100, 50, 200]), values: latest() };
+    await heights(2, at(0), [1, 100, 50, 200]);
+    // Scrolling past a later series' first row must not give it a new base.
+    const gap = () => later.price_to_coordinate(200) - first.price_to_coordinate(100);
+    chart.time_scale().set_visible_logical_range({ from: 2.5, to: 3.5 });
+    await frames();
+    out.scrolled_gap = gap();
+    chart.time_scale().fit_content();
+    await frames();
+    window.comparison_chart = chart;
+    return out;
+  });
+
+  await page.mouse.move(300, 150);
+  await page.screenshot({ path: testInfo.outputPath("zero-baseline.png"), clip: { x: 0, y: 0, width: 720, height: 420 } });
+  await page.evaluate(() => {
+    window.comparison_chart.remove();
+    document.getElementById("comparison-host").remove();
+  });
+
+  for (const { start, start_legend, start_values, moved, moved_legend } of [result.percentage, result.indexed]) {
+    // Zero has no percentage, so that series is not placed; the others meet at one height.
+    expect(start[0]).toBeNull();
+    for (const y of start.slice(2)) expect(y).toBeCloseTo(start[1], 6);
+    expect(start_legend).toEqual([[0, 20, null], [100, 30, 30], [50, 40, 80], [null, null, null]]);
+    expect(start_values).toEqual([20, 130, 90, 210]);
+    // A nonzero anchor brings it back, and a later series keeps its first value as base.
+    for (const y of [moved[0], ...moved.slice(2)]) expect(y).toBeCloseTo(moved[1], 6);
+    expect(moved_legend[0]).toEqual([10, 10, 100]);
+    expect(moved_legend[3]).toEqual([null, null, null]);
+  }
+  expect(result.scrolled_gap).toBeCloseTo(0, 6);
+  expect(result.raw.values).toEqual([20, 130, 90, 210]);
+  expect(result.raw.heights[0]).not.toBeNull();
+  expect(Math.abs(result.raw.heights[1] - result.raw.heights[2])).toBeGreaterThan(1);
+});

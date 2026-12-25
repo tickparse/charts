@@ -13768,3 +13768,46 @@ fn nearest_lookups_and_the_comparison_anchor_carry_over_declared_gaps() {
     assert_eq!(entry.anchor_value, Some(50.0));
     assert_eq!(entry.percent_change, Some(2.0));
 }
+
+#[test]
+fn comparison_bases_ignore_scrolling_and_skip_zero_values() {
+    let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+    chart.time_scale.set_width(800.0);
+    let times = [1.0, 2.0, 3.0, 4.0];
+    let set = |chart: &mut ChartEngine, id, values: [f64; 4]| {
+        chart
+            .set_series_data(id, &times, &values, &values, &values, &values)
+            .unwrap();
+    };
+    set(&mut chart, 0, [0.0, 10.0, 5.0, 20.0]);
+    let normal = chart.add_series(SeriesKind::Line);
+    set(&mut chart, normal, [100.0, 110.0, 120.0, 130.0]);
+    let later = chart.add_series(SeriesKind::Line);
+    set(&mut chart, later, [f64::NAN, f64::NAN, 200.0, 210.0]);
+    chart.set_price_scale_mode(0, false, PriceScaleMode::Percentage);
+    assert!(chart.set_comparison_anchor(Some(1.0)));
+    chart.layout_panes(500.0);
+    chart.fit_content();
+    chart.autoscale_visible();
+
+    // No value at the anchor: the first one stays the base wherever the view starts.
+    assert_eq!(chart.series_base_value(later, 0), Some(200.0));
+    assert_eq!(chart.series_base_value(later, 3), Some(200.0));
+    // Zero has no percentage, and the scale converts through the next series.
+    assert_eq!(chart.series_base_value(0, 0), None);
+    assert_eq!(chart.series_coordinate_to_price(0, 100.0), None);
+    let context = chart.chart_context_at(5.0, 5.0).unwrap();
+    assert!(context.price > 130.0, "{}", context.price);
+
+    chart.set_price_scale_mode(0, false, PriceScaleMode::Normal);
+    assert_eq!(chart.series_base_value(0, 0), Some(0.0));
+
+    // A rise from a negative base reads as a gain, as it does on the chart.
+    set(&mut chart, normal, [-10.0, -8.0, -7.0, -5.0]);
+    let legend = chart.comparison_legend_snapshot();
+    let by_id = |id| legend.iter().find(|entry| entry.series_id == id).unwrap();
+    assert_eq!(by_id(normal).percent_change, Some(50.0));
+    assert_eq!(by_id(0).percent_change, None);
+    assert_eq!(by_id(0).change, Some(20.0));
+    assert_eq!(by_id(later).anchor_value, None);
+}

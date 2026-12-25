@@ -807,6 +807,39 @@ impl ChartEngine {
     /// own bars falls back to its linked OHLC history series so autoscale and placeholder clusters
     /// stay live before the first print arrives.
     pub(crate) fn series_base_value(&self, id: SeriesId, visible_from: i64) -> Option<f64> {
+        let value = self.series_first_value(id, visible_from)?;
+        let relative = self
+            .series_price_scale(id)
+            .and_then(|(pane, target)| self.price_scale_for(pane, target))
+            .is_some_and(|scale| {
+                matches!(
+                    scale.mode(),
+                    PriceScaleMode::Percentage | PriceScaleMode::IndexedTo100
+                )
+            });
+        // Zero has no percentage or index, so such a series is left off a relative scale.
+        (!relative || value != 0.0).then_some(value)
+    }
+
+    /// Base for conversions that belong to a whole scale (crosshair, drawings, alerts, orders),
+    /// named by the series that leads them. When that series has no base, the next series on the
+    /// scale that has one supplies it.
+    pub(crate) fn scale_base_value(&self, id: SeriesId, visible_from: i64) -> Option<f64> {
+        self.series_base_value(id, visible_from).or_else(|| {
+            let lead = self.series_entry(id)?;
+            self.series
+                .iter()
+                .filter(|series| {
+                    series.visible
+                        && !series.removed
+                        && series.pane_index == lead.pane_index
+                        && series.price_scale_target == lead.price_scale_target
+                })
+                .find_map(|series| self.series_base_value(series.id, visible_from))
+        })
+    }
+
+    fn series_first_value(&self, id: SeriesId, visible_from: i64) -> Option<f64> {
         let series = self.series_entry(id)?;
         if series.kind == SeriesKind::Custom {
             return series
@@ -824,12 +857,19 @@ impl ChartEngine {
     fn plot_base_value(&self, id: SeriesId, visible_from: i64) -> Option<f64> {
         let plot = self.data.plot(id);
         let series = self.series_entry(id)?;
-        let row = self
+        // With an anchor the base never follows the view: a series with no value by then uses
+        // its first one.
+        let row = match self
             .comparison_anchor
             .and_then(|time| self.axis_index_for_time(time))
-            .map(|index| series.data_index(index as i64))
-            .and_then(|index| plot.last_non_whitespace_row(index))
-            .or_else(|| plot.first_non_whitespace_row(series.data_index(visible_from)))?;
+        {
+            Some(anchor) => {
+                let index = series.data_index(anchor as i64);
+                plot.last_non_whitespace_row(index)
+                    .or_else(|| plot.first_non_whitespace_row(index))
+            }
+            None => plot.first_non_whitespace_row(series.data_index(visible_from)),
+        }?;
         let value = self
             .heikin_ashi_row(id, row)
             .map(|values| values[3])
@@ -898,7 +938,7 @@ impl ChartEngine {
                 let change = anchor_value.map(|value| latest_value - value);
                 let percent_change = anchor_value
                     .filter(|value| *value != 0.0)
-                    .map(|value| (latest_value - value) / value * 100.0);
+                    .map(|value| (latest_value - value) / value.abs() * 100.0);
                 Some(crate::ComparisonLegendEntry {
                     series_id: series.id,
                     title: series.title.clone(),

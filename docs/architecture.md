@@ -1035,7 +1035,11 @@ full chart width, including every visible left and right price-scale strip. Tick
 Series pane/scale rebinding is one validated engine mutation. An unknown destination leaves pane,
 scale, data, type, style, visibility, streaming state, and handle identity unchanged. Percentage
 and indexed geometry uses each series' own first visible value by default; a chart-level comparison
-anchor may replace that base for every overlay without copying rows. The same anchor resolution
+anchor may replace that base for every overlay without copying rows: each series takes its last
+value at or before the anchor, or else its first, so an anchored base never follows the view. A
+zero base has no percentage or index, so `series_base_value` reports none and that series is left
+off the relative scale; conversions that belong to the whole scale (crosshair, drawings, alerts,
+orders) use `scale_base_value`, which takes the next base on that scale. The same anchor resolution
 feeds the bounded engine-owned comparison legend snapshot, so browser and native hosts present
 per-symbol values from one canonical time identity.
 

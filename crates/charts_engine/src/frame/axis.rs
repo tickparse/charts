@@ -1855,7 +1855,7 @@ impl ChartEngine {
                 };
                 let series = self.scale_formatter_source(pi, target);
                 let Some(base_value) =
-                    series.and_then(|series| self.series_base_value(series.id, from))
+                    series.and_then(|series| self.scale_base_value(series.id, from))
                 else {
                     continue;
                 };
@@ -2005,7 +2005,7 @@ impl ChartEngine {
                 && self.options.get().crosshair.horz_line.label_visible
                 && !scale.is_empty()
                 && let Some(series) = self.scale_formatter_source(pane_index, target)
-                && let Some(base) = self.series_base_value(series.id, from)
+                && let Some(base) = self.scale_base_value(series.id, from)
             {
                 let top = scale.coordinate_to_price(1.0, base);
                 let bottom = scale.coordinate_to_price(pane.height - 2.0, base);
@@ -2286,7 +2286,7 @@ impl ChartEngine {
                 .and_then(|(from, _)| {
                     let series = self.scale_formatter_source(line.pane_index, target)?;
                     let scale = pane_scale(self.panes.get(line.pane_index)?, target);
-                    let base = self.series_base_value(series.id, from)?;
+                    let base = self.scale_base_value(series.id, from)?;
                     Some(self.format_series_value(
                         series,
                         scale,
@@ -3143,7 +3143,7 @@ impl ChartEngine {
                 if scale.is_empty() {
                     continue;
                 }
-                let Some(base_value) = self.series_base_value(series.id, from) else {
+                let Some(base_value) = self.scale_base_value(series.id, from) else {
                     continue;
                 };
                 let price = scale.coordinate_to_price(snap_y, base_value);

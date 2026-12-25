@@ -97,7 +97,7 @@ impl ChartEngine {
         if scale.is_empty() {
             return None;
         }
-        let base = self.series_base_value(series.id, from)?;
+        let base = self.scale_base_value(series.id, from)?;
         let snap_y = self.crosshair_snap(pane_index, x_css, y_css, from, to).1;
         let raw_price = scale.coordinate_to_price(snap_y, base);
         let price = series.price_format.quantize_price(raw_price);
@@ -297,7 +297,7 @@ impl ChartEngine {
             .and_then(|(from, _)| {
                 let series = self.scale_formatter_source(line.pane_index, target)?;
                 let scale = pane_scale(self.panes.get(line.pane_index)?, target);
-                let base = self.series_base_value(series.id, from)?;
+                let base = self.scale_base_value(series.id, from)?;
                 Some(self.format_series_value(
                     series,
                     scale,
