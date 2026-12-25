@@ -265,6 +265,17 @@ half period rounded down and at least 1. The first value needs
 `period + round(sqrt(period)) - 1` rows. Whitespace in any window leaves the row
 blank. Reference vectors use a tolerance of 1e-10 price units.
 
+Both builds provide the double exponential moving average on the price pane.
+
+```ts
+const [dema] = chart.add_indicator(price, "dema", { period: 14 })
+```
+
+It is `2 x EMA - EMA(EMA)`, each EMA seeded with the mean of its first `period`
+inputs, so the first value needs `2 x period - 1` rows. Whitespace emits no value
+and leaves both averages untouched. Reference vectors use a tolerance of 1e-10
+price units.
+
 ## React Example
 
 ```tsx
