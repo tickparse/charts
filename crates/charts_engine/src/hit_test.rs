@@ -307,9 +307,10 @@ fn better_hit(
 }
 
 impl ChartEngine {
-    /// Visible stroke points of a line-like series in CSS px, selected exactly as painted.
+    /// Visible stroke points of a line-like series in CSS px, selected exactly as painted. A
+    /// trend-colored study yields one run per direction, so the jump between runs cannot be hit.
     #[allow(clippy::too_many_arguments)]
-    fn visible_line_points(
+    fn visible_line_runs(
         &self,
         id: SeriesId,
         scale: &charts_core::scale::price_scale_core::PriceScaleCore,
@@ -318,7 +319,7 @@ impl ChartEngine {
         to: i64,
         bar_spacing: f64,
         hpr: f64,
-    ) -> Vec<(f64, f64)> {
+    ) -> Vec<Vec<(f64, f64)>> {
         let plot = self.data.plot(id);
         let close = plot.column(PlotValueIndex::Close);
         let offset = self
@@ -342,17 +343,24 @@ impl ChartEngine {
             work.raw_rows,
             work.candidates,
         );
-        visible
-            .into_iter()
-            .map(|row| {
-                (
-                    self.time_scale.index_to_coordinate(
-                        plot.index_at(row).expect("hit-test row index") + offset,
-                    ),
-                    scale.price_to_coordinate(close[row], base_value),
-                )
-            })
-            .collect()
+        let trend = self
+            .series_entry(id)
+            .and_then(|series| self.trend_palette(series));
+        let mut runs: Vec<Vec<(f64, f64)>> = Vec::new();
+        let mut previous = None;
+        for row in visible {
+            let direction = trend.and_then(|(up, _)| up.get(row).copied());
+            if runs.is_empty() || direction != previous {
+                runs.push(Vec::new());
+            }
+            previous = direction;
+            let x = self
+                .time_scale
+                .index_to_coordinate(plot.index_at(row).expect("hit-test row index") + offset);
+            let y = scale.price_to_coordinate(close[row], base_value);
+            runs.last_mut().expect("run pushed above").push((x, y));
+        }
+        runs
     }
     /// The stacked pane containing chart-top-relative media y `y_css`, or `None` when it
     /// falls between panes, on the time-axis strip, or off the chart. Hit testing is
@@ -477,8 +485,8 @@ impl ChartEngine {
                     .map(|distance| (distance, SeriesHitKind::Range))
             }
             SeriesKind::Line | SeriesKind::Area | SeriesKind::Baseline => {
-                let points =
-                    self.visible_line_points(id, scale, base_value, from, to, bar_spacing, hpr);
+                let runs =
+                    self.visible_line_runs(id, scale, base_value, from, to, bar_spacing, hpr);
                 // reference line-hit-test-pane-view-base.ts: width 1 when the stroke is hidden;
                 // point markers join with their resolved radius (default lineWidth/2 + 2).
                 let line_width = if series.line_visible {
@@ -491,16 +499,19 @@ impl ChartEngine {
                         .point_markers_radius
                         .unwrap_or(line_width / 2.0 + 2.0)
                 });
-                hit_test_line_series(
-                    &points,
-                    x_css,
-                    y_css,
-                    series.line_type,
-                    line_width,
-                    markers_radius,
-                    bar_spacing,
-                    HIT_TEST_TOLERANCE,
-                )
+                runs.iter().fold(None, |best, points| {
+                    let hit = hit_test_line_series(
+                        points,
+                        x_css,
+                        y_css,
+                        series.line_type,
+                        line_width,
+                        markers_radius,
+                        bar_spacing,
+                        HIT_TEST_TOLERANCE,
+                    );
+                    better_hit(best, hit)
+                })
             }
             SeriesKind::Feature => {
                 let feature = series.feature.as_ref()?;

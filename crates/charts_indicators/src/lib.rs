@@ -559,6 +559,74 @@ pub fn atr(high: &[f64], low: &[f64], close: &[f64], period: usize) -> Vec<Optio
         .collect()
 }
 
+#[derive(Clone, Copy, Debug)]
+struct SupertrendBands {
+    upper: f64,
+    lower: f64,
+    close: f64,
+    up: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct SupertrendState {
+    atr: AtrState,
+    bands: Option<SupertrendBands>,
+}
+
+impl SupertrendState {
+    /// The line value and whether the trend is up. Missing bars leave the state untouched.
+    fn step(
+        &mut self,
+        [high, low, close]: [f64; 3],
+        period: usize,
+        multiplier: f64,
+    ) -> Option<(f64, bool)> {
+        let width = self.atr.step(high, low, close, period)? * multiplier;
+        let middle = f64::midpoint(high, low);
+        let (mut upper, mut lower, mut up) = (middle + width, middle - width, false);
+        if let Some(previous) = self.bands {
+            // A band only tightens until the previous close breaks it.
+            if upper >= previous.upper && previous.close <= previous.upper {
+                upper = previous.upper;
+            }
+            if lower <= previous.lower && previous.close >= previous.lower {
+                lower = previous.lower;
+            }
+            up = if previous.up {
+                close >= lower
+            } else {
+                close > upper
+            };
+        }
+        self.bands = Some(SupertrendBands {
+            upper,
+            lower,
+            close,
+            up,
+        });
+        Some((if up { lower } else { upper }, up))
+    }
+}
+
+/// Supertrend over Wilder's ATR: `(line, up)` through the shortest input column. The bands are
+/// `(high + low) / 2 ± multiplier * ATR`; the line follows the lower band in an uptrend and the
+/// upper band in a downtrend. The first value starts in a downtrend and only a close strictly
+/// beyond the band flips it.
+pub fn supertrend(
+    high: &[f64],
+    low: &[f64],
+    close: &[f64],
+    period: usize,
+    multiplier: f64,
+) -> Vec<Option<(f64, bool)>> {
+    let mut state = SupertrendState::default();
+    high.iter()
+        .zip(low)
+        .zip(close)
+        .map(|((&h, &l), &c)| state.step([h, l, c], period, multiplier))
+        .collect()
+}
+
 /// Wilder directional movement. A movement needs a previous bar, so the first bar only seeds it.
 #[derive(Clone, Copy, Debug, Default)]
 struct AdxState {
@@ -868,6 +936,12 @@ enum IncrementalKind {
     Sma {
         period: usize,
     },
+    /// Column 0 is the line; column 1 is its direction (`1` up, `-1` down).
+    Supertrend {
+        period: usize,
+        multiplier: f64,
+        state: RecursiveHistory<SupertrendState>,
+    },
     Wma {
         period: usize,
     },
@@ -1066,14 +1140,31 @@ impl IncrementalState {
         )
     }
 
+    /// See [`supertrend`] for the conventions. The direction is the extra column after the line.
+    pub fn supertrend(period: usize, multiplier: f64) -> Self {
+        Self::new(
+            IncrementalKind::Supertrend {
+                period,
+                multiplier,
+                state: RecursiveHistory::new(),
+            },
+            1,
+        )
+    }
+
     pub fn output_count(&self) -> usize {
         self.output_count
+    }
+
+    /// Plotted outputs followed by any per-row column that only styles them.
+    pub fn column_count(&self) -> usize {
+        self.output_count + usize::from(matches!(self.kind, IncrementalKind::Supertrend { .. }))
     }
 
     pub fn output(&self, index: usize) -> &[f64] {
         self.outputs
             .get(index)
-            .filter(|_| index < self.output_count)
+            .filter(|_| index < self.column_count())
             .map(Vec::as_slice)
             .expect("indicator output index")
     }
@@ -1082,12 +1173,12 @@ impl IncrementalState {
         *self
             .output_from
             .get(index)
-            .filter(|_| index < self.output_count)
+            .filter(|_| index < self.column_count())
             .expect("indicator output index")
     }
 
     pub fn take_output(&mut self, index: usize) -> Vec<f64> {
-        assert!(index < self.output_count, "indicator output index");
+        assert!(index < self.column_count(), "indicator output index");
         std::mem::take(&mut self.outputs[index])
     }
 
@@ -1095,7 +1186,7 @@ impl IncrementalState {
     /// batches retain up to 64K rows; larger suffix buffers must not become permanent state.
     pub fn release_transfer_capacity(&mut self) {
         const MAX_RETAINED_ROWS: usize = 65_536;
-        for output in &mut self.outputs[..self.output_count] {
+        for output in &mut self.outputs {
             output.clear();
             if output.capacity() > MAX_RETAINED_ROWS {
                 output.shrink_to(MAX_RETAINED_ROWS);
@@ -1115,6 +1206,7 @@ impl IncrementalState {
             IncrementalKind::Layered { state, .. } => state.bytes(),
             IncrementalKind::Adx { state, .. } => state.bytes(),
             IncrementalKind::Atr { state, .. } => state.bytes(),
+            IncrementalKind::Supertrend { state, .. } => state.bytes(),
             IncrementalKind::Rsi { state, .. } => state.bytes(),
             IncrementalKind::Macd { state, .. } => state.bytes(),
             IncrementalKind::SessionVwap { windows, state, .. } => {
@@ -1130,7 +1222,7 @@ impl IncrementalState {
     }
 
     pub fn transfer_capacity_bytes(&self) -> usize {
-        self.outputs[..self.output_count]
+        self.outputs
             .iter()
             .map(|output| output.capacity() * std::mem::size_of::<f64>())
             .sum()
@@ -1150,7 +1242,8 @@ impl IncrementalState {
         let requested = from.min(n);
         self.last_work_rows = 0;
         let starts = output_starts(&self.kind);
-        for (index, &start) in starts.iter().enumerate().take(self.output_count) {
+        let columns = self.column_count();
+        for (index, &start) in starts.iter().enumerate().take(columns) {
             self.output_from[index] = requested.max(start).min(n);
             self.outputs[index].clear();
             let rows = n - self.output_from[index];
@@ -1307,6 +1400,25 @@ impl IncrementalState {
                         }
                     });
             }
+            IncrementalKind::Supertrend {
+                period,
+                multiplier,
+                state,
+            } => {
+                let start = self.output_from[0];
+                self.last_work_rows =
+                    state.repair(&input.close[..n], requested, |s, row, close| {
+                        let bar = [input.high[row], input.low[row], close];
+                        let value = s.step(bar, *period, *multiplier);
+                        if row >= start {
+                            let (line, up) = value.map_or((f64::NAN, f64::NAN), |(line, up)| {
+                                (line, if up { 1.0 } else { -1.0 })
+                            });
+                            self.outputs[0].push(line);
+                            self.outputs[1].push(up);
+                        }
+                    });
+            }
             IncrementalKind::Rsi { period, state } => {
                 self.last_work_rows = state.repair_line(
                     &input.close[..n],
@@ -1377,6 +1489,10 @@ fn output_starts(kind: &IncrementalKind) -> [usize; MAX_OUTPUTS] {
         | IncrementalKind::Vwma { period }
         | IncrementalKind::Ema { period, .. }
         | IncrementalKind::Atr { period, .. } => [period.saturating_sub(1), 0, 0, 0, 0],
+        IncrementalKind::Supertrend { period, .. } => {
+            let start = period.checked_sub(1).unwrap_or(usize::MAX);
+            [start, start, 0, 0, 0]
+        }
         IncrementalKind::Hma { period } => {
             let start = hma_warm_up_bars(*period)
                 .checked_sub(1)
@@ -1941,6 +2057,66 @@ mod tests {
             assert_eq!(state.output(0).len(), rows - start);
             for (value, expected) in state.output(0).iter().zip(&rma(&close, 14)[start..]) {
                 assert_eq!(Some(value.to_bits()), expected.map(f64::to_bits));
+            }
+        }
+    }
+
+    #[test]
+    fn supertrend_tightens_its_bands_flips_on_a_close_and_repairs_match_a_full_run() {
+        let high = [11., 13., f64::NAN, 18., 17., 16., 11.];
+        let low = [9., 11., f64::NAN, 16., 15., 14., 9.];
+        let close = [10., 12., f64::NAN, 17., 16., 15., 10.];
+        // Period 2, multiplier 1. The missing bar changes nothing; the close at 17 breaks the
+        // upper band 14.5, and the close at 10 breaks the lower band held at 12.875.
+        let expected = [
+            None,
+            Some((14.5, false)),
+            None,
+            Some((12.75, true)),
+            Some((12.875, true)),
+            Some((12.875, true)),
+            Some((14.28125, false)),
+        ];
+        assert_eq!(supertrend(&high, &low, &close, 2, 1.), expected);
+        assert!(
+            supertrend(&high, &low, &close, 0, 1.)
+                .iter()
+                .all(Option::is_none)
+        );
+
+        let rows = 3_000;
+        let mut close = (0..rows)
+            .map(|row| 100. + (row % 41) as f64)
+            .collect::<Vec<_>>();
+        let times = (0..rows as i64).collect::<Vec<_>>();
+        let mut state = IncrementalState::supertrend(10, 3.);
+        for from in [0, rows - 1, 1_500] {
+            close[from] += 90.;
+            let high = close.iter().map(|value| value + 1.).collect::<Vec<_>>();
+            let low = close.iter().map(|value| value - 1.).collect::<Vec<_>>();
+            state.rebuild_from(
+                IndicatorInput {
+                    times: &times,
+                    open: &close,
+                    high: &high,
+                    low: &low,
+                    close: &close,
+                    volume: &[],
+                },
+                from,
+            );
+            let start = state.output_from(0);
+            assert_eq!(state.output(0).len(), rows - start);
+            let full = supertrend(&high, &low, &close, 10, 3.);
+            for ((line, up), expected) in state
+                .output(0)
+                .iter()
+                .zip(state.output(1))
+                .zip(&full[start..])
+            {
+                let (expected, rising) = expected.expect("warm row");
+                assert_eq!(line.to_bits(), expected.to_bits());
+                assert_eq!(*up > 0., rising);
             }
         }
     }

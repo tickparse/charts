@@ -198,6 +198,11 @@ pub enum IndicatorKind {
     Vwma {
         period: usize,
     },
+    /// ATR-banded trend line, colored by trend direction.
+    Supertrend {
+        period: usize,
+        multiplier: f64,
+    },
     /// Triple exponential moving average.
     Tema {
         period: usize,
@@ -246,6 +251,7 @@ impl IndicatorKind {
         "dema",
         "tema",
         "vwma",
+        "supertrend",
     ];
 
     /// Whether the study reads a parallel volume series.
@@ -290,6 +296,9 @@ impl IndicatorKind {
             | Self::Tema { period }
             | Self::Vwma { period } => (1..=1_000_000).contains(&period),
             Self::Adx { period } => (1..=1_000_000).contains(&period),
+            Self::Supertrend { period, multiplier } => {
+                (1..=1_000_000).contains(&period) && multiplier.is_finite() && multiplier >= 0.0
+            }
             Self::Stochastic {
                 period,
                 smooth,
@@ -315,6 +324,7 @@ impl IndicatorKind {
     pub fn schema_definition(kind: &str, period: usize, deviation: f64) -> Option<Self> {
         let period = match (period, kind) {
             (0, "bollinger") => 20,
+            (0, "supertrend") => 10,
             (0, _) => 14,
             _ => period,
         };
@@ -329,6 +339,10 @@ impl IndicatorKind {
             "tema" => Self::Tema { period },
             "vwma" => Self::Vwma { period },
             "adx" => Self::Adx { period },
+            "supertrend" => Self::Supertrend {
+                period,
+                multiplier: 3.0,
+            },
             "atr" => Self::Atr { period },
             "rsi" => Self::Rsi { period },
             "stochastic" => Self::Stochastic {
@@ -537,6 +551,8 @@ pub(crate) struct IndicatorBinding {
     pub(crate) source_generation: u64,
     pub(crate) volume_generation: Option<u64>,
     pub(crate) inputs: BindingInputs,
+    /// Supertrend's per-output-row direction, which colors the line; empty for other studies.
+    pub(crate) trend_up: Vec<bool>,
 }
 
 /// A binding's derived price input (HL2 and the other averages) and its volume aligned to the
@@ -778,6 +794,8 @@ pub struct IndicatorParameters {
     pub signal: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub smooth: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub multiplier: Option<f64>,
     pub period: Option<usize>,
     pub exponential: Option<bool>,
     pub custom: Option<BTreeMap<String, serde_json::Value>>,
@@ -849,6 +867,8 @@ fn indicator_default_color(
         | IndicatorKind::Dema { .. }
         | IndicatorKind::Tema { .. }
         | IndicatorKind::Vwma { .. } => Some(MA_PALETTE[ma_cycle_index % MA_PALETTE.len()]),
+        // Colored by trend direction at frame time.
+        IndicatorKind::Supertrend { .. } => None,
         IndicatorKind::Volume { .. } => match output_index {
             1 => Some(SeriesDefaultColor::Fixed(crate::frame::ACCENT)),
             _ => None,
@@ -938,6 +958,36 @@ impl ChartEngine {
         }
     }
 
+    /// Supertrend's per-row direction and its `[down, up]` colors; a line color paints both
+    /// directions alike. `None` for every other series.
+    pub(crate) fn trend_palette(
+        &self,
+        series: &crate::SeriesEntry,
+    ) -> Option<(&[bool], [Color; 2])> {
+        let binding = self.indicators.iter().find(|binding| {
+            !binding.trend_up.is_empty() && binding.outputs.first() == Some(&series.id)
+        })?;
+        let market = self.market_colors();
+        let line = series.line_color.as_deref().and_then(Color::parse_css);
+        let colors = line.map_or_else(
+            || {
+                [
+                    crate::frame::verbatim_color(&series.down_color, market.down),
+                    crate::frame::verbatim_color(&series.up_color, market.up),
+                ]
+            },
+            |line| [line; 2],
+        );
+        Some((&binding.trend_up, colors))
+    }
+
+    /// The trend color a series shows at `index`, for chrome that names one bar.
+    pub(crate) fn trend_color_at(&self, id: SeriesId, index: TimePointIndex) -> Option<Color> {
+        let (up, colors) = self.trend_palette(self.series_entry(id)?)?;
+        let row = self.data.plot(id).search(index, MismatchDirection::None)?;
+        Some(colors[usize::from(*up.get(row)?)])
+    }
+
     pub(crate) fn indicator_memory_usage(&self) -> (usize, usize) {
         self.indicators.iter().fold((0, 0), |usage, binding| {
             (
@@ -947,6 +997,7 @@ impl ChartEngine {
                         BindingRuntime::Custom(_) => 0,
                     }
                     + binding.inputs.capacity_bytes()
+                    + binding.trend_up.capacity()
                     + match &binding.kind {
                         IndicatorKind::SessionVwap { sessions, .. } => {
                             sessions.capacity() * std::mem::size_of::<crate::ResampleBoundary>()
@@ -1265,6 +1316,15 @@ impl ChartEngine {
                                 period: Some(period),
                                 smooth: Some(smooth),
                                 signal: Some(signal),
+                                ..Default::default()
+                            },
+                        ),
+                        IndicatorKind::Supertrend { period, multiplier } => (
+                            "supertrend",
+                            period,
+                            IndicatorParameters {
+                                period: Some(period),
+                                multiplier: Some(multiplier),
                                 ..Default::default()
                             },
                         ),
@@ -1588,6 +1648,7 @@ impl ChartEngine {
             | IndicatorKind::Dema { .. }
             | IndicatorKind::Tema { .. }
             | IndicatorKind::Vwma { .. }
+            | IndicatorKind::Supertrend { .. }
             | IndicatorKind::Bollinger { .. }
             | IndicatorKind::SessionVwap { .. } => {
                 if let Some((pane, target)) = self.series_price_scale(source) {
@@ -1664,6 +1725,9 @@ impl ChartEngine {
             IndicatorKind::Vwma { .. } if exponential.is_none() => IndicatorKind::Vwma { period },
             IndicatorKind::Atr { .. } if exponential.is_none() => IndicatorKind::Atr { period },
             IndicatorKind::Adx { .. } if exponential.is_none() => IndicatorKind::Adx { period },
+            IndicatorKind::Supertrend { multiplier, .. } if exponential.is_none() => {
+                IndicatorKind::Supertrend { period, multiplier }
+            }
             IndicatorKind::Rsi { .. } if exponential.is_none() => IndicatorKind::Rsi { period },
             IndicatorKind::Stochastic { smooth, signal, .. } if exponential.is_none() => {
                 IndicatorKind::Stochastic {
@@ -1856,6 +1920,10 @@ impl ChartEngine {
                 parameters.push(integer("period", period));
                 parameters.push(volume_parameter());
             }
+            IndicatorKind::Supertrend { period, multiplier } => {
+                parameters.push(integer("period", period));
+                parameters.push(number("multiplier", multiplier));
+            }
             IndicatorKind::Stochastic {
                 period,
                 smooth,
@@ -1928,6 +1996,9 @@ impl ChartEngine {
                 IndicatorPane::Source,
                 vec![line(period.saturating_mul(2).saturating_sub(1))],
             ),
+            IndicatorKind::Supertrend { period, .. } => {
+                ("trend", IndicatorPane::Source, vec![line(period)])
+            }
             IndicatorKind::Atr { period } => {
                 ("volatility", IndicatorPane::Separate, vec![line(period)])
             }
@@ -2119,6 +2190,9 @@ impl ChartEngine {
                 if mtf_config.is_some() {
                     s.line_type = LineType::WithSteps;
                 }
+                if matches!(kind, IndicatorKind::Supertrend { .. }) {
+                    s.line_break_mode = crate::LineBreakMode::OnSegmentBreak;
+                }
                 s.line_width = Some(indicator_default_line_width(&kind, output_index));
                 s.default_line_color = indicator_default_color(&kind, output_index, ma_cycle_index);
                 // The last-price pulse marks the traded series, never a derived study line.
@@ -2142,6 +2216,7 @@ impl ChartEngine {
             source_generation: 0,
             volume_generation: None,
             inputs: BindingInputs::default(),
+            trend_up: Vec::new(),
         });
         self.rebuild_indicator(self.indicators.len() - 1, 0, true);
         ids
@@ -2424,10 +2499,11 @@ impl ChartEngine {
                 _ => c,
             },
         };
-        let output_count = outputs.iter().filter(|o| o.is_some()).count();
+        // Plotted outputs plus Supertrend's direction column, which projects the same way.
+        let column_count = incremental_state(&kind).column_count();
 
         // 2. Compute and project HTF indicator columns according to `partial_bar_policy`.
-        let mut projected_cols: Vec<Vec<f64>> = vec![vec![f64::NAN; ltf_len]; output_count];
+        let mut projected_cols: Vec<Vec<f64>> = vec![vec![f64::NAN; ltf_len]; column_count];
         match config.partial_bar_policy {
             crate::PartialBarPolicy::ConfirmedOnly => {
                 let htf_len = htf_bars.len();
@@ -2452,7 +2528,7 @@ impl ChartEngine {
                         &[]
                     },
                 };
-                let mut htf_cols: Vec<Vec<f64>> = vec![vec![f64::NAN; htf_len]; output_count];
+                let mut htf_cols: Vec<Vec<f64>> = vec![vec![f64::NAN; htf_len]; column_count];
                 {
                     let mut state = incremental_state(&kind);
                     state.rebuild_from(htf_input, 0);
@@ -2471,7 +2547,7 @@ impl ChartEngine {
                         htf_cursor += 1;
                     }
                     if let Some(completed) = htf_cursor.checked_sub(1) {
-                        for slot in 0..output_count {
+                        for slot in 0..column_count {
                             projected_cols[slot][row] =
                                 htf_cols[slot].get(completed).copied().unwrap_or(f64::NAN);
                         }
@@ -2539,7 +2615,7 @@ impl ChartEngine {
                     };
                     state.rebuild_from(input, slot);
                     let mut out = [f64::NAN; charts_indicators::MAX_OUTPUTS];
-                    for (s, item) in out.iter_mut().enumerate().take(output_count) {
+                    for (s, item) in out.iter_mut().enumerate().take(column_count) {
                         let start = state.output_from(s);
                         if slot >= start
                             && let Some(&val) = state.output(s).get(slot - start)
@@ -2662,11 +2738,11 @@ impl ChartEngine {
                         } else {
                             [f64::NAN; charts_indicators::MAX_OUTPUTS]
                         };
-                        for slot in 0..output_count {
+                        for slot in 0..column_count {
                             projected_cols[slot][row] = vals[slot];
                         }
                     } else {
-                        for slot in 0..output_count {
+                        for slot in 0..column_count {
                             projected_cols[slot][row] = last_closed_outputs[slot];
                         }
                     }
@@ -2697,6 +2773,11 @@ impl ChartEngine {
             projected.drain(..first);
             self.data
                 .set_single_data_aligned(output, source, first, projected);
+            if matches!(kind, IndicatorKind::Supertrend { .. }) {
+                let directions = projected_cols[1].iter().skip(first);
+                self.indicators[index].trend_up =
+                    directions.map(|&direction| direction > 0.0).collect();
+            }
             if self.data.series_generation(output).unwrap_or(0) != previous_generation {
                 changes[output_index] = Some((
                     output,
@@ -2709,6 +2790,20 @@ impl ChartEngine {
             }
         }
         changes
+    }
+
+    /// Replace directions from output row `from` with the direction column, skipping the rows the
+    /// line dropped. A no-op for studies without one.
+    fn store_trend_directions(&mut self, index: usize, from: usize, skip: usize) {
+        let binding = &mut self.indicators[index];
+        if !matches!(binding.kind, IndicatorKind::Supertrend { .. }) {
+            return;
+        }
+        let column = binding.runtime.built_in().output(1);
+        binding.trend_up.truncate(from);
+        binding
+            .trend_up
+            .extend(column.iter().skip(skip).map(|&direction| direction > 0.0));
     }
 
     pub(crate) fn rebuild_indicator(
@@ -2813,15 +2908,19 @@ impl ChartEngine {
                 values.drain(..first);
                 self.data
                     .set_single_data_aligned(output, source, source_from + first, values);
+                self.store_trend_directions(index, 0, first);
                 0
             } else {
                 let values = self.indicators[index]
                     .runtime
                     .built_in()
                     .output(output_index);
-                self.data
+                let output_from = self
+                    .data
                     .update_single_aligned(output, source, source_from, values)
-                    .expect("indicator output remains aligned to its source")
+                    .expect("indicator output remains aligned to its source");
+                self.store_trend_directions(index, output_from, 0);
+                output_from
             };
             if self.data.series_generation(output).unwrap_or(0) != previous_generation {
                 changes[output_index] = Some((
@@ -2868,6 +2967,7 @@ fn indicator_kind_name(kind: &IndicatorKind) -> &'static str {
         IndicatorKind::Dema { .. } => "dema",
         IndicatorKind::Tema { .. } => "tema",
         IndicatorKind::Vwma { .. } => "vwma",
+        IndicatorKind::Supertrend { .. } => "supertrend",
         IndicatorKind::Adx { .. } => "adx",
         IndicatorKind::Atr { .. } => "atr",
         IndicatorKind::Rsi { .. } => "rsi",
@@ -2901,6 +3001,9 @@ pub(crate) fn incremental_state(kind: &IndicatorKind) -> charts_indicators::Incr
         IndicatorKind::Dema { period } => charts_indicators::IncrementalState::dema(period),
         IndicatorKind::Tema { period } => charts_indicators::IncrementalState::tema(period),
         IndicatorKind::Vwma { period } => charts_indicators::IncrementalState::vwma(period),
+        IndicatorKind::Supertrend { period, multiplier } => {
+            charts_indicators::IncrementalState::supertrend(period, multiplier)
+        }
         IndicatorKind::Adx { period } => charts_indicators::IncrementalState::adx(period),
         IndicatorKind::Atr { period } => charts_indicators::IncrementalState::atr(period),
         IndicatorKind::Rsi { period } => charts_indicators::IncrementalState::rsi(period),
@@ -3018,6 +3121,9 @@ pub(crate) fn indicator_title(kind: &IndicatorKind, language: ChartLanguage) -> 
         IndicatorKind::Dema { period } => format!("DEMA {period}"),
         IndicatorKind::Tema { period } => format!("TEMA {period}"),
         IndicatorKind::Vwma { period } => format!("VWMA {period}"),
+        IndicatorKind::Supertrend { period, multiplier } => {
+            format!("Supertrend {period} {multiplier}")
+        }
         IndicatorKind::Adx { period } => format!("ADX {period}"),
         IndicatorKind::Atr { period } => format!("ATR {period}"),
         IndicatorKind::Rsi { period } => format!("RSI {period}"),
@@ -3147,6 +3253,7 @@ fn indicator_output_name(kind: &IndicatorKind, output_index: usize) -> &'static 
         IndicatorKind::Dema { .. } => "DEMA",
         IndicatorKind::Tema { .. } => "TEMA",
         IndicatorKind::Vwma { .. } => "VWMA",
+        IndicatorKind::Supertrend { .. } => "Supertrend",
         IndicatorKind::Adx { .. } => ["ADX", "+DI", "-DI"][output_index],
         IndicatorKind::Atr { .. } => "ATR",
         IndicatorKind::Rsi { .. } => "RSI",
@@ -3349,6 +3456,7 @@ mod schema_mapping_tests {
             ("tema", json!({"period":14})),
             ("vwma", json!({"period":14})),
             ("adx", json!({"period":14})),
+            ("supertrend", json!({"period":10,"multiplier":3.0})),
             ("atr", json!({"period":14})),
             ("rsi", json!({"period":14})),
             ("bollinger", json!({"period":20,"deviation":2.0})),

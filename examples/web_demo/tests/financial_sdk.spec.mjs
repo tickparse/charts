@@ -1556,3 +1556,118 @@ test("E06.6 device loss preserves Canvas2D interaction and a new chart reacquire
   expect(result.recovered).toBe("webgpu");
   expect(result.presented).toBeGreaterThan(0);
 });
+
+test("E07.19 Supertrend follows appends, corrections, replay, edits and restore", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const host = document.createElement("div");
+    host.style.cssText = "width:600px;height:400px";
+    document.body.append(host);
+    const chart = await create_chart(host, { backend: "canvas2d" });
+    try {
+      const rows = [10, 12, 11, 15, 9].map((value, i) => ({ time: 1_700_000_000 + i * 60, value }));
+      const price = chart.add_series("line");
+      price.set_data(rows.slice(0, 4));
+      const [line] = chart.add_indicator(price, "supertrend", { period: 2, multiplier: 1 });
+      const id = line.indicator_info().binding_id;
+      const read = () => line.data().map(row => row.value);
+      const initial = read();
+      price.update(rows[4]);
+      const appended = read();
+      price.update({ ...rows[2], value: 14 });
+      const corrected = read();
+      chart.set_replay_clock_micros(rows[3].time * 1e6);
+      const replay = read();
+      chart.set_replay_clock_micros(null);
+      chart.update_indicator(id, { multiplier: 2 });
+      const edited = read();
+      const parameters = line.indicator_info().parameters;
+      const state = chart.export_state();
+      const pane = line.pane_index();
+      chart.remove_indicator_binding(id);
+      chart.import_state(state);
+      const restored = chart.series_order().filter(series => series.indicator_info())[0]
+        .data().map(row => row.value);
+      return { initial, appended, corrected, replay, edited, restored, pane, parameters,
+        catalog: chart.indicator_schema("supertrend").catalog };
+    } finally {
+      chart.remove();
+      host.remove();
+    }
+  });
+  const close = (actual, expected) => {
+    expect(actual.length).toBe(expected.length);
+    actual.forEach((value, i) => expect(value).toBeCloseTo(expected[i], 10));
+  };
+  expect(result.pane).toBe(0);
+  expect(result.parameters).toMatchObject({ period: 2, multiplier: 2 });
+  expect(result.catalog.requires_volume).toBe(false);
+  expect(result.catalog.plots.map(plot => plot.warm_up_bars)).toEqual([10]);
+  close(result.initial, [13, 12, 12.5]);
+  close(result.appended, [13, 12, 12.5, 13.25]);
+  close(result.corrected, [13, 12.5, 13.75, 12.625]);
+  close(result.replay, [13, 12.5, 13.75]);
+  close(result.edited, [14, 14, 12.5, 16.25]);
+  close(result.restored, result.edited);
+});
+
+test("E07.19 Supertrend flips on closes and follows corrections, replay, edits and restore", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const host = document.createElement("div");
+    host.style.cssText = "width:600px;height:400px";
+    document.body.append(host);
+    const chart = await create_chart(host, { backend: "canvas2d" });
+    try {
+      const rows = [10, 12, 11, 15, 9].map((close, i) =>
+        ({ time: 1_700_000_000 + i * 60, open: close, high: close + 1, low: close - 1, close }));
+      const price = chart.add_series("candlestick");
+      price.set_data(rows.slice(0, 4));
+      const [line] = chart.add_indicator(price, "supertrend", { period: 2, multiplier: 1 });
+      const id = line.indicator_info().binding_id;
+      const read = () => line.data().map(row => row.value);
+      price.update(rows[4]);
+      const appended = read();
+      price.update({ ...rows[2], close: 14, high: 15 });
+      const corrected = read();
+      price.update(rows[2]);
+      const reverted = read();
+      chart.set_replay_clock_micros(rows[3].time * 1e6);
+      const replay = read();
+      chart.set_replay_clock_micros(null);
+      chart.update_indicator(id, { multiplier: 0 });
+      const edited = read();
+      const state = chart.export_state();
+      const pane = line.pane_index();
+      chart.remove_indicator_binding(id);
+      chart.import_state(state);
+      const restored = chart.series_order().filter(series => series.indicator_info())[0]
+        .data().map(row => row.value);
+      return { appended, corrected, reverted, replay, edited, restored, pane,
+        catalog: chart.indicator_schema("supertrend").catalog };
+    } finally {
+      chart.remove();
+      host.remove();
+    }
+  });
+  const close = (actual, expected) => {
+    expect(actual.length).toBe(expected.length);
+    actual.forEach((value, i) => expect(value).toBeCloseTo(expected[i], 10));
+  };
+  expect(result.pane).toBe(0);
+  expect(result.catalog.plots.map(plot => plot.warm_up_bars)).toEqual([10]);
+  // ATR(2) is 2.5, 2.25, 3.625, 5.3125. The close of 15 breaks the upper band, then 9 breaks back.
+  close(result.appended, [14.5, 13.25, 11.375, 14.3125]);
+  // A close of 14 on the third row flips one bar earlier.
+  expect(result.corrected.length).toBe(4);
+  expect(result.corrected[0]).toBeCloseTo(14.5, 10);
+  close(result.reverted, result.appended);
+  close(result.replay, result.appended.slice(0, 3));
+  // With no band width every value sits at the bar midpoint.
+  close(result.edited, [12, 11, 15, 9]);
+  close(result.restored, result.edited);
+});

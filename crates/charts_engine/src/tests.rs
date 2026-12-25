@@ -6181,6 +6181,34 @@ fn series_are_unbounded_by_default() {
 }
 
 #[test]
+fn supertrend_directions_stay_aligned_after_source_eviction() {
+    let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+    let times = (1..=200).map(f64::from).collect::<Vec<_>>();
+    let values = (0..200)
+        .map(|row| 100.0 + f64::from((row % 17) * (row % 5)))
+        .collect::<Vec<_>>();
+    chart
+        .set_series_data(0, &times, &values, &values, &values, &values)
+        .unwrap();
+    add_test_indicator(
+        &mut chart,
+        &IndicatorKind::Supertrend {
+            period: 3,
+            multiplier: 1.0,
+        },
+        None,
+    );
+
+    assert!(chart.set_series_max_points(0, Some(64)));
+    assert_indicator_binding_matches_full(&chart, 0);
+    for row in 201..=260 {
+        let value = 100.0 + f64::from((row % 13) * 3);
+        assert!(chart.update_series_bar(0, f64::from(row), [value; 4]));
+        assert_indicator_binding_matches_full(&chart, 0);
+    }
+}
+
+#[test]
 fn max_points_is_a_hard_ceiling_and_evicts_oldest_first() {
     let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
     install_bars(&mut chart, 500);
@@ -6705,6 +6733,10 @@ fn all_engine_indicator_kinds() -> Vec<IndicatorKind> {
         IndicatorKind::Dema { period: 5 },
         IndicatorKind::Tema { period: 5 },
         IndicatorKind::Vwma { period: 5 },
+        IndicatorKind::Supertrend {
+            period: 5,
+            multiplier: 1.5,
+        },
         IndicatorKind::Rsi { period: 5 },
         IndicatorKind::Stochastic {
             period: 5,
@@ -6804,6 +6836,21 @@ fn assert_indicator_binding_matches_full(chart: &ChartEngine, binding_index: usi
         )],
         IndicatorKind::Adx { period } => {
             charts_indicators::adx(source[1], source[2], source[3], period).into()
+        }
+        IndicatorKind::Supertrend { period, multiplier } => {
+            let full =
+                charts_indicators::supertrend(source[1], source[2], source[3], period, multiplier);
+            let directions = full
+                .iter()
+                .skip_while(|value| value.is_none())
+                .map(|value| value.is_some_and(|(_, up)| up))
+                .collect::<Vec<_>>();
+            assert_eq!(binding.trend_up, directions, "supertrend directions");
+            vec![
+                full.into_iter()
+                    .map(|value| value.map(|value| value.0))
+                    .collect(),
+            ]
         }
         IndicatorKind::Stochastic {
             period,

@@ -667,6 +667,7 @@ fn incremental_output_count(kind: &IndicatorKind) -> usize {
         | IndicatorKind::Dema { .. }
         | IndicatorKind::Tema { .. }
         | IndicatorKind::Vwma { .. }
+        | IndicatorKind::Supertrend { .. }
         | IndicatorKind::Rsi { .. }
         | IndicatorKind::Atr { .. } => 1,
         IndicatorKind::Volume { .. } | IndicatorKind::Stochastic { .. } => 2,

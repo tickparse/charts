@@ -284,7 +284,8 @@ fn append_host_rows(
 
 /// A histogram value reads in its column's hue, so an up/down volume legend follows the volume
 /// columns rather than the price bars. The column's fill alpha is a drawing strength, not part of
-/// the hue, and would leave the text faint. `None` for any other series kind.
+/// the hue, and would leave the text faint. A trend-colored line reads in its direction's color at
+/// that bar. `None` for any other series.
 fn histogram_value_color(
     chart: &ChartEngine,
     snapshots: &[SeriesValueSnapshot],
@@ -292,7 +293,11 @@ fn histogram_value_color(
 ) -> Option<String> {
     snapshot_for(snapshots, series_id)
         .and_then(|snapshot| snapshot.logical_index)
-        .and_then(|index| chart.histogram_column_color_at(series_id, index))
+        .and_then(|index| {
+            chart
+                .histogram_column_color_at(series_id, index)
+                .or_else(|| chart.trend_color_at(series_id, index))
+        })
         .map(|color| color.to_hex())
 }
 

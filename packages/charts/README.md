@@ -296,6 +296,21 @@ It is the sum of `price x volume` over `period` rows divided by their volume.
 Missing or negative volume weighs nothing. A window with no traded volume or with
 a price gap is blank. Reference vectors use a tolerance of 1e-10 price units.
 
+Both builds provide Supertrend on the price pane.
+
+```ts
+const [trend] = chart.add_indicator(price, "supertrend", { period: 10, multiplier: 3 })
+```
+
+The bands are `(high + low) / 2` plus and minus `multiplier` times Wilder's ATR.
+Each band only tightens until the previous close breaks it. The line follows the
+lower band in an uptrend and the upper band in a downtrend. The first value, at
+row `period`, starts in a downtrend, and only a close strictly beyond the band
+flips it. The line takes the market up and down colors and breaks at each flip;
+`up_color` and `down_color` override them, and `line_color` paints both
+directions. A bar with a missing price is blank and leaves the state untouched.
+Reference vectors use a tolerance of 1e-10 price units.
+
 ## React Example
 
 ```tsx

@@ -1162,6 +1162,11 @@ impl ChartEngine {
         {
             return Color(c);
         }
+        if let Some((up, colors)) = self.trend_palette(series)
+            && let Some(&up) = up.get(row)
+        {
+            return colors[usize::from(up)];
+        }
         match series.kind {
             // A line_color still holding the default placeholder resolves to the semantic default,
             // exactly like the geometry builders.

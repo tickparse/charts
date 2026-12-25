@@ -1046,29 +1046,41 @@ impl ChartEngine {
         let count = row_points.len() as u32;
         // Already the rendered stroke (see `series_stroke_color`).
         let color = rs.color;
+        // Supertrend colors and breaks its line by direction instead of by data-item color.
+        let trend = self
+            .series_entry(rs.id)
+            .and_then(|series| self.trend_palette(series));
+        let direction = |row: usize| trend.is_some_and(|(up, _)| up.get(row) == Some(&true));
         let point_colors = self.data.point_colors(rs.id);
         // reference data-item colors (series-bar-colorer.ts Line/Area arms — area reads `lineColor`,
         // mapped onto the body channel): a per-point color governs the stroke segment leaving
         // its point and the point marker. Resolved per visible point, falling back to the
         // series stroke color. `None` when no visible point overrides — the single-prim path
         // below then stays byte-identical to a series without data-item colors.
-        let resolved: Option<Vec<Color>> = rows
-            .iter()
-            .any(|&r| {
-                point_colors
-                    .and_then(|colors| colors.color(PointColorChannel::Body, r))
-                    .is_some()
-            })
-            .then(|| {
+        let resolved: Option<Vec<Color>> = if let Some((_, colors)) = trend {
+            Some(
                 rows.iter()
-                    .map(|&r| {
-                        point_colors
-                            .and_then(|colors| colors.color(PointColorChannel::Body, r))
-                            .map(Color)
-                            .unwrap_or(color)
-                    })
-                    .collect::<Vec<_>>()
-            });
+                    .map(|&r| colors[usize::from(direction(r))])
+                    .collect(),
+            )
+        } else {
+            rows.iter()
+                .any(|&r| {
+                    point_colors
+                        .and_then(|colors| colors.color(PointColorChannel::Body, r))
+                        .is_some()
+                })
+                .then(|| {
+                    rows.iter()
+                        .map(|&r| {
+                            point_colors
+                                .and_then(|colors| colors.color(PointColorChannel::Body, r))
+                                .map(Color)
+                                .unwrap_or(color)
+                        })
+                        .collect::<Vec<_>>()
+                })
+        };
         let area_brush = (rs.kind == SeriesKind::Area)
             .then(|| {
                 self.series_entry(rs.id)
@@ -1199,11 +1211,21 @@ impl ChartEngine {
                 }
             } else {
                 let width = (rs.line_width * vpr) as f32;
-                let segments = [(0, row_points.len())];
-                let break_on_flip = rs.line_break_mode == LineBreakMode::OnColorChange;
-                let single_segment_all =
-                    segments.len() == 1 && segments[0] == (0, row_points.len()) && !break_on_flip;
-                for (seg_start, seg_end) in segments {
+                let whole = [(0, row_points.len())];
+                let trend_runs: Option<Vec<(usize, usize)>> = trend.map(|_| {
+                    let mut start = 0;
+                    (1..=rows.len())
+                        .filter(|&end| {
+                            end == rows.len() || direction(rows[end]) != direction(rows[end - 1])
+                        })
+                        .map(|end| (std::mem::replace(&mut start, end), end))
+                        .collect()
+                });
+                let segments = trend_runs.as_deref().unwrap_or(&whole);
+                let break_on_flip =
+                    trend.is_some() || rs.line_break_mode == LineBreakMode::OnColorChange;
+                let single_segment_all = segments == whole && !break_on_flip;
+                for &(seg_start, seg_end) in segments {
                     let seg_points = &row_points[seg_start..seg_end];
                     if seg_points.is_empty() {
                         continue;

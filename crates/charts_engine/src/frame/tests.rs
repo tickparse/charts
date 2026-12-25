@@ -23888,3 +23888,104 @@ fn p5_mtf_indicator_is_non_repainting_stepped_and_persists_in_v3() {
     let (_, restored_vals) = restored.data.series_data(restored_mtf).unwrap();
     assert_eq!(restored_vals[3], after_close[3]);
 }
+
+#[test]
+fn supertrend_paints_trend_colored_runs_without_bridging_the_flip() {
+    let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+    let times = (0..24)
+        .map(|i| 1_700_000_040.0 + f64::from(i) * 60.0)
+        .collect::<Vec<_>>();
+    // Twelve rising bars, then twelve falling ones.
+    let close = (0..24)
+        .map(|i| 100.0 + 3.0 * f64::from(12 - (i - 12i32).abs()))
+        .collect::<Vec<_>>();
+    let high = close.iter().map(|value| value + 1.0).collect::<Vec<_>>();
+    let low = close.iter().map(|value| value - 1.0).collect::<Vec<_>>();
+    chart
+        .set_series_data(0, &times, &close, &high, &low, &close)
+        .unwrap();
+    let kind = crate::IndicatorKind::Supertrend {
+        period: 3,
+        multiplier: 1.0,
+    };
+    let line = chart.add_indicator_kind(0, kind.clone(), None)[0];
+    chart.time_scale.set_width(800.0);
+    chart.fit_content();
+    let market = chart.market_colors();
+    let rows = chart.data.series_data(line).unwrap().0.len();
+    let directions = chart.indicators[0].trend_up.clone();
+    assert_eq!(directions.len(), rows);
+    let runs = 1 + directions
+        .windows(2)
+        .filter(|pair| pair[0] != pair[1])
+        .count();
+    assert!(runs >= 3, "down, up and down again: {directions:?}");
+
+    let strokes = |chart: &mut ChartEngine, color: Color| {
+        chart.build_frame().panes[0]
+            .main
+            .iter()
+            .filter_map(|prim| match prim {
+                Prim::Polyline {
+                    point_count,
+                    color: stroke,
+                    ..
+                } if *stroke == color => Some(*point_count),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let up = strokes(&mut chart, market.up);
+    let down = strokes(&mut chart, market.down);
+    assert!(!up.is_empty() && !down.is_empty());
+    // Each row is stroked at most once, so no segment joins one band to the other.
+    assert!(up.iter().chain(&down).sum::<u32>() as usize <= rows);
+    for (row, &direction) in directions.iter().enumerate() {
+        let expected = if direction { market.up } else { market.down };
+        assert_eq!(
+            chart.series_bar_color(chart.series_entry(line).unwrap(), row, None),
+            expected
+        );
+    }
+
+    // The stroke is hit on a run and not halfway across a flip.
+    let flip = 1 + directions
+        .windows(2)
+        .position(|pair| pair[0] != pair[1])
+        .unwrap();
+    let points = [flip - 2, flip - 1, flip].map(|row| {
+        let (time, values) = chart.data.series_data(line).unwrap();
+        let (time, value) = (time[row], values[3][row]);
+        (
+            chart.time_to_coordinate(time as f64).unwrap(),
+            chart.series_price_to_coordinate(line, value).unwrap(),
+        )
+    });
+    let hit = |a: usize, b: usize| {
+        let (x, y) = (
+            (points[a].0 + points[b].0) / 2.0,
+            (points[a].1 + points[b].1) / 2.0,
+        );
+        chart.hit_test_one_series(line, x, y)
+    };
+    assert!(hit(0, 1).is_some());
+    assert!(hit(1, 2).is_none(), "no stroke joins the two bands");
+
+    let white = Color::rgb(0xff, 0xff, 0xff);
+    chart.series_entry_mut(line).unwrap().line_color = Some("#ffffff".into());
+    let single = strokes(&mut chart, white);
+    assert_eq!(
+        single.len(),
+        up.len() + down.len(),
+        "one color keeps the breaks"
+    );
+
+    // A confirmed-only projection at the source interval shows the previous bar.
+    let mtf = chart.add_mtf_indicator(0, 60, kind, None)[0];
+    let projected = &chart.indicators[1].trend_up;
+    assert_eq!(
+        projected.len(),
+        chart.data.series_data(mtf).unwrap().0.len()
+    );
+    assert_eq!(projected[..], directions[..projected.len()]);
+}
