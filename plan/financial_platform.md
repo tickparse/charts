@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-25. Start at **E09.5** for drawing synchronization, stable references and restored anchors.
+Updated 2026-12-26. Start at **E10.1** for the HLC and high-low bar prototype.
 
 ### Maintainer decisions recorded
 
@@ -30,7 +30,7 @@ Updated 2026-12-25. Start at **E09.5** for drawing synchronization, stable refer
 | E06 | P0 | SDK contract and lifecycle | **Complete** | Discoverable study/transform catalogs, structured errors, disposal/leak tracking, separate Canvas2D/WebGPU verification & telemetry |
 | E07 | P1 | Native study catalog and binding lifecycle | **Complete** | Standard build; rich catalog metadata, parameter updates/remapping, Wave 1 (7) + Wave 2 (15) studies, study-on-study & cycle rejection, formula/tolerance docs |
 | E08 | P1 | Comparison and scale semantics | **Complete** | Multi-instrument alignment (exact/gap/carry-forward), raw/percentage/indexed-to-100 anchors, baselines, log nonpositive handling, 24/7 vs. equity |
-| E09 | P1 | Drawing identity, edits and synchronization | **In progress** | Persistent IDs/restore mapping, unified committed change events separate from drag previews, prepend/interval/sync/migration tests |
+| E09 | P1 | Drawing identity, edits and synchronization | **Complete** | Persistent IDs/restore mapping, unified committed change events separate from drag previews, prepend/interval/sync/migration tests |
 | E10 | P1 | Additional financial presentation modes | **Pending** | Verify HLC/high-low/columns, fill hollow-candle previous-close color + open/close fill semantics, markers/host-overlay event lanes |
 | P2 | P2 | Optional specialist work | **Optional** | Trade-driven financial range bars, volume-width candles, non-time transform gap fixtures, measured footprint/TPO bottlenecks |
 
@@ -311,13 +311,38 @@ Not checked: a real screen reader, WebGPU and GPUI comparison captures, and hard
 | E09.2 | Complete | `subscribe_drawing_changes` reports committed created, moved, edited and deleted drawings with their ids, revision and `user` or `api` source. Engine tests cover settings previews, batches and a drag; the browser fixture covers API calls, a real mouse drag and a handler that edits. GPUI and native hosts drain `take_drawing_changes`. |
 | E09.3 | Complete | Group visibility, lock and order edits report as `edited` with every affected id, group moves as `moved`, and selection as `selected` with the whole selection. Selecting does not advance the revision. The group visibility check found that Delete and the arrow keys acted on selected drawings hidden with their group; both now leave them alone. |
 | E09.4 | Complete | Drawing changes carry a `cause` of `edit`, `undo`, `redo` or `import`, including selection changes. Undo, redo, `import_state` and drawings-document import report their net difference once; a state restore now advances the drawing revision. Engine tests cover all four and legacy option names in a drawings document; the browser fixture covers undo, redo and `import_state`. The SDK does not expose drawings-document import, so only engine tests cover it. Existing V1 and V2 fixtures and legacy tests cover older saved state. |
-| E09.5 | Pending | Test synchronization without echo, stable references and restored anchors after prepends and interval changes. |
+| E09.5 | Complete | Chart state and sync payloads saved drawing anchors as bar indices only, so a restore or a peer with other history moved drawings. Both now carry UTC anchor times and share the drawings-document placement path; saved payloads without times load by index. A save during bar replay reads the full history. Applying sync reports no change, ids survive, and Rust and Chromium fixtures cover older history, coarser intervals and restore before data. |
 
 **Acceptance criteria**
 
 - Reuse existing drawing IDs, CRUD, groups, selection, undo/redo, state import/export and drawing sync. Establish which IDs survive restore and synchronization. If needed, expose persistent IDs or a restore mapping so consumers can maintain references.
 - Provide committed change events covering create, move, edit, group, visibility, lock, delete, selection, undo, redo and import. Include affected IDs, revision and source. Separate transient drag previews from final edits.
 - Test restored anchors after prepend and interval changes, repeated sync without echo, clipboard clone identity, group visibility and old payload migration. Preserve legacy pre-rename inputs.
+
+**E09 closure · 2026-12-26**
+
+[Chromium SDK fixtures](../examples/web_demo/tests/drawing_identity.spec.mjs) on Windows,
+i7-13700K, standard build.
+
+- Themes and narrow layout: a trend line, rectangle and horizontal line at 360×640 on Canvas2D,
+  in dark and light.
+- Accessibility: keyboard Enter, ArrowUp and Enter moves each of the three drawings and reports
+  `moved` with source `user`.
+- Competitor: Lightweight Charts 5.2.1 declares no drawing-tool API, so there was no behavior to
+  compare.
+- Performance: the release perf gate passes every target. E09 added no benchmark of its own.
+
+`bun benchmarks/benchmark.mjs size` with `CARGO_PROFILE_RELEASE_STRIP=debuginfo`, against the
+E08 closing build. All four pass [policy v8](../benchmarks/budgets.json).
+
+| Brotli bytes | E08 | E09 | Change |
+| --- | ---: | ---: | ---: |
+| Standard JavaScript | 81,159 | 81,303 | +144 |
+| Standard WASM | 1,318,095 | 1,322,920 | +4,825 |
+| Complete JavaScript | 81,153 | 81,299 | +146 |
+| Complete WASM | 1,484,588 | 1,487,306 | +2,718 |
+
+Not checked: a real screen reader, WebGPU and GPUI drawing captures, and hardware-GPU timing.
 
 ### E10 · Additional financial presentation modes — prototype first
 

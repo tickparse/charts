@@ -5328,6 +5328,7 @@ impl ChartEngine {
                 options: drawing.options_json(),
                 bars_pattern: (drawing.kind == DrawingKind::BarsPattern)
                     .then(|| drawing.bars_pattern.clone()),
+                times: Vec::new(),
             })
             .collect::<Vec<_>>();
         let payload = crate::DrawingClipboardPayload {
@@ -5781,6 +5782,7 @@ impl ChartEngine {
         if source.is_empty() || source.len() > crate::MAX_DRAWING_GROUP_BYTES {
             return None;
         }
+        let history = self.data.canonical_merged_times();
         let drawings = self
             .drawings
             .iter()
@@ -5792,6 +5794,7 @@ impl ChartEngine {
                 options: drawing.options_json(),
                 bars_pattern: (drawing.kind == DrawingKind::BarsPattern)
                     .then(|| drawing.bars_pattern.clone()),
+                times: self.drawing_anchor_unix_times(&history, drawing),
             })
             .collect();
         serde_json::to_string(&crate::DrawingSyncPayload {
@@ -5821,11 +5824,14 @@ impl ChartEngine {
         }
         let mut staged = Vec::with_capacity(payload.drawings.len());
         let mut ids = std::collections::HashSet::new();
+        let mut pending_times = HashMap::new();
+        let history = self.data.canonical_merged_times();
         for item in payload.drawings {
             if item.pane_index >= self.panes.len()
                 || !self.pane_uses_financial_time(item.pane_index)
                 || !ids.insert(item.id.unwrap_or(0))
                 || !item.kind.valid_point_count(item.points.len())
+                || (!item.times.is_empty() && item.times.len() != item.points.len())
                 || item
                     .points
                     .iter()
@@ -5855,8 +5861,13 @@ impl ChartEngine {
             } else if item.bars_pattern.is_some() {
                 return false;
             }
+            // Bar indices are local to the sender; times place the anchor on this chart's bars.
+            if let Some(times) = self.place_drawing_at_times(&history, &mut drawing, &item.times) {
+                pending_times.insert(id, times);
+            }
             staged.push(drawing);
         }
+        drop(history);
         self.drawings = staged;
         // Never rewind: a host may still hold the id of a drawing this payload removed.
         self.next_drawing_id = self
@@ -5866,7 +5877,7 @@ impl ChartEngine {
             .fold(self.next_drawing_id, DrawingId::max);
         // Anchors still waiting from a restore belong to the replaced drawings.
         self.drawing_anchor_times.clear();
-        self.drawing_time_anchors.clear();
+        self.drawing_time_anchors = pending_times;
         self.drawing_sync_source = payload.source;
         self.drawing_sync_revision = payload.revision;
         self.selected_drawing = None;

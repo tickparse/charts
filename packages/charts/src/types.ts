@@ -3573,6 +3573,11 @@ export interface persisted_drawing_v1 {
   kind: drawing_kind;
   pane_id: `pane-${number}`;
   anchors: drawing_point[];
+  /**
+   * UTC seconds each anchor denotes on a time axis. `import_state` places anchors by time when
+   * present, so another history window or interval keeps them.
+   */
+  anchor_times?: (number | null)[];
   style?: persisted_drawing_style_v1;
 }
 

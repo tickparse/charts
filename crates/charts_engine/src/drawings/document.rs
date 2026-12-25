@@ -87,6 +87,7 @@ impl ChartEngine {
     /// limit.
     pub fn export_drawings_json(&self) -> Result<String, ChartError> {
         let time_axis = self.sequence_points().is_none();
+        let history = self.data.canonical_merged_times();
         let drawings = self
             .drawings
             .iter()
@@ -103,7 +104,7 @@ impl ChartEngine {
                         price: point.price,
                         time: pending_at(pending_times, index).or_else(|| {
                             time_axis
-                                .then(|| self.drawing_time_at_logical(point.logical))
+                                .then(|| self.drawing_time_on(&history, point.logical))
                                 .flatten()
                         }),
                         sequence_bar: pending_at(pending_bars, index)
@@ -192,7 +193,8 @@ impl ChartEngine {
         let sequence_index = self
             .sequence_points()
             .map(DrawingAnchorTime::sequence_lookup);
-        let time_axis_has_bars = sequence_index.is_none() && !self.data.merged_times().is_empty();
+        let history = self.data.canonical_merged_times();
+        let time_axis_has_bars = sequence_index.is_none() && history.len() >= 2;
 
         let mut drawings = Vec::with_capacity(items.len());
         let mut imported = Vec::with_capacity(items.len());
@@ -253,7 +255,7 @@ impl ChartEngine {
                     }
                 } else if let Some(time) = point.time {
                     if time_axis_has_bars {
-                        if let Some(resolved) = self.drawing_logical_at_time(time) {
+                        if let Some(resolved) = self.drawing_logical_on(&history, time) {
                             logical = resolved;
                         }
                     } else {
@@ -342,15 +344,70 @@ impl ChartEngine {
         self.drawing_time_anchors.remove(&id);
     }
 
+    /// The UTC time each anchor of `drawing` denotes, for a saved or synced payload. Empty on a
+    /// sequence axis and while the chart has neither bars nor times still waiting for them.
+    /// `history` is [`DataLayer::canonical_merged_times`], built once for all drawings.
+    ///
+    /// [`DataLayer::canonical_merged_times`]: charts_core::model::data_layer::DataLayer::canonical_merged_times
+    pub(crate) fn drawing_anchor_unix_times(
+        &self,
+        history: &[i64],
+        drawing: &Drawing,
+    ) -> Vec<Option<f64>> {
+        if self.sequence_points().is_some() {
+            return Vec::new();
+        }
+        let pending = self.drawing_time_anchors.get(&drawing.id);
+        let times = drawing
+            .points
+            .iter()
+            .enumerate()
+            .map(|(index, point)| {
+                pending_at(pending, index).or_else(|| self.drawing_time_on(history, point.logical))
+            })
+            .collect::<Vec<_>>();
+        if times.iter().all(Option::is_none) {
+            return Vec::new();
+        }
+        times
+    }
+
+    /// Places a restored or synced drawing at its saved anchor times, keeping a saved index that
+    /// already denotes its time. Returns the times when they still have to wait for bars.
+    pub(crate) fn place_drawing_at_times(
+        &self,
+        history: &[i64],
+        drawing: &mut Drawing,
+        times: &[Option<f64>],
+    ) -> Option<Vec<Option<f64>>> {
+        if self.sequence_points().is_some() {
+            return None;
+        }
+        // A single bar gives no axis step to place other times with, so they keep waiting.
+        if history.len() < 2 {
+            return times.iter().any(Option::is_some).then(|| times.to_vec());
+        }
+        for (point, time) in drawing.points.iter_mut().zip(times) {
+            if let Some(time) = *time
+                && self.drawing_time_on(history, point.logical) != Some(time)
+                && let Some(logical) = self.drawing_logical_on(history, time)
+            {
+                point.logical = logical;
+            }
+        }
+        None
+    }
+
     /// Resolves imported time anchors once a time axis first has bars.
     pub(crate) fn resolve_pending_drawing_times(&mut self) {
         if self.drawing_time_anchors.is_empty()
             || self.sequence_points().is_some()
-            || self.data.merged_times().is_empty()
+            || self.data.canonical_merged_times().len() < 2
         {
             return;
         }
         let pending = std::mem::take(&mut self.drawing_time_anchors);
+        let history = self.data.canonical_merged_times();
         let resolved = self
             .drawings
             .iter()
@@ -361,7 +418,7 @@ impl ChartEngine {
                     index,
                     times
                         .iter()
-                        .map(|time| time.and_then(|time| self.drawing_logical_at_time(time)))
+                        .map(|time| time.and_then(|time| self.drawing_logical_on(&history, time)))
                         .collect::<Vec<_>>(),
                 ))
             })
@@ -387,7 +444,7 @@ impl ChartEngine {
 
     /// Seconds between whole axis slots past the newest bar (`future`) or before the oldest: the
     /// host's projection cadence, else the gap between the two outermost bars.
-    fn drawing_edge_step(&self, future: bool) -> Option<f64> {
+    fn drawing_edge_step(&self, times: &[i64], future: bool) -> Option<f64> {
         let projection = if future {
             self.future_time_projection
         } else {
@@ -396,7 +453,6 @@ impl ChartEngine {
         if let Some((step, _)) = projection {
             return Some(step as f64);
         }
-        let times = self.data.merged_times();
         let gap = if future {
             let before_last = times.len().checked_sub(2)?;
             times[before_last + 1] - times[before_last]
@@ -408,10 +464,13 @@ impl ChartEngine {
 
     /// UTC seconds a fractional logical index denotes on a time axis.
     pub(crate) fn drawing_time_at_logical(&self, logical: f64) -> Option<f64> {
+        self.drawing_time_on(self.data.merged_times(), logical)
+    }
+
+    fn drawing_time_on(&self, times: &[i64], logical: f64) -> Option<f64> {
         if !logical.is_finite() {
             return None;
         }
-        let times = self.data.merged_times();
         let (first, last) = (*times.first()? as f64, *times.last()? as f64);
         let last_index = (times.len() - 1) as f64;
         let time = if logical >= last_index {
@@ -419,13 +478,13 @@ impl ChartEngine {
             if beyond == 0.0 {
                 last
             } else {
-                beyond.mul_add(self.drawing_edge_step(true)?, last)
+                beyond.mul_add(self.drawing_edge_step(times, true)?, last)
             }
         } else if logical <= 0.0 {
             if logical == 0.0 {
                 first
             } else {
-                logical.mul_add(self.drawing_edge_step(false)?, first)
+                logical.mul_add(self.drawing_edge_step(times, false)?, first)
             }
         } else {
             let index = logical.floor() as usize;
@@ -438,23 +497,26 @@ impl ChartEngine {
     /// Fractional logical index of a UTC time on a time axis; the inverse of
     /// [`Self::drawing_time_at_logical`] for the installed bars.
     pub(crate) fn drawing_logical_at_time(&self, time: f64) -> Option<f64> {
+        self.drawing_logical_on(self.data.merged_times(), time)
+    }
+
+    fn drawing_logical_on(&self, times: &[i64], time: f64) -> Option<f64> {
         if !time.is_finite() {
             return None;
         }
-        let times = self.data.merged_times();
         let (first, last) = (*times.first()? as f64, *times.last()? as f64);
         let last_index = (times.len() - 1) as f64;
         let logical = if time >= last {
             if time == last {
                 last_index
             } else {
-                last_index + (time - last) / self.drawing_edge_step(true)?
+                last_index + (time - last) / self.drawing_edge_step(times, true)?
             }
         } else if time <= first {
             if time == first {
                 0.0
             } else {
-                (time - first) / self.drawing_edge_step(false)?
+                (time - first) / self.drawing_edge_step(times, false)?
             }
         } else {
             let index = times.partition_point(|&bar| (bar as f64) <= time) - 1;

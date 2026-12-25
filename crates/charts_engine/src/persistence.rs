@@ -73,6 +73,7 @@ pub struct ValidatedStateV1 {
     panes: Vec<ValidatedPane>,
     drawings: Vec<Drawing>,
     drawing_anchor_times: HashMap<u32, Vec<Option<DrawingAnchorTime>>>,
+    drawing_unix_times: HashMap<u32, Vec<Option<f64>>>,
     max_drawing_id: u32,
     max_persistent_pane_id: u32,
     points: usize,
@@ -359,6 +360,10 @@ struct DrawingV1 {
     anchors: Vec<DrawingPoint>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     anchor_times_micros: Vec<Option<DrawingAnchorTime>>,
+    /// UTC seconds each anchor denotes on a time axis. Absent in states saved before it
+    /// existed, which restore by bar index.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    anchor_times: Vec<Option<f64>>,
     #[serde(default)]
     style: DrawingStyleV1,
 }
@@ -925,6 +930,7 @@ impl ChartEngine {
                 })
             })
             .collect::<Result<Vec<_>, ChartError>>()?;
+        let history = self.data.canonical_merged_times();
         let drawings = self
             .drawings
             .iter()
@@ -947,6 +953,7 @@ impl ChartEngine {
                     pane_id: pane_wire_id(persistent_id),
                     anchors: drawing.points.clone(),
                     anchor_times_micros: self.drawing_anchor_times_for(drawing),
+                    anchor_times: self.drawing_anchor_unix_times(&history, drawing),
                     style: DrawingStyleV1 {
                         profile: drawing.profile.clone(),
                         volume_profile: drawing.kind.is_volume_profile().then(|| {
@@ -1796,6 +1803,7 @@ impl ChartEngine {
         let mut drawing_ids = HashSet::with_capacity(state.drawings.len());
         let mut drawings = Vec::with_capacity(state.drawings.len());
         let mut drawing_anchor_times = HashMap::new();
+        let mut drawing_unix_times = HashMap::new();
         let mut max_drawing_id = 0;
         let mut total_points = 0usize;
         let mut total_text = 0usize;
@@ -1814,8 +1822,9 @@ impl ChartEngine {
                     item.id
                 )));
             }
-            if !item.anchor_times_micros.is_empty()
-                && item.anchor_times_micros.len() != item.anchors.len()
+            if (!item.anchor_times_micros.is_empty()
+                && item.anchor_times_micros.len() != item.anchors.len())
+                || (!item.anchor_times.is_empty() && item.anchor_times.len() != item.anchors.len())
             {
                 return Err(invalid(format!(
                     "drawing {} has an anchor-time count different from its anchors",
@@ -1838,6 +1847,9 @@ impl ChartEngine {
             }
             if !item.anchor_times_micros.is_empty() {
                 drawing_anchor_times.insert(item.id, item.anchor_times_micros.clone());
+            }
+            if !item.anchor_times.is_empty() {
+                drawing_unix_times.insert(item.id, item.anchor_times);
             }
             if item.anchors.iter().any(|point| {
                 !point.logical.is_finite()
@@ -2335,6 +2347,7 @@ impl ChartEngine {
             panes,
             drawings,
             drawing_anchor_times,
+            drawing_unix_times,
             max_drawing_id,
             max_persistent_pane_id,
             points: total_points,
@@ -2397,9 +2410,21 @@ impl ChartEngine {
         self.general_transitions.clear();
         self.general_transition_duration_ms = 0.0;
         self.general_series = None;
-        let previous_drawings = std::mem::replace(&mut self.drawings, state.drawings);
+        // Saved times place anchors on whatever history this chart already holds.
+        let mut drawings = state.drawings;
+        let mut pending_times = HashMap::new();
+        let history = self.data.canonical_merged_times();
+        for drawing in &mut drawings {
+            if let Some(times) = state.drawing_unix_times.get(&drawing.id)
+                && let Some(times) = self.place_drawing_at_times(&history, drawing, times)
+            {
+                pending_times.insert(drawing.id, times);
+            }
+        }
+        drop(history);
+        let previous_drawings = std::mem::replace(&mut self.drawings, drawings);
         self.drawing_anchor_times = state.drawing_anchor_times;
-        self.drawing_time_anchors.clear();
+        self.drawing_time_anchors = pending_times;
         self.next_pane_id = next_runtime;
         self.next_persistent_pane_id = state.max_persistent_pane_id + 1;
         self.next_drawing_id = state.max_drawing_id + 1;
@@ -3005,7 +3030,7 @@ impl ChartEngine {
         self.general_layout_data = staged.general_layout_data;
         let previous_drawings = std::mem::replace(&mut self.drawings, staged.drawings);
         self.drawing_anchor_times = staged.drawing_anchor_times;
-        self.drawing_time_anchors.clear();
+        self.drawing_time_anchors = staged.drawing_time_anchors;
         self.next_pane_id = staged.next_pane_id;
         self.next_persistent_pane_id = staged.next_persistent_pane_id;
         self.next_drawing_id = staged.next_drawing_id;
@@ -4282,6 +4307,10 @@ mod tests {
         assert_eq!(anchors.len(), 2);
         assert_eq!(anchors[0].unwrap().open_timestamp_micros, 7_200_000_000);
         assert_eq!(anchors[1].unwrap().close_timestamp_micros, 21_600_000_000);
+        // A V2 import always lands on a chart without bars, so the UTC times wait for them.
+        let pending = &restored.drawing_time_anchors[&1];
+        assert_eq!(pending.len(), 2);
+        assert!(pending.iter().all(Option::is_some));
     }
 
     #[test]

@@ -47,6 +47,9 @@ A drawing's `id` is a stable reference for its chart. Edits, undo and redo keep 
 to the receiving chart. A chart does not hand out a removed id again. A chart restored
 from state continues after the highest restored id, so drop references to removed
 drawings when you save.
+State and sync payloads also record each anchor's UTC time, so a restore or a synced chart
+keeps drawings at the same times when it shows another history window or interval. Applying
+a sync payload is not reported as a change, so forwarding changes to peers does not echo.
 `paste_drawings` and `clone_drawing` create new drawings with new ids, returned in the
 order of the copied drawings.
 

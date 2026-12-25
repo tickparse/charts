@@ -7,6 +7,7 @@
 //! series and a volume series — or a candlestick and a moving-average overlay — share one time
 //! scale even when their sample sets differ.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::OnceLock;
@@ -520,6 +521,18 @@ impl DataLayer {
             .map(|&slot| &self.series[slot])
             .filter(|series| series.time_alias.is_none())
             .map(|series| series.times.as_slice())
+    }
+
+    /// [`Self::merged_times`] ignoring the replay cutoff. It starts with the visible timeline, so
+    /// a logical index means the same bar on both. Borrows when nothing is hidden.
+    pub fn canonical_merged_times(&self) -> Cow<'_, [i64]> {
+        if self.time_cutoff.is_none() {
+            return Cow::Borrowed(&self.merged_times);
+        }
+        let mut times = self.owned_times().flatten().copied().collect::<Vec<_>>();
+        times.sort_unstable();
+        times.dedup();
+        Cow::Owned(times)
     }
 
     /// Oldest canonical timestamp strictly after `time`, ignoring the replay cutoff.

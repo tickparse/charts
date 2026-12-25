@@ -260,6 +260,10 @@ pub struct DrawingClipboardItem {
     pub options: serde_json::Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bars_pattern: Option<Vec<crate::drawings::BarsPatternBar>>,
+    /// UTC seconds each anchor denotes. Sync payloads carry them so a chart with other bars
+    /// places the drawing at the same times; clipboard payloads paste by bar offset instead.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub times: Vec<Option<f64>>,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]

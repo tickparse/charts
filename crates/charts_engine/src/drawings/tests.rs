@@ -9889,3 +9889,191 @@ fn the_delete_key_leaves_hidden_drawings_alone() {
     delete(&mut chart);
     assert!(chart.drawing(hidden).is_some());
 }
+
+/// A chart holding bars every `step` seconds from `first`.
+fn chart_with_window(first: i64, step: i64, count: i64) -> ChartEngine {
+    let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+    set_window(&mut chart, first, step, count);
+    chart.time_scale.set_width(800.0);
+    chart.fit_content();
+    chart.build_frame();
+    chart
+}
+
+fn set_window(chart: &mut ChartEngine, first: i64, step: i64, count: i64) {
+    let times = (0..count)
+        .map(|index| (first + index * step) as f64)
+        .collect::<Vec<_>>();
+    let values = vec![11.0; times.len()];
+    chart
+        .set_series_data(0, &times, &values, &values, &values, &values)
+        .unwrap();
+}
+
+/// The times a drawing's anchors denote on the chart's current bars.
+fn anchor_times(chart: &ChartEngine, id: DrawingId) -> Vec<f64> {
+    chart
+        .drawing(id)
+        .unwrap()
+        .points
+        .iter()
+        .map(|point| chart.drawing_time_at_logical(point.logical).unwrap())
+        .collect()
+}
+
+/// A trend line from inside the loaded bars to past the newest one.
+fn add_timed_trend(chart: &mut ChartEngine) -> DrawingId {
+    let points = [60.5, 102.0]
+        .map(|logical| DrawingPoint {
+            logical,
+            price: 11.0,
+        })
+        .to_vec();
+    chart
+        .add_drawing(DrawingKind::TrendLine, 0, points, None)
+        .unwrap()
+}
+
+#[test]
+fn restored_and_synced_anchors_keep_their_times_on_other_bars() {
+    let mut source = chart_with_window(6_000, 60, 100);
+    let id = add_timed_trend(&mut source);
+    let times = anchor_times(&source, id);
+    assert_eq!(times, [9_630.0, 12_120.0]);
+    let state = source.export_state_json().unwrap();
+    let sync = source.drawing_sync_payload_json("a").unwrap();
+
+    // Older history, a later window, and five-minute bars over the same span.
+    for (first, step, count) in [(0, 60, 200), (9_000, 60, 60), (0, 300, 40)] {
+        let mut restored = chart_with_window(first, step, count);
+        restored.import_state_json(&state).unwrap();
+        assert_eq!(anchor_times(&restored, id), times, "state {first} {step}");
+        let mut peer = chart_with_window(first, step, count);
+        assert!(peer.apply_drawing_sync_payload_json(&sync));
+        assert_eq!(anchor_times(&peer, id), times, "sync {first} {step}");
+    }
+
+    // The same bars keep the saved indices exactly.
+    let mut same = chart_with_window(6_000, 60, 100);
+    same.import_state_json(&state).unwrap();
+    assert_eq!(
+        same.drawing(id).unwrap().points,
+        source.drawing(id).unwrap().points
+    );
+
+    // Restored before any bars: the times wait, survive another save, then resolve.
+    let mut restored = ChartEngine::new(800.0, 500.0, 1.0);
+    restored.import_state_json(&state).unwrap();
+    let mut peer = ChartEngine::new(800.0, 500.0, 1.0);
+    assert!(peer.apply_drawing_sync_payload_json(&sync));
+    for chart in [&mut restored, &mut peer] {
+        let again = chart.export_state_json().unwrap();
+        assert!(
+            again.contains("\"anchor_times\":[9630.0,12120.0]"),
+            "{again}"
+        );
+        set_window(chart, 0, 60, 200);
+        assert_eq!(anchor_times(chart, id), times);
+        // Older history, then coarser bars, keep them while the loaded bars cover them.
+        set_window(chart, -6_000, 60, 360);
+        assert_eq!(anchor_times(chart, id), times);
+        set_window(chart, 0, 300, 60);
+        assert_eq!(anchor_times(chart, id), times);
+    }
+
+    // A lone first bar cannot place them, so they wait for the history.
+    let mut restored = ChartEngine::new(800.0, 500.0, 1.0);
+    restored.import_state_json(&state).unwrap();
+    set_window(&mut restored, 12_000, 60, 1);
+    set_window(&mut restored, 0, 60, 200);
+    assert_eq!(anchor_times(&restored, id), times);
+
+    // States and payloads saved without times restore by bar index.
+    let strip = |json: &str, key: &str| {
+        let mut value: serde_json::Value = serde_json::from_str(json).unwrap();
+        assert!(
+            value["drawings"][0]
+                .as_object_mut()
+                .unwrap()
+                .remove(key)
+                .is_some()
+        );
+        value.to_string()
+    };
+    let mut old = chart_with_window(0, 60, 200);
+    old.import_state_json(&strip(&state, "anchor_times"))
+        .unwrap();
+    assert_eq!(old.drawing(id).unwrap().points[0].logical, 60.5);
+    let mut old = chart_with_window(0, 60, 200);
+    assert!(old.apply_drawing_sync_payload_json(&strip(&sync, "times")));
+    assert_eq!(old.drawing(id).unwrap().points[0].logical, 60.5);
+
+    // A clipboard payload still pastes by bar offset.
+    assert!(!source.copy_drawings_json(&[id]).unwrap().contains("times"));
+}
+
+#[test]
+fn saving_during_replay_keeps_anchors_beyond_the_cutoff() {
+    // A gap after the cutoff, so the visible bars alone cannot place the later anchor.
+    let mut times = (0..80).map(|i| (i * 60) as f64).collect::<Vec<_>>();
+    times.extend((0..40).map(|i| (100_000 + i * 60) as f64));
+    let values = vec![11.0; times.len()];
+    let gapped = || {
+        let mut chart = chart_with_window(0, 60, 80);
+        chart
+            .set_series_data(0, &times, &values, &values, &values, &values)
+            .unwrap();
+        chart
+    };
+    let mut source = gapped();
+    let point = DrawingPoint {
+        logical: 90.0,
+        price: 11.0,
+    };
+    let id = source
+        .add_drawing(DrawingKind::HorizontalLine, 0, vec![point], None)
+        .unwrap();
+    let saved = |chart: &ChartEngine| {
+        [
+            chart.export_state_json().unwrap(),
+            chart.drawing_sync_payload_json("a").unwrap(),
+            chart.export_drawings_json().unwrap(),
+        ]
+    };
+    let live = saved(&source);
+    source.set_replay_clock_micros(Some(2_000_000_000)).unwrap();
+    for (document, key) in saved(&source)
+        .iter()
+        .zip(["anchor_times", "times", "points"])
+    {
+        let value: serde_json::Value = serde_json::from_str(document).unwrap();
+        let anchor = &value["drawings"][0][key][0];
+        let time = anchor.get("time").unwrap_or(anchor);
+        assert_eq!(time.as_f64(), Some(100_600.0), "{key}");
+    }
+    // Restoring onto a replaying chart reads the same history.
+    let mut peer = gapped();
+    peer.set_replay_clock_micros(Some(2_000_000_000)).unwrap();
+    assert!(peer.apply_drawing_sync_payload_json(&live[1]));
+    assert_eq!(peer.drawing(id).unwrap().points[0].logical, 90.0);
+}
+
+#[test]
+fn drawing_sync_does_not_echo_and_rejects_mismatched_times() {
+    let mut source = chart_with_window(6_000, 60, 100);
+    let id = add_timed_trend(&mut source);
+    let mut peer = chart_with_window(0, 60, 200);
+    let sync = source.drawing_sync_payload_json("a").unwrap();
+
+    let mut broken: serde_json::Value = serde_json::from_str(&sync).unwrap();
+    broken["drawings"][0]["times"] = serde_json::json!([9_630.0]);
+    assert!(!peer.apply_drawing_sync_payload_json(&broken.to_string()));
+    assert!(peer.drawing(id).is_none());
+
+    assert!(peer.apply_drawing_sync_payload_json(&sync));
+    // Applying is not an edit, so a host forwarding changes sends nothing back.
+    assert_eq!(peer.take_drawing_changes(), []);
+    let back = peer.drawing_sync_payload_json("b").unwrap();
+    assert!(!source.apply_drawing_sync_payload_json(&back));
+    assert!(!peer.apply_drawing_sync_payload_json(&sync));
+}
