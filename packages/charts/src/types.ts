@@ -3769,6 +3769,20 @@ export interface drawing_api {
 
 export type drawing_created_handler = (drawing: drawing_api) => void;
 export type drawing_tool_change_handler = (tool: drawing_kind | null) => void;
+/**
+ * One committed change to one or more drawings. Drags, placements and settings previews report
+ * nothing until they commit.
+ */
+export interface drawing_change {
+  /** `moved` changed only anchors; `edited` covers every other change, including order. */
+  kind: "created" | "moved" | "edited" | "deleted";
+  /** `user` for pointer, keyboard and text-editor input the chart handled, else `api`. */
+  source: "api" | "user";
+  /** Drawing revision after the change; it increases with every committed edit. */
+  revision: number;
+  ids: number[];
+}
+export type drawing_change_handler = (change: drawing_change) => void;
 
 
 // ---------------------------------------------------------------------------------------------
@@ -5420,6 +5434,9 @@ export interface chart_api {
   /** Additive drawing-tool state subscription used by toolbar/controller features. */
   subscribe_drawing_tool_change(handler: drawing_tool_change_handler): void;
   unsubscribe_drawing_tool_change(handler: drawing_tool_change_handler): void;
+  /** Fire after each committed drawing change, in commit order. */
+  subscribe_drawing_changes(handler: drawing_change_handler): void;
+  unsubscribe_drawing_changes(handler: drawing_change_handler): void;
   /** Fire after an engine-owned interactive drawing is committed. */
   subscribe_drawing_created(handler: drawing_created_handler): void;
   unsubscribe_drawing_created(handler: drawing_created_handler): void;

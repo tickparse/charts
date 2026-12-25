@@ -50,6 +50,19 @@ drawings when you save.
 `paste_drawings` and `clone_drawing` create new drawings with new ids, returned in the
 order of the copied drawings.
 
+`subscribe_drawing_changes` reports each committed edit once, so a host can save or
+forward it:
+
+```ts
+chart.subscribe_drawing_changes(({ kind, source, revision, ids }) => {
+  // kind: "created" | "moved" | "edited" | "deleted"; source: "user" | "api"
+  save(chart.export_state(), revision);
+});
+```
+
+A drag or a settings preview reports nothing until it commits. `source` is `user` for
+pointer, keyboard and text-editor input the chart handled.
+
 ## Replay and retained history
 
 With the Quick Start candles, try this in either build. Candle times use UTC seconds and the

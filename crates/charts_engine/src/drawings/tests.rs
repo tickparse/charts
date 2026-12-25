@@ -9520,3 +9520,80 @@ fn synced_drawings_drop_anchors_still_pending_from_a_restore() {
         .unwrap();
     assert_eq!(peer.drawing(id).unwrap().points[0].logical, 7.0);
 }
+
+#[test]
+fn committed_drawing_edits_report_ids_revision_and_source_without_previews() {
+    use crate::{DrawingChangeKind as Kind, DrawingChangeSource as Source};
+
+    let mut chart = settled_chart();
+    let summary = |chart: &mut ChartEngine| {
+        chart
+            .take_drawing_changes()
+            .into_iter()
+            .map(|change| (change.kind, change.source, change.ids))
+            .collect::<Vec<_>>()
+    };
+    let point = |logical: f64, price: f64| vec![DrawingPoint { logical, price }];
+    let id = chart
+        .add_drawing(DrawingKind::HorizontalLine, 0, point(2.0, 11.0), None)
+        .unwrap();
+    assert_eq!(
+        summary(&mut chart),
+        [(Kind::Created, Source::Api, vec![id])]
+    );
+
+    assert!(chart.drawing_set_points(id, r#"[{"logical":3,"price":12}]"#));
+    assert!(chart.drawing_apply_options(id, r##"{"color":"#ff0000"}"##));
+    let changes = chart.take_drawing_changes();
+    assert_eq!(
+        [changes[0].kind, changes[1].kind],
+        [Kind::Moved, Kind::Edited]
+    );
+    assert_eq!(changes[1].revision, changes[0].revision + 1);
+    assert_eq!(changes[1].revision, chart.drawing_revision());
+
+    // Settings previews report nothing until the session commits.
+    assert!(chart.begin_drawing_options_edit(id));
+    assert!(chart.drawing_apply_options(id, r#"{"width":3}"#));
+    assert!(summary(&mut chart).is_empty());
+    assert!(chart.commit_drawing_options_edit());
+    assert_eq!(summary(&mut chart), [(Kind::Edited, Source::Api, vec![id])]);
+
+    let pasted = chart.clone_drawing(id, 1.0, 0.0).unwrap();
+    assert_eq!(
+        summary(&mut chart),
+        [(Kind::Created, Source::Api, vec![pasted])]
+    );
+    chart.clear_drawings();
+    assert_eq!(
+        summary(&mut chart),
+        [(Kind::Deleted, Source::Api, vec![id, pasted])]
+    );
+}
+
+#[test]
+fn a_drawing_drag_reports_one_user_move_on_release() {
+    use crate::{DrawingChangeKind, DrawingChangeSource};
+
+    let mut chart = settled_chart();
+    let id = add_trend(&mut chart);
+    chart.take_drawing_changes();
+    let input = |x: f64, y: f64, timestamp_ms: f64| crate::PointerInput {
+        id: 1,
+        device: crate::InputDevice::Mouse,
+        x,
+        y,
+        modifiers: crate::InputModifiers::default(),
+        timestamp_ms,
+    };
+    let (x, y) = (x_at(&chart, 2.0), y_at(&chart, 10.5));
+    chart.input_pointer_down(input(x, y, 0.0), 1);
+    chart.input_pointer_move(input(x + 40.0, y - 20.0, 16.0), true);
+    assert!(chart.take_drawing_changes().is_empty());
+    chart.input_pointer_up(input(x + 40.0, y - 20.0, 32.0));
+    let changes = chart.take_drawing_changes();
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert_eq!(changes[0].kind, DrawingChangeKind::Moved);
+    assert_eq!(changes[0].source, DrawingChangeSource::User);
+    assert_eq!(changes[0].ids, [id]);
+}

@@ -5422,6 +5422,12 @@ impl Chart {
         self.inner.borrow_mut().engine.input_cancel_motion();
     }
 
+    /// Drain the committed drawing changes, oldest first, as a JSON array.
+    pub fn take_drawing_changes_json(&mut self) -> String {
+        serde_json::to_string(&self.inner.borrow_mut().engine.take_drawing_changes())
+            .unwrap_or_else(|_| "[]".into())
+    }
+
     /// Drain the bounded controller event queue for platform-only effects.
     pub fn take_input_events_json(&mut self) -> String {
         use charts_engine::{ChartInputEvent, ChartRegion};

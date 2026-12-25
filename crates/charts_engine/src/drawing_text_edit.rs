@@ -441,7 +441,7 @@ impl ChartEngine {
             return false;
         };
         let text = session.text.trim().to_string();
-        self.finish_drawing_text_edit(session.id, text);
+        self.as_user_input(|chart| chart.finish_drawing_text_edit(session.id, text));
         true
     }
 

@@ -128,10 +128,11 @@ pub use drawing_contract::{
 pub use drawing_text_edit::{DrawingTextEditKey, DrawingTextEditLayout};
 pub use drawings::{
     BuiltinDrawingIcon, DRAWING_DEFAULT_COLOR, DRAWINGS_DOCUMENT_SCHEMA, DRAWINGS_DOCUMENT_VERSION,
-    Drawing, DrawingCreationUpdate, DrawingDragPart, DrawingHit, DrawingId, DrawingKind,
-    DrawingModifiers, DrawingPoint, DrawingPriceScale, DrawingTextHAlign, DrawingWorkStats,
-    ImportedDrawing, MAX_DRAWING_ICON_NAME_BYTES, MAX_DRAWING_ICON_SIZE, MAX_DRAWING_ICONS,
-    TextCapCenterFn, TextCapMetrics, TextMeasureFn, normalize_drawing_text,
+    Drawing, DrawingChange, DrawingChangeKind, DrawingChangeSource, DrawingCreationUpdate,
+    DrawingDragPart, DrawingHit, DrawingId, DrawingKind, DrawingModifiers, DrawingPoint,
+    DrawingPriceScale, DrawingTextHAlign, DrawingWorkStats, ImportedDrawing,
+    MAX_DRAWING_ICON_NAME_BYTES, MAX_DRAWING_ICON_SIZE, MAX_DRAWING_ICONS, TextCapCenterFn,
+    TextCapMetrics, TextMeasureFn, normalize_drawing_text,
 };
 pub(crate) use drawings::{
     DrawingAnchorTime, DrawingController, DrawingDrag, DrawingIconRegistry, DrawingRuntime,
@@ -2541,6 +2542,10 @@ pub struct ChartEngine {
     drawing_sync_revision: u64,
     /// Committed drawing-semantic revision (see `drawing_revision`). Runtime-only.
     drawing_revision: u64,
+    /// Committed drawing changes awaiting the host (see `take_drawing_changes`).
+    drawing_changes: std::collections::VecDeque<DrawingChange>,
+    /// Who the edit being committed comes from.
+    drawing_change_source: DrawingChangeSource,
     /// Monotonic market-data commit revision, published once per coherent data transaction.
     data_revision: u64,
     /// The drawing whose dedicated host editor currently owns text input (drawings.rs).
@@ -2772,6 +2777,8 @@ impl ChartEngine {
             drawing_sync_source: String::new(),
             drawing_sync_revision: 0,
             drawing_revision: 0,
+            drawing_changes: std::collections::VecDeque::new(),
+            drawing_change_source: DrawingChangeSource::Api,
             data_revision: 0,
             editing_drawing: None,
             drawing_text_edit: None,

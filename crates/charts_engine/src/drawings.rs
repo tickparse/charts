@@ -25,6 +25,7 @@ use charts_render::draw_list::{LineStyle, LineType, RasterImage};
 use super::*;
 
 mod annotations;
+mod changes;
 mod document;
 mod geometry;
 mod icons;
@@ -32,6 +33,7 @@ mod text_block;
 mod tools;
 
 pub(crate) use annotations::{SIGNPOST_PRESET_HEIGHT, drawing_text_weight};
+pub use changes::{DrawingChange, DrawingChangeKind, DrawingChangeSource};
 pub use document::{DRAWINGS_DOCUMENT_SCHEMA, DRAWINGS_DOCUMENT_VERSION, ImportedDrawing};
 pub(crate) use geometry::{
     DrawingBodyGeometry, DrawingGeometryOptions, FibonacciGeometry, MeasureAxes, MeasureGeometry,
@@ -3150,8 +3152,9 @@ impl ChartEngine {
             }
             _ => {}
         }
-        self.history.record_drawing(command);
         self.drawing_revision = self.drawing_revision.wrapping_add(1);
+        self.note_drawing_changes(&command);
+        self.history.record_drawing(command);
     }
 
     /// Monotonic revision of committed drawing semantics: every recorded create, delete, anchor,

@@ -29,7 +29,7 @@ import type {
   alert_remove_request, alert_remove_request_handler, alert_snapshot,
   crosshair_action_request, crosshair_action_request_handler,
   any_series_options, backend_status, bars_info, chart_api, chart_branding_icon, chart_branding_options, chart_context_handler, chart_context_params, chart_options, chart_state, chart_value_snapshot, comparison_legend_entry, data_changed_handler, dbl_click_handler,
-  deep_partial, drawing_api, drawing_created_handler, drawing_info, drawing_kind, drawing_options,
+  deep_partial, drawing_api, drawing_change, drawing_change_handler, drawing_created_handler, drawing_info, drawing_kind, drawing_options,
     drawing_point, drawing_tool_change_handler, drawing_interval, drawing_property_schema, drawing_kind_options, drawing_template, builtin_drawing_icon,
   session_zones_config, session_zones_input,
   feature_series_kind, frame_stats,
@@ -4857,6 +4857,8 @@ export class chart_impl implements chart_api {
   private reported_tool: drawing_kind | null = null;
   private readonly tool_change_subs = new Set<drawing_tool_change_handler>();
   private readonly replay_change_subs = new Set<replay_change_handler>();
+  private readonly drawing_change_subs = new Set<drawing_change_handler>();
+  private emitting_drawing_changes = false;
   private readonly drawing_created_subs = new Set<drawing_created_handler>();
   /** Borderless caret surface shared by two explicitly separate product edit modes. */
   private text_editor: HTMLElement | null = null;
@@ -5267,6 +5269,7 @@ export class chart_impl implements chart_api {
       // The engine owns whether a pulse is drawn (line/area default on, data required), so any
       // repaint-driving change — new series, type change, data, removal — re-syncs the loop.
       this.sync_animation();
+      this.emit_drawing_changes();
     }
   }
 
@@ -7740,6 +7743,32 @@ export class chart_impl implements chart_api {
     this.tool_change_subs.delete(handler);
   }
 
+  subscribe_drawing_changes(handler: drawing_change_handler): void {
+    // Changes committed while nobody listened are not replayed.
+    if (this.drawing_change_subs.size === 0) this.wasm.take_drawing_changes_json();
+    this.drawing_change_subs.add(handler);
+  }
+
+  unsubscribe_drawing_changes(handler: drawing_change_handler): void {
+    this.drawing_change_subs.delete(handler);
+  }
+
+  private emit_drawing_changes(): void {
+    // A handler may edit drawings: the running loop delivers those after the current batch.
+    if (this.drawing_change_subs.size === 0 || this.emitting_drawing_changes) return;
+    this.emitting_drawing_changes = true;
+    try {
+      for (let json = this.wasm.take_drawing_changes_json(); json !== "[]";
+        json = this.removed ? "[]" : this.wasm.take_drawing_changes_json()) {
+        for (const change of JSON.parse(json) as drawing_change[]) {
+          for (const handler of this.drawing_change_subs) handler(change);
+        }
+      }
+    } finally {
+      this.emitting_drawing_changes = false;
+    }
+  }
+
   subscribe_drawing_created(handler: drawing_created_handler): void {
     this.drawing_created_subs.add(handler);
   }
@@ -8423,6 +8452,7 @@ export class chart_impl implements chart_api {
       const state = this.replay_state();
       for (const handler of this.replay_change_subs) handler(state);
     }
+    this.emit_drawing_changes();
     this.sync_drawing_tool();
     this.alert_handle.dispatch_pending_remove_requests();
     if (complete_press) {
@@ -9241,6 +9271,7 @@ export class chart_impl implements chart_api {
     this.tool_listener = null;
     this.tool_change_subs.clear();
     this.replay_change_subs.clear();
+    this.drawing_change_subs.clear();
     this.drawing_created_subs.clear();
     this.accessibility_handle?.detach();
     this.accessibility_handle = null;

@@ -831,7 +831,7 @@ impl ChartEngine {
     /// linked chart's range never does, so linked charts cannot echo each other.
     fn publishing_time_range<R>(&mut self, handle: impl FnOnce(&mut Self) -> R) -> R {
         let before = self.visible_logical_range();
-        let result = handle(self);
+        let result = self.as_user_input(handle);
         self.publish_user_time_range(before);
         result
     }
@@ -2699,14 +2699,14 @@ impl ChartEngine {
     /// Record a held arrow nudge as one undo entry.
     fn commit_keyboard_nudge(&mut self) {
         if let Some(nudge) = self.input.keyboard_nudge.take() {
-            self.record_drawing_edit(nudge.before);
+            self.as_user_input(|chart| chart.record_drawing_edit(nudge.before));
         }
     }
 
     /// Record an open keyboard drawing edit as one undo entry.
     fn commit_drawing_edit_session(&mut self) {
         if let Some(session) = self.input.drawing_edit.take() {
-            self.record_drawing_edit(session.before);
+            self.as_user_input(|chart| chart.record_drawing_edit(session.before));
         }
     }
 

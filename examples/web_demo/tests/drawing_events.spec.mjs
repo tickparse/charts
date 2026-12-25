@@ -1,0 +1,59 @@
+import { expect } from "@playwright/test";
+import { test, wait_for_chart } from "./page_ready.mjs";
+
+test("E09.2 committed drawing changes reach the host once, without drag previews", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const host = document.createElement("div");
+    host.id = "events-host";
+    host.style.cssText = "position:fixed;left:0;top:0;width:720px;height:420px;z-index:1000";
+    document.body.append(host);
+    const chart = await create_chart(host, { width: 720, height: 420, autoSize: false, backend: "canvas2d" });
+    chart.add_series("line").set_data(Array.from({ length: 20 }, (_, i) =>
+      ({ time: 1_700_000_000 + i * 60, value: 100 + i })));
+    chart.time_scale().fit_content();
+    const changes = [];
+    chart.subscribe_drawing_changes(change => changes.push(change));
+    window.drawing_events = { chart, changes, host };
+  });
+  const api = await page.evaluate(() => {
+    const { chart, changes } = window.drawing_events;
+    const line = chart.add_drawing("horizontal_line", [{ logical: 5, price: 110 }]);
+    line.set_points([{ logical: 6, price: 111 }]);
+    line.apply_options({ color: "#ff0000" });
+    return { id: line.id, changes: changes.splice(0) };
+  });
+  expect(api.changes.map(change => [change.kind, change.source, change.ids]))
+    .toEqual(["created", "moved", "edited"].map(kind => [kind, "api", [api.id]]));
+  expect(api.changes[1].revision).toBeGreaterThan(api.changes[0].revision);
+
+  // Drag the line by pointer: nothing while the button is down, one user move on release.
+  const at = await page.evaluate(() => {
+    const { chart } = window.drawing_events;
+    return { x: 200, y: chart.series_order()[0].price_to_coordinate(111) };
+  });
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x, at.y + 40, { steps: 4 });
+  expect(await page.evaluate(() => window.drawing_events.changes.length)).toBe(0);
+  await page.mouse.up();
+  const dragged = await page.evaluate(() => window.drawing_events.changes.splice(0));
+  expect(dragged.map(change => [change.kind, change.source, change.ids]))
+    .toEqual([["moved", "user", [api.id]]]);
+
+  // A handler that edits sees its own change after the one it is handling.
+  const nested = await page.evaluate(() => {
+    const { chart, changes, host } = window.drawing_events;
+    chart.subscribe_drawing_changes(change => {
+      if (change.kind === "created") chart.drawings().at(-1).apply_options({ width: 3 });
+    });
+    chart.add_drawing("horizontal_line", [{ logical: 8, price: 105 }]);
+    const seen = changes.splice(0).map(change => change.kind);
+    chart.remove();
+    host.remove();
+    return seen;
+  });
+  expect(nested).toEqual(["created", "edited"]);
+});
