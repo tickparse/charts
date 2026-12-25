@@ -9441,3 +9441,82 @@ fn a_selection_box_selects_every_drawing_it_touches() {
     assert!(chart.finish_drawing_marquee());
     assert!(chart.selected_drawings().is_empty());
 }
+
+#[test]
+fn drawing_ids_survive_edits_and_restore_and_are_never_reused() {
+    let mut chart = settled_chart();
+    let add = |chart: &mut ChartEngine, price: f64| {
+        chart
+            .add_drawing(
+                DrawingKind::HorizontalLine,
+                0,
+                vec![DrawingPoint {
+                    logical: 2.0,
+                    price,
+                }],
+                None,
+            )
+            .unwrap()
+    };
+    let first = add(&mut chart, 11.0);
+    let second = add(&mut chart, 12.0);
+
+    // Undo brings a deleted drawing back under its id, and a clone takes a new one.
+    assert!(chart.remove_drawing(second));
+    assert!(chart.undo());
+    assert!(chart.drawing(second).is_some());
+    let clone = chart.clone_drawing(first, 1.0, 0.0).unwrap();
+    assert!(clone > second);
+
+    // State restore keeps every id.
+    let state = chart.export_state_json().unwrap();
+    let mut restored = settled_chart();
+    restored.import_state_json(&state).unwrap();
+    for id in [first, second, clone] {
+        assert!(restored.drawing(id).is_some());
+    }
+
+    // A peer that deleted its newest drawing must not rewind the receiver's ids.
+    let mut peer = settled_chart();
+    assert!(peer.apply_drawing_sync_payload_json(&chart.drawing_sync_payload_json("a").unwrap()));
+    assert!(chart.remove_drawing(clone));
+    assert!(peer.apply_drawing_sync_payload_json(&chart.drawing_sync_payload_json("a").unwrap()));
+    assert!(peer.drawing(clone).is_none());
+    assert!(add(&mut peer, 13.0) > clone);
+
+    // The last id would leave nothing to allocate.
+    let exhausted = chart.drawing_sync_payload_json("a").unwrap().replace(
+        &format!("\"id\":{first},"),
+        &format!("\"id\":{},", u32::MAX),
+    );
+    assert!(!ChartEngine::new(800.0, 500.0, 1.0).apply_drawing_sync_payload_json(&exhausted));
+}
+
+#[test]
+fn synced_drawings_drop_anchors_still_pending_from_a_restore() {
+    let mut source = settled_chart();
+    let point = |logical: f64| {
+        vec![DrawingPoint {
+            logical,
+            price: 11.0,
+        }]
+    };
+    let id = source
+        .add_drawing(DrawingKind::HorizontalLine, 0, point(2.0), None)
+        .unwrap();
+    let document = source.export_drawings_json().unwrap();
+
+    // Restored before any bars, so the time anchor waits for them.
+    let mut peer = ChartEngine::new(800.0, 500.0, 1.0);
+    let restored = peer.import_drawings_json(&document).unwrap()[0].id;
+    assert_eq!(restored, id);
+
+    // Sync replaces that drawing before the bars arrive.
+    assert!(source.drawing_set_points(id, r#"[{"logical":7,"price":11}]"#));
+    assert!(peer.apply_drawing_sync_payload_json(&source.drawing_sync_payload_json("a").unwrap()));
+    let times = (0..10).map(|i| (i * 3600) as f64).collect::<Vec<_>>();
+    let values = [11.0; 10];
+    peer.set_series_data(0, &times, &values, &values, &values, &values)
+        .unwrap();
+    assert_eq!(peer.drawing(id).unwrap().points[0].logical, 7.0);
+}

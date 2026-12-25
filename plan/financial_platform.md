@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-25. Start at **E09.1** for drawing identity.
+Updated 2026-12-25. Start at **E09.2** for committed drawing events.
 
 ### Maintainer decisions recorded
 
@@ -30,7 +30,7 @@ Updated 2026-12-25. Start at **E09.1** for drawing identity.
 | E06 | P0 | SDK contract and lifecycle | **Complete** | Discoverable study/transform catalogs, structured errors, disposal/leak tracking, separate Canvas2D/WebGPU verification & telemetry |
 | E07 | P1 | Native study catalog and binding lifecycle | **Complete** | Standard build; rich catalog metadata, parameter updates/remapping, Wave 1 (7) + Wave 2 (15) studies, study-on-study & cycle rejection, formula/tolerance docs |
 | E08 | P1 | Comparison and scale semantics | **Complete** | Multi-instrument alignment (exact/gap/carry-forward), raw/percentage/indexed-to-100 anchors, baselines, log nonpositive handling, 24/7 vs. equity |
-| E09 | P1 | Drawing identity, edits and synchronization | **Pending** | Persistent IDs/restore mapping, unified committed change events separate from drag previews, prepend/interval/sync/migration tests |
+| E09 | P1 | Drawing identity, edits and synchronization | **In progress** | Persistent IDs/restore mapping, unified committed change events separate from drag previews, prepend/interval/sync/migration tests |
 | E10 | P1 | Additional financial presentation modes | **Pending** | Verify HLC/high-low/columns, fill hollow-candle previous-close color + open/close fill semantics, markers/host-overlay event lanes |
 | P2 | P2 | Optional specialist work | **Optional** | Trade-driven financial range bars, volume-width candles, non-time transform gap fixtures, measured footprint/TPO bottlenecks |
 
@@ -307,7 +307,7 @@ Not checked: a real screen reader, WebGPU and GPUI comparison captures, and hard
 
 | Batch | Status | Deliverable and verification |
 | --- | --- | --- |
-| E09.1 | Pending | Trace identity through CRUD, export, restore and clipboard cloning. Supply persistent IDs or a mapping if needed. |
+| E09.1 | Complete | Ids are chart-local, allocated upward and kept by edits, undo, redo, state restore and drawing sync; paste and clone assign new ids in source order, and a drawings-document import returns the old-to-new mapping. Fixed two sync defects: a payload could rewind the id counter so a new drawing took a removed id, and anchors still pending from a restore overwrote synced positions. |
 | E09.2 | Pending | Emit committed create, move, edit and delete events. Verify affected IDs, revision and source without drag previews. |
 | E09.3 | Pending | Extend the same events to groups, visibility, locks and selection. Check group visibility. |
 | E09.4 | Pending | Verify undo, redo and import events, old payload migration and legacy names. |

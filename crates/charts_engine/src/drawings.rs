@@ -5831,7 +5831,7 @@ impl ChartEngine {
                 return false;
             }
             let id = item.id.unwrap_or(0);
-            if id == 0 {
+            if id == 0 || id == u32::MAX {
                 return false;
             }
             let mut drawing = Drawing::new(id, item.kind, item.pane_index, item.points);
@@ -5855,13 +5855,15 @@ impl ChartEngine {
             staged.push(drawing);
         }
         self.drawings = staged;
+        // Never rewind: a host may still hold the id of a drawing this payload removed.
         self.next_drawing_id = self
             .drawings
             .iter()
-            .map(|drawing| drawing.id)
-            .max()
-            .unwrap_or(0)
-            .saturating_add(1);
+            .map(|drawing| drawing.id + 1)
+            .fold(self.next_drawing_id, DrawingId::max);
+        // Anchors still waiting from a restore belong to the replaced drawings.
+        self.drawing_anchor_times.clear();
+        self.drawing_time_anchors.clear();
         self.drawing_sync_source = payload.source;
         self.drawing_sync_revision = payload.revision;
         self.selected_drawing = None;

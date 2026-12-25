@@ -40,6 +40,16 @@ chart.timeScale().fitContent();
 
 Give the chart container an explicit CSS width and height; the chart canvases fill it.
 
+## Drawing identity
+
+A drawing's `id` is a stable reference for its chart. Edits, undo and redo keep it,
+`export_state` / `import_state` restore it, and `apply_drawing_sync_payload` carries it
+to the receiving chart. A chart does not hand out a removed id again. A chart restored
+from state continues after the highest restored id, so drop references to removed
+drawings when you save.
+`paste_drawings` and `clone_drawing` create new drawings with new ids, returned in the
+order of the copied drawings.
+
 ## Replay and retained history
 
 With the Quick Start candles, try this in either build. Candle times use UTC seconds and the
