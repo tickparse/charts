@@ -74,5 +74,8 @@ workspace = true
 # Optimization level: `-Oz` stays because package size is a product metric. Evaluate any future
 # change with the versioned release artifact and browser scenarios under `benchmarks/`, preserving
 # the tradeoff as raw evidence instead of a handwritten performance claim.
+#
+# A second `-Oz` pass recovers about 3.3 KB of standard-build Brotli after the first one. It changes no
+# memory or trap semantics, and 1M-bar load and pan benchmarks matched a single pass.
 [package.metadata.wasm-pack.profile.release]
-wasm-opt = ["-Oz", "--enable-mutable-globals", "--enable-nontrapping-float-to-int", "--enable-bulk-memory", "--enable-sign-ext", "--enable-simd"]
+wasm-opt = ["-Oz", "-Oz", "--enable-mutable-globals", "--enable-nontrapping-float-to-int", "--enable-bulk-memory", "--enable-sign-ext", "--enable-simd"]

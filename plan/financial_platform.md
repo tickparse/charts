@@ -208,6 +208,7 @@ Each study row delivers one working standard-build study, including its catalog 
 | E07.15 | Complete | Wave 2 · `hma` nests two bounded WMA passes on the price pane, with catalog warm-up `period + round(sqrt(period)) - 1`. Hand vectors, append, correction, replay, edit and restore pass at 1e-10. Standard WASM is 5,296,449 raw and 1,312,959 Brotli bytes, leaving 4,041 Brotli bytes under v7. |
 | E07.16 | Complete | Wave 2 · `dema` is `2 x EMA - EMA(EMA)` with both layers in one checkpoint history, on the price pane. Missing closes are skipped. Hand vectors, append, correction, replay, edit and restore pass at 1e-10. Standard WASM is 5,300,150 raw and 1,313,821 Brotli bytes, leaving 3,179 Brotli bytes under v7. |
 | E07.17 | Complete | Wave 2 · `tema` is `3 x EMA - 3 x EMA(EMA) + EMA(EMA(EMA))`, sharing one layered runtime with DEMA. Missing closes are skipped. Hand vectors, append, correction, replay, edit and restore pass at 1e-10. Standard WASM is 5,302,697 raw and 1,313,693 Brotli bytes, leaving 3,307 Brotli bytes under v7. |
+| E07.18a | Complete | A second `wasm-opt -Oz` pass lowers standard WASM Brotli from 1,313,693 to 1,310,394 bytes (raw 5,300,945), leaving 6,606 under v7. 1M-bar load and pan benchmarks showed no regression against a single pass. |
 | E07.18 | Pending | Wave 2 · VWMA |
 | E07.19 | Pending | Wave 2 · Supertrend |
 | E07.20 | Pending | Wave 2 · Ichimoku |

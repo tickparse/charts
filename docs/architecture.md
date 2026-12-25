@@ -26,9 +26,10 @@ Host API and market data
 Browser hosts enter through `packages/charts`, which translates the supported public TypeScript API into typed arrays and WebAssembly calls. Rust hosts use the `charts_engine` crate directly and select a renderer crate. Every Rust crate is repository-only (`publish = false`): hosts such as Tickparse consume them through pinned Git revisions or local paths, and nothing is published to crates.io. The workspace builds as Rust edition 2024 with the toolchain pinned in `rust-toolchain.toml`; its `rust-version` is the minimum Rust a consuming host must use. The optional GPUI executor tracks a reviewed commit of the standalone `zed-industries/gpui` workspace. Rendering backends consume prepared frame data; they do not own chart semantics.
 
 The published package builds the complete WASM graph with Cargo release optimization level `z`,
-then runs wasm-opt `-Oz`. Native release builds retain optimization level 3. Benchmark provenance
-records the applicable Rust optimization level so size-oriented WASM results are not compared as
-if they came from the native throughput profile.
+then runs two wasm-opt `-Oz` passes; the second recovers Brotli bytes under the standard ceiling.
+Native release builds retain optimization level 3. Benchmark provenance records the applicable Rust
+optimization level so size-oriented WASM results are not compared as if they came from the native
+throughput profile.
 
 The web demo exposes the built-in indicators (SMA, EMA, the multi-timeframe EMA wrapper, RSI, Stochastic, ADX, WMA, RMA, HMA, DEMA, TEMA, MACD, Bollinger Bands, ATR, Volume, session VWAP, and Volume Profile) in a categorized, searchable Indicators catalog alongside interactive Sessions / Killzones controls supporting any IANA time zone and editable `HH:MM` ranges. Entries create their engine bindings on demand and remove all owned outputs and synthetic volume dependencies when cleared. Every other study is authored as an platform script (or a custom study) on the platform side and arrives through the custom-study or external-study channels.
 

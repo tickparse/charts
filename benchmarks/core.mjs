@@ -49,7 +49,7 @@ export async function build_provenance(kind = "package") {
     package_lock_sha256: createHash("sha256").update(lock).digest("hex"),
     cargo_lock_sha256: createHash("sha256").update(cargo_lock).digest("hex"),
     rust_opt_level: native ? "3" : "z",
-    wasm_opt_args: native ? [] : ["-Oz", "--enable-mutable-globals", "--enable-nontrapping-float-to-int", "--enable-bulk-memory", "--enable-sign-ext", "--enable-simd"],
+    wasm_opt_args: native ? [] : ["-Oz", "-Oz", "--enable-mutable-globals", "--enable-nontrapping-float-to-int", "--enable-bulk-memory", "--enable-sign-ext", "--enable-simd"],
   };
 }
 
