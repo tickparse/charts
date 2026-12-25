@@ -53,6 +53,35 @@ pub fn hma_warm_up_bars(period: usize) -> usize {
     period.saturating_add(hma_smooth(period).saturating_sub(1))
 }
 
+/// Volume-weighted mean of one window. Negative or missing volume weighs nothing, and a window
+/// without traded volume or with a price gap yields NaN.
+fn vwma_window(prices: &[f64], volumes: &[f64]) -> f64 {
+    let (mut weighted, mut total) = (0.0, 0.0);
+    for (price, volume) in prices.iter().zip(volumes) {
+        let volume = volume.max(0.0);
+        weighted += price * volume;
+        total += volume;
+    }
+    weighted / total
+}
+
+/// Volume-weighted moving average through the shortest input column.
+pub fn vwma(values: &[f64], volumes: &[f64], period: usize) -> Vec<Option<f64>> {
+    let n = values.len().min(volumes.len());
+    let mut out = vec![None; n];
+    if period > 0 {
+        for (start, (window, weights)) in values[..n]
+            .windows(period)
+            .zip(volumes[..n].windows(period))
+            .enumerate()
+        {
+            let value = vwma_window(window, weights);
+            out[start + period - 1] = value.is_finite().then_some(value);
+        }
+    }
+    out
+}
+
 /// Rows the Hull average smooths over, `round(sqrt(period))`.
 fn hma_smooth(period: usize) -> usize {
     (period as f64).sqrt().round() as usize
@@ -842,6 +871,9 @@ enum IncrementalKind {
     Wma {
         period: usize,
     },
+    Vwma {
+        period: usize,
+    },
     Hma {
         period: usize,
     },
@@ -901,6 +933,11 @@ impl IncrementalState {
 
     pub fn wma(period: usize) -> Self {
         Self::new(IncrementalKind::Wma { period }, 1)
+    }
+
+    /// See [`vwma`] for the conventions.
+    pub fn vwma(period: usize) -> Self {
+        Self::new(IncrementalKind::Vwma { period }, 1)
     }
 
     /// See [`hma`] for the conventions.
@@ -1071,6 +1108,7 @@ impl IncrementalState {
             IncrementalKind::Sma { .. }
             | IncrementalKind::Wma { .. }
             | IncrementalKind::Hma { .. }
+            | IncrementalKind::Vwma { .. }
             | IncrementalKind::Bollinger { .. }
             | IncrementalKind::Stochastic { .. } => 0,
             IncrementalKind::Ema { state, .. } => state.bytes(),
@@ -1157,6 +1195,17 @@ impl IncrementalState {
                 self.last_work_rows = n - start;
                 for row in start..n {
                     self.outputs[0].push(wma_window(&input.close[row + 1 - *period..=row]));
+                }
+            }
+            IncrementalKind::Vwma { period } => {
+                let start = self.output_from[0];
+                self.last_work_rows = n - start;
+                for row in start..n {
+                    let window = row + 1 - *period..=row;
+                    self.outputs[0].push(vwma_window(
+                        &input.close[window.clone()],
+                        &input.volume[window],
+                    ));
                 }
             }
             IncrementalKind::Hma { period } => {
@@ -1325,6 +1374,7 @@ fn output_starts(kind: &IncrementalKind) -> [usize; MAX_OUTPUTS] {
     match kind {
         IncrementalKind::Sma { period }
         | IncrementalKind::Wma { period }
+        | IncrementalKind::Vwma { period }
         | IncrementalKind::Ema { period, .. }
         | IncrementalKind::Atr { period, .. } => [period.saturating_sub(1), 0, 0, 0, 0],
         IncrementalKind::Hma { period } => {
@@ -1652,6 +1702,47 @@ mod tests {
                 for (value, expected) in state.output(slot).iter().zip(&line[start..]) {
                     assert_eq!(Some(value.to_bits()), expected.map(f64::to_bits));
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn vwma_weights_by_volume_and_repairs_match_a_full_run() {
+        let values = [1., 2., 4., 7., 11.];
+        let volumes = [1., 3., 1., 2., 2.];
+        let out = vwma(&values, &volumes, 2);
+        assert_eq!(out, [None, Some(1.75), Some(2.5), Some(6.), Some(9.)]);
+        // No traded volume, or a price gap, leaves the window blank.
+        let quiet = vwma(&values, &[0., 0., -5., f64::NAN, 2.], 2);
+        assert_eq!(quiet, [None, None, None, None, Some(11.)]);
+        assert_eq!(vwma(&[1., f64::NAN], &[1., 0.], 2), [None, None]);
+        assert!(vwma(&values, &volumes, 0).iter().all(Option::is_none));
+
+        let rows = 500;
+        let mut close = (0..rows)
+            .map(|row| 100. + (row % 23) as f64)
+            .collect::<Vec<_>>();
+        let volume = (0..rows).map(|row| (row % 7) as f64).collect::<Vec<_>>();
+        let times = (0..rows as i64).collect::<Vec<_>>();
+        let mut state = IncrementalState::vwma(14);
+        for from in [0, rows - 1, 250] {
+            close[from] += 9.;
+            state.rebuild_from(
+                IndicatorInput {
+                    times: &times,
+                    open: &close,
+                    high: &close,
+                    low: &close,
+                    close: &close,
+                    volume: &volume,
+                },
+                from,
+            );
+            let start = state.output_from(0);
+            assert_eq!(state.output(0).len(), rows - start);
+            let full = vwma(&close, &volume, 14);
+            for (value, expected) in state.output(0).iter().zip(&full[start..]) {
+                assert_eq!(Some(value.to_bits()), expected.map(f64::to_bits));
             }
         }
     }

@@ -716,6 +716,71 @@ test("E07.16 DEMA seeds both layers and repairs, replays, edits and restores", a
   close(result.restored, result.edited);
 });
 
+test("E07.18 VWMA follows price and volume corrections, replay, edits and restore", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const host = document.createElement("div");
+    host.style.cssText = "width:600px;height:400px";
+    document.body.append(host);
+    const chart = await create_chart(host, { backend: "canvas2d" });
+    try {
+      const at = (value, i) => ({ time: 1_700_000_000 + i * 60, value });
+      const rows = [1, 2, 4, 7, 11].map(at);
+      const volumes = [1, 3, 1, 2, 2].map(at);
+      const price = chart.add_series("line");
+      const volume = chart.add_series("histogram");
+      price.set_data(rows.slice(0, 4));
+      volume.set_data(volumes.slice(0, 4));
+      let missing;
+      try {
+        chart.add_indicator(price, "vwma", { period: 2 });
+      } catch (error) {
+        missing = error.code;
+      }
+      const [line] = chart.add_indicator(price, "vwma", { period: 2, volume_source: volume });
+      const id = line.indicator_info().binding_id;
+      const read = () => line.data().map(row => row.value);
+      price.update(rows[4]);
+      volume.update(volumes[4]);
+      const appended = read();
+      price.update({ ...rows[2], value: 10 });
+      volume.update({ ...volumes[2], value: 3 });
+      const corrected = read();
+      chart.set_replay_clock_micros(rows[3].time * 1e6);
+      const replay = read();
+      chart.set_replay_clock_micros(null);
+      chart.update_indicator(id, { period: 1 });
+      const edited = read();
+      const state = chart.export_state();
+      const pane = line.pane_index();
+      chart.remove_indicator_binding(id);
+      chart.import_state(state);
+      const restored = chart.series_order().filter(series => series.indicator_info())[0]
+        .data().map(row => row.value);
+      return { missing, appended, corrected, replay, edited, restored, pane,
+        catalog: chart.indicator_schema("vwma").catalog };
+    } finally {
+      chart.remove();
+      host.remove();
+    }
+  });
+  const close = (actual, expected) => {
+    expect(actual.length).toBe(expected.length);
+    actual.forEach((value, i) => expect(value).toBeCloseTo(expected[i], 10));
+  };
+  expect(result.missing).toBe("invalid_options");
+  expect(result.pane).toBe(0);
+  expect(result.catalog.requires_volume).toBe(true);
+  expect(result.catalog.plots.map(plot => plot.warm_up_bars)).toEqual([14]);
+  close(result.appended, [1.75, 2.5, 6, 9]);
+  close(result.corrected, [1.75, 6, 8.8, 9]);
+  close(result.replay, [1.75, 6, 8.8]);
+  close(result.edited, [1, 2, 10, 7, 11]);
+  close(result.restored, result.edited);
+});
+
 test("E07.17 TEMA seeds all three layers and repairs, replays, edits and restores", async ({ page }) => {
   await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
   await wait_for_chart(page);

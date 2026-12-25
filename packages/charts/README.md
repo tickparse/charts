@@ -285,6 +285,17 @@ const [tema] = chart.add_indicator(price, "tema", { period: 14 })
 It is `3 x EMA - 3 x EMA(EMA) + EMA(EMA(EMA))`, so the first value needs
 `3 x period - 2` rows. Whitespace and tolerance follow the double average.
 
+Both builds provide the volume-weighted moving average on the price pane. It
+needs a live volume series.
+
+```ts
+const [vwma] = chart.add_indicator(price, "vwma", { period: 14, volume_source: volume })
+```
+
+It is the sum of `price x volume` over `period` rows divided by their volume.
+Missing or negative volume weighs nothing. A window with no traded volume or with
+a price gap is blank. Reference vectors use a tolerance of 1e-10 price units.
+
 ## React Example
 
 ```tsx

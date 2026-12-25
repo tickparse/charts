@@ -2367,6 +2367,7 @@ const indicator_categories = [
       ["hma", "HMA · Hull moving average (14)", false, () => chart.add_indicator(main, "hma")],
       ["dema", "DEMA · Double exponential moving average (14)", false, () => chart.add_indicator(main, "dema")],
       ["tema", "TEMA · Triple exponential moving average (14)", false, () => chart.add_indicator(main, "tema")],
+      ["vwma", "VWMA · Volume-weighted moving average (14)", true, (volume) => chart.add_indicator(main, "vwma", { volume_source: volume })],
     ],
   },
   {

@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-25. Start at **E07.18** for the Wave 2 VWMA study.
+Updated 2026-12-25. Start at **E07.19** for the Wave 2 Supertrend study.
 
 ### Maintainer decisions recorded
 
@@ -209,7 +209,7 @@ Each study row delivers one working standard-build study, including its catalog 
 | E07.16 | Complete | Wave 2 · `dema` is `2 x EMA - EMA(EMA)` with both layers in one checkpoint history, on the price pane. Missing closes are skipped. Hand vectors, append, correction, replay, edit and restore pass at 1e-10. Standard WASM is 5,300,150 raw and 1,313,821 Brotli bytes, leaving 3,179 Brotli bytes under v7. |
 | E07.17 | Complete | Wave 2 · `tema` is `3 x EMA - 3 x EMA(EMA) + EMA(EMA(EMA))`, sharing one layered runtime with DEMA. Missing closes are skipped. Hand vectors, append, correction, replay, edit and restore pass at 1e-10. Standard WASM is 5,302,697 raw and 1,313,693 Brotli bytes, leaving 3,307 Brotli bytes under v7. |
 | E07.18a | Complete | A second `wasm-opt -Oz` pass lowers standard WASM Brotli from 1,313,693 to 1,310,394 bytes (raw 5,300,945), leaving 6,606 under v7. 1M-bar load and pan benchmarks showed no regression against a single pass. |
-| E07.18 | Pending | Wave 2 · VWMA |
+| E07.18 | Complete | Wave 2 · `vwma` weights each window by a live volume series on the price pane. Missing or negative volume weighs nothing; a window without traded volume or with a price gap is blank. Price and volume corrections, append, replay, edit and restore pass at 1e-10. Standard WASM is 5,304,022 raw and 1,309,502 Brotli bytes, leaving 7,498 Brotli bytes under v7. |
 | E07.19 | Pending | Wave 2 · Supertrend |
 | E07.20 | Pending | Wave 2 · Ichimoku |
 | E07.21 | Pending | Wave 2 · OBV |

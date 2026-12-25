@@ -35,7 +35,7 @@ const BAR_SECONDS: f64 = 60.0;
 const SPARSE_VOLUME_STRIDE: usize = 10;
 const CUSTOM_TYPE: &str = "perf.close";
 /// `IndicatorKind` variants, including `Custom`.
-const VARIANTS: usize = 16;
+const VARIANTS: usize = 17;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Volume {
@@ -62,7 +62,9 @@ pub struct CaseTiming {
 fn uses_volume(kind: &IndicatorKind) -> bool {
     matches!(
         kind,
-        IndicatorKind::Volume { .. } | IndicatorKind::SessionVwap { .. }
+        IndicatorKind::Volume { .. }
+            | IndicatorKind::SessionVwap { .. }
+            | IndicatorKind::Vwma { .. }
     )
 }
 
@@ -86,6 +88,7 @@ fn variant_slot(kind: &IndicatorKind) -> usize {
         IndicatorKind::Hma { .. } => 13,
         IndicatorKind::Dema { .. } => 14,
         IndicatorKind::Tema { .. } => 15,
+        IndicatorKind::Vwma { .. } => 16,
     }
 }
 
