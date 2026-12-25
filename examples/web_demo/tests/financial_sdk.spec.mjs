@@ -609,6 +609,39 @@ test("E07.9 ATR counts overnight gaps and repairs the following true range", asy
   expect(result.restored).toEqual(result.edited);
 });
 
+test("E07.10a anchored and periodic VWAP retain small weighted spreads", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(() => {
+    const chart = window.__chart;
+    const price = chart.add_series("candlestick");
+    const volume = chart.add_series("histogram");
+    const source = { kind: "candles", price_series: price.id, volume_series: volume.id };
+    const start = 1_700_000_000;
+    const times = [start, start + 60, start + 120, start + 180];
+    price.set_data([0, 100, 2, 7].map((offset, i) => {
+      const close = 1e12 + offset;
+      return { time: times[i], open: close, high: close, low: close, close };
+    }));
+    volume.set_data([1, 0, 3, 1].map((value, i) => ({ time: times[i], value })));
+    const anchored = chart.anchored_vwap(source, start * 1e6, times[3] * 1e6, 2);
+    const periodic = chart.periodic_vwap({ source, boundaries: [
+      { startTime: start, endTime: times[3], sessionId: 1 },
+      { startTime: times[3], endTime: start + 240, sessionId: 2 },
+    ], bandMultiplier: 2 });
+    return { anchored, periodic };
+  });
+  expect(result.anchored).toHaveLength(2);
+  expect(result.periodic[0].points).toEqual(result.anchored);
+  const mean = 1e12 + 1.5;
+  expect(result.anchored[1]).toMatchObject({
+    vwap: mean, upperBand: mean + Math.sqrt(3), lowerBand: mean - Math.sqrt(3),
+  });
+  expect(result.periodic[1].points[0]).toMatchObject({
+    vwap: 1e12 + 7, upperBand: 1e12 + 7, lowerBand: 1e12 + 7,
+  });
+});
+
 test("E06.2 rejected financial commands preserve state and emit no changes", async ({ page }) => {
   await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
   await wait_for_chart(page);

@@ -934,6 +934,11 @@ final fixed price grid; this keeps historical levels comparable as the candle ra
 remains an OHLCV approximation. Period queries retain detailed developing history within their own
 aggregate limit; ordinary frame construction omits that history when the paths are hidden.
 
+For anchored and periodic VWAP, `charts_engine::profiles` selects trade or candle inputs
+and starts a fresh `charts_indicators::VwapState` per anchor or calendar group. It uses
+a weighted Welford update relative to the first traded price for the mean and population
+variance. Nonpositive volume and nonfinite samples contribute no point or weight.
+
 Fixed-range profile, anchored profile and anchored VWAP drawing kinds lower their geometry into the
 common ordered frame; the browser drawing-kind map uses the same wire IDs as the engine tool
 catalog. The engine resolves each drawing's source itself (`profile_drawings.rs`): an explicit

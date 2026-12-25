@@ -1102,26 +1102,21 @@ impl ChartEngine {
             let end_time = segments[segments.len() - 1].end_time;
             let start_micros = start_time * 1_000_000;
             let end_micros = end_time * 1_000_000;
-            let mut weighted = 0.0;
-            let mut weight = 0.0;
-            let mut weighted_square = 0.0;
+            let mut state = charts_indicators::VwapState::default();
             let mut points = Vec::new();
             let mut push =
                 |timestamp_micros: i64, price: f64, volume: f64| -> Result<(), ProfileError> {
-                    if price.is_finite() && volume.is_finite() && volume > 0.0 {
+                    if let Some([vwap, upper_band, lower_band]) =
+                        state.step(price, volume, request.band_multiplier)
+                    {
                         if total_points >= MAX_PROFILE_DEVELOPING_POINTS {
                             return Err(ProfileError::LimitExceeded);
                         }
-                        weighted += price * volume;
-                        weighted_square += price * price * volume;
-                        weight += volume;
-                        let vwap = weighted / weight;
-                        let deviation = (weighted_square / weight - vwap * vwap).max(0.0).sqrt();
                         points.push(AnchoredVwapPoint {
                             timestamp_micros,
                             vwap,
-                            upper_band: vwap + deviation * request.band_multiplier,
-                            lower_band: vwap - deviation * request.band_multiplier,
+                            upper_band,
+                            lower_band,
                         });
                         total_points += 1;
                     }
@@ -1199,22 +1194,16 @@ impl ChartEngine {
             return Err(ProfileError::InvalidRequest);
         }
         self.validate_profile_source(source)?;
-        let mut weighted = 0.0;
-        let mut weight = 0.0;
-        let mut weighted_square = 0.0;
+        let mut state = charts_indicators::VwapState::default();
         let mut output = Vec::new();
         let mut push = |timestamp_micros: i64, price: f64, volume: f64| {
-            if price.is_finite() && volume.is_finite() && volume > 0.0 {
-                weighted += price * volume;
-                weighted_square += price * price * volume;
-                weight += volume;
-                let vwap = weighted / weight;
-                let deviation = (weighted_square / weight - vwap * vwap).max(0.0).sqrt();
+            if let Some([vwap, upper_band, lower_band]) = state.step(price, volume, band_multiplier)
+            {
                 output.push(AnchoredVwapPoint {
                     timestamp_micros,
                     vwap,
-                    upper_band: vwap + deviation * band_multiplier,
-                    lower_band: vwap - deviation * band_multiplier,
+                    upper_band,
+                    lower_band,
                 });
             }
         };

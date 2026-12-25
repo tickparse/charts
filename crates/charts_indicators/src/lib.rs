@@ -193,6 +193,37 @@ fn ema_step(state: &mut EmaState, sample: f64, period: usize) -> Option<f64> {
     }
 }
 
+/// Running volume-weighted mean and population variance for one anchor or session.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct VwapState {
+    origin: f64,
+    weight: f64,
+    mean_offset: f64,
+    m2: f64,
+}
+
+impl VwapState {
+    /// Return VWAP, upper and lower bands. Untraded rows leave the state untouched.
+    pub fn step(&mut self, price: f64, volume: f64, multiplier: f64) -> Option<[f64; 3]> {
+        if !price.is_finite() || !volume.is_finite() || volume <= 0.0 {
+            return None;
+        }
+        if self.weight == 0.0 {
+            self.origin = price;
+        }
+        // Weighted Welford update relative to the first traded price. This avoids
+        // subtracting two nearly equal squared prices when the spread is small.
+        let offset = price - self.origin;
+        let delta = offset - self.mean_offset;
+        self.weight += volume;
+        self.mean_offset += delta * (volume / self.weight);
+        self.m2 += volume * delta * (offset - self.mean_offset);
+        let mean = self.origin + self.mean_offset;
+        let width = (self.m2 / self.weight).max(0.0).sqrt() * multiplier;
+        Some([mean, mean + width, mean - width])
+    }
+}
+
 /// Wilder ATR shared by the study and ATR-sized Renko. Use one period per state.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AtrState {
@@ -832,6 +863,27 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn weighted_vwap_preserves_small_spreads_and_ignores_untraded_rows() {
+        let mut state = VwapState::default();
+        let base = 1e12;
+        assert_eq!(state.step(base, 0., 2.), None);
+        assert_eq!(state.step(base, 1., 2.), Some([base; 3]));
+        assert_eq!(state.step(base + 100., -1., 2.), None);
+        assert_eq!(state.step(f64::NAN, 2., 2.), None);
+        let mean = base + 1.5;
+        let width = 3_f64.sqrt();
+        assert_eq!(
+            state.step(base + 2., 3., 2.),
+            Some([mean, mean + width, mean - width])
+        );
+        // Weights 1, 3, 2 at offsets 0, 2, 3 give mean 2 and variance 1.
+        assert_eq!(
+            state.step(base + 3., 2., 1.),
+            Some([base + 2., base + 3., base + 1.])
+        );
     }
 
     #[test]
