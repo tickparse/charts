@@ -376,6 +376,17 @@ The value is `-100 x (highest high - close) / (highest high - lowest low)` over
 flat window reads -50, and a window with a price gap is blank. The first value is
 at row `period - 1`. Reference vectors use a tolerance of 1e-10.
 
+Both builds provide the rate of change in its own pane with a zero line.
+
+```ts
+const [roc] = chart.add_indicator(price, "roc", { period: 14 })
+```
+
+The value is `100 x (value - earlier) / earlier`, where `earlier` is the selected
+source `period` rows back. It is blank when either row is missing or `earlier` is
+zero. The first value is at row `period`. Reference vectors use a tolerance of
+1e-10.
+
 ## React Example
 
 ```tsx

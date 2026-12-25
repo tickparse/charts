@@ -1954,3 +1954,59 @@ test("E07.24 Williams %R places the close in its range through corrections, repl
   close(result.edited, [0, -100]);
   close(result.restored, result.edited);
 });
+
+test("E07.25 ROC compares with the earlier close through corrections, replay, edits and restore", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const host = document.createElement("div");
+    host.style.cssText = "width:600px;height:400px";
+    document.body.append(host);
+    const chart = await create_chart(host, { backend: "canvas2d" });
+    try {
+      const at = (i) => 1_700_000_000 + i * 60;
+      const rows = [10, 12, 11, 15, 9].map((close, i) =>
+        ({ time: at(i), open: close, high: close, low: close, close }));
+      const price = chart.add_series("candlestick");
+      price.set_data(rows.slice(0, 4));
+      const [line] = chart.add_indicator(price, "roc", { period: 2 });
+      const id = line.indicator_info().binding_id;
+      const read = () => line.data().map(row => row.value);
+      price.update(rows[4]);
+      const appended = read();
+      price.update({ ...rows[4], high: 22, low: 22, close: 22 });
+      const corrected = read();
+      price.update(rows[4]);
+      chart.set_replay_clock_micros(at(3) * 1e6);
+      const replay = read();
+      chart.set_replay_clock_micros(null);
+      chart.update_indicator(id, { period: 4 });
+      const edited = read();
+      const state = chart.export_state();
+      const pane = line.pane_index();
+      chart.remove_indicator_binding(id);
+      chart.import_state(state);
+      const restored = chart.series_order().filter(series => series.indicator_info())[0]
+        .data().map(row => row.value);
+      return { appended, corrected, replay, edited, restored, pane,
+        catalog: chart.indicator_schema("roc").catalog };
+    } finally {
+      chart.remove();
+      host.remove();
+    }
+  });
+  const close = (actual, expected) => {
+    expect(actual.length).toBe(expected.length);
+    actual.forEach((value, i) => expect(value).toBeCloseTo(expected[i], 10));
+  };
+  expect(result.pane).toBeGreaterThan(0);
+  expect(result.catalog.requires_volume).toBe(false);
+  expect(result.catalog.plots.map(plot => plot.warm_up_bars)).toEqual([15]);
+  expect(result.catalog.levels).toEqual([0]);
+  close(result.appended, [10, 25, -200 / 11]);
+  close(result.corrected, [10, 25, 100]);
+  close(result.replay, [10, 25]);
+  close(result.edited, [-10]);
+  close(result.restored, result.edited);
+});

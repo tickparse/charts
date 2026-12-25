@@ -125,7 +125,7 @@ try {
     assert.equal(mod.build_variant(), variant, `${variant}: engine reports the wrong build`);
     assert.deepEqual(mod.financial_capabilities(), {
       variant,
-      studies: ["sma", "ema", "volume", "rsi", "macd", "bollinger", "atr", "session_vwap", "stochastic", "adx", "wma", "rma", "hma", "dema", "tema", "vwma", "supertrend", "ichimoku", "obv", "mfi", "cci", "williams_r"],
+      studies: ["sma", "ema", "volume", "rsi", "macd", "bollinger", "atr", "session_vwap", "stochastic", "adx", "wma", "rma", "hma", "dema", "tema", "vwma", "supertrend", "ichimoku", "obv", "mfi", "cci", "williams_r", "roc"],
       transforms: ["renko_fixed", "renko_atr", "line_break", "kagi", "point_and_figure"],
     });
 

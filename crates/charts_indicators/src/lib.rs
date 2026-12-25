@@ -172,6 +172,30 @@ pub fn williams_r(high: &[f64], low: &[f64], close: &[f64], period: usize) -> Ve
         .collect()
 }
 
+/// Percent change of the value at `row` from the one `period` rows earlier. NaN before that row
+/// exists, when either value is missing, or when the earlier one is zero.
+fn roc_at(values: &[f64], row: usize, period: usize) -> f64 {
+    let Some(start) = row.checked_sub(period).filter(|_| period > 0) else {
+        return f64::NAN;
+    };
+    let base = values[start];
+    if base == 0.0 {
+        f64::NAN
+    } else {
+        100.0 * (values[row] - base) / base
+    }
+}
+
+/// Rate of change in percent over `period` rows. See [`roc_at`] for the blank cases.
+pub fn roc(values: &[f64], period: usize) -> Vec<Option<f64>> {
+    (0..values.len())
+        .map(|row| {
+            let value = roc_at(values, row, period);
+            value.is_finite().then_some(value)
+        })
+        .collect()
+}
+
 /// Rows the Hull average smooths over, `round(sqrt(period))`.
 fn hma_smooth(period: usize) -> usize {
     (period as f64).sqrt().round() as usize
@@ -1154,6 +1178,9 @@ enum IncrementalKind {
     WilliamsR {
         period: usize,
     },
+    Roc {
+        period: usize,
+    },
     Hma {
         period: usize,
     },
@@ -1233,6 +1260,11 @@ impl IncrementalState {
     /// See [`williams_r`] for the conventions.
     pub fn williams_r(period: usize) -> Self {
         Self::new(IncrementalKind::WilliamsR { period }, 1)
+    }
+
+    /// See [`roc`] for the conventions.
+    pub fn roc(period: usize) -> Self {
+        Self::new(IncrementalKind::Roc { period }, 1)
     }
 
     /// See [`hma`] for the conventions.
@@ -1435,6 +1467,7 @@ impl IncrementalState {
             | IncrementalKind::Mfi { .. }
             | IncrementalKind::Cci { .. }
             | IncrementalKind::WilliamsR { .. }
+            | IncrementalKind::Roc { .. }
             | IncrementalKind::Bollinger { .. }
             | IncrementalKind::Stochastic { .. }
             | IncrementalKind::Ichimoku { .. } => 0,
@@ -1579,6 +1612,13 @@ impl IncrementalState {
                 let (high, low, close) = (&input.high[..n], &input.low[..n], &input.close[..n]);
                 for row in start..n {
                     self.outputs[0].push(raw_stochastic(high, low, close, row, *period) - 100.0);
+                }
+            }
+            IncrementalKind::Roc { period } => {
+                let start = self.output_from[0];
+                self.last_work_rows = n - start;
+                for row in start..n {
+                    self.outputs[0].push(roc_at(&input.close[..n], row, *period));
                 }
             }
             IncrementalKind::Hma { period } => {
@@ -1784,6 +1824,7 @@ fn output_starts(kind: &IncrementalKind) -> [usize; MAX_OUTPUTS] {
         IncrementalKind::Obv { .. } => [0; MAX_OUTPUTS],
         // The first money flow needs the bar before it.
         IncrementalKind::Mfi { period } => [*period, 0, 0, 0, 0],
+        IncrementalKind::Roc { period } => [*period, 0, 0, 0, 0],
         IncrementalKind::Ichimoku {
             periods: [conversion, base, span],
         } => {
@@ -2486,6 +2527,45 @@ mod tests {
                 from,
             );
             let full = williams_r(&close, &close, &close, 14);
+            let start = state.output_from(0);
+            assert_eq!(state.output(0).len(), rows - start);
+            for (value, expected) in state.output(0).iter().zip(&full[start..]) {
+                assert_eq!(Some(value.to_bits()), expected.map(f64::to_bits));
+            }
+        }
+    }
+
+    #[test]
+    fn roc_compares_with_the_earlier_row_and_repairs_match_a_full_run() {
+        let values = roc(&[10., 12., 0., 9., 5., f64::NAN, 6.], 2);
+        assert_eq!(values[..2], [None, None]);
+        assert_eq!(values[2], Some(-100.));
+        assert_eq!(values[3], Some(-25.));
+        // A zero base and a missing value are blank; row 6 compares with row 4.
+        assert_eq!(values[4..6], [None, None]);
+        assert!((values[6].unwrap() - 20.).abs() < 1e-10);
+        assert!(roc(&[1., 2.], 0).iter().all(Option::is_none));
+
+        let rows = 300;
+        let mut close = (0..rows)
+            .map(|row| 100. + (row % 23) as f64)
+            .collect::<Vec<_>>();
+        let times = (0..rows as i64).collect::<Vec<_>>();
+        let mut state = IncrementalState::roc(14);
+        for from in [0, rows - 1, 150] {
+            close[from] += 9.;
+            state.rebuild_from(
+                IndicatorInput {
+                    times: &times,
+                    open: &close,
+                    high: &close,
+                    low: &close,
+                    close: &close,
+                    volume: &[],
+                },
+                from,
+            );
+            let full = roc(&close, 14);
             let start = state.output_from(0);
             assert_eq!(state.output(0).len(), rows - start);
             for (value, expected) in state.output(0).iter().zip(&full[start..]) {

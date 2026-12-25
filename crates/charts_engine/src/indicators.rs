@@ -225,6 +225,10 @@ pub enum IndicatorKind {
     WilliamsR {
         period: usize,
     },
+    /// Rate of change of the source in percent, around a zero line.
+    Roc {
+        period: usize,
+    },
     /// ATR-banded trend line, colored by trend direction.
     Supertrend {
         period: usize,
@@ -292,6 +296,7 @@ impl IndicatorKind {
         "mfi",
         "cci",
         "williams_r",
+        "roc",
     ];
 
     /// Whether the study reads a parallel volume series.
@@ -343,7 +348,8 @@ impl IndicatorKind {
             | Self::Vwma { period }
             | Self::Mfi { period }
             | Self::Cci { period }
-            | Self::WilliamsR { period } => (1..=1_000_000).contains(&period),
+            | Self::WilliamsR { period }
+            | Self::Roc { period } => (1..=1_000_000).contains(&period),
             Self::Adx { period } => (1..=1_000_000).contains(&period),
             Self::Supertrend { period, multiplier } => {
                 (1..=1_000_000).contains(&period) && multiplier.is_finite() && multiplier >= 0.0
@@ -404,6 +410,7 @@ impl IndicatorKind {
             "mfi" => Self::Mfi { period },
             "cci" => Self::Cci { period },
             "williams_r" => Self::WilliamsR { period },
+            "roc" => Self::Roc { period },
             "supertrend" => Self::Supertrend {
                 period,
                 multiplier: 3.0,
@@ -969,6 +976,7 @@ fn indicator_default_color(
         | IndicatorKind::Mfi { .. }
         | IndicatorKind::Cci { .. }
         | IndicatorKind::WilliamsR { .. }
+        | IndicatorKind::Roc { .. }
         | IndicatorKind::Rsi { .. }
         | IndicatorKind::Custom { .. } => None,
     }
@@ -1461,6 +1469,7 @@ impl ChartEngine {
                         | IndicatorKind::Mfi { period }
                         | IndicatorKind::Cci { period }
                         | IndicatorKind::WilliamsR { period }
+                        | IndicatorKind::Roc { period }
                         | IndicatorKind::Atr { period }
                         | IndicatorKind::Adx { period }
                         | IndicatorKind::Rsi { period } => (
@@ -1731,6 +1740,19 @@ impl ChartEngine {
                     );
                 }
             }
+            IndicatorKind::Roc { .. } => {
+                if let Some(&id) = ids.first() {
+                    self.place_outputs_in_oscillator_pane(&ids);
+                    self.set_series_reference_lines(
+                        id,
+                        &[SeriesReferenceLine {
+                            value: 0.0,
+                            style: LineStyle::Dotted,
+                            color: None,
+                        }],
+                    );
+                }
+            }
             IndicatorKind::Atr { .. } | IndicatorKind::Adx { .. } | IndicatorKind::Obv => {
                 if !ids.is_empty() {
                     self.place_outputs_in_oscillator_pane(&ids);
@@ -1849,6 +1871,7 @@ impl ChartEngine {
             IndicatorKind::WilliamsR { .. } if exponential.is_none() => {
                 IndicatorKind::WilliamsR { period }
             }
+            IndicatorKind::Roc { .. } if exponential.is_none() => IndicatorKind::Roc { period },
             IndicatorKind::Atr { .. } if exponential.is_none() => IndicatorKind::Atr { period },
             IndicatorKind::Adx { .. } if exponential.is_none() => IndicatorKind::Adx { period },
             IndicatorKind::Supertrend { multiplier, .. } if exponential.is_none() => {
@@ -2044,7 +2067,8 @@ impl ChartEngine {
             | IndicatorKind::Adx { period }
             | IndicatorKind::Rsi { period }
             | IndicatorKind::Cci { period }
-            | IndicatorKind::WilliamsR { period } => parameters.push(integer("period", period)),
+            | IndicatorKind::WilliamsR { period }
+            | IndicatorKind::Roc { period } => parameters.push(integer("period", period)),
             IndicatorKind::Vwma { period } | IndicatorKind::Mfi { period } => {
                 parameters.push(integer("period", period));
                 parameters.push(volume_parameter());
@@ -2169,6 +2193,11 @@ impl ChartEngine {
             IndicatorKind::Cci { period } | IndicatorKind::WilliamsR { period } => {
                 ("momentum", IndicatorPane::Separate, vec![line(period)])
             }
+            IndicatorKind::Roc { period } => (
+                "momentum",
+                IndicatorPane::Separate,
+                vec![line(period.saturating_add(1))],
+            ),
             IndicatorKind::Mfi { period } => (
                 "volume",
                 IndicatorPane::Separate,
@@ -2229,7 +2258,7 @@ impl ChartEngine {
                 requires_volume: kind.requires_volume(),
                 levels: match kind {
                     IndicatorKind::Rsi { .. } => vec![RSI_REGION.lower, RSI_REGION.upper],
-                    IndicatorKind::Macd { .. } => vec![0.0],
+                    IndicatorKind::Macd { .. } | IndicatorKind::Roc { .. } => vec![0.0],
                     IndicatorKind::Stochastic { .. } | IndicatorKind::Mfi { .. } => {
                         vec![STOCHASTIC_REGION.lower, STOCHASTIC_REGION.upper]
                     }
@@ -3170,6 +3199,7 @@ fn indicator_kind_name(kind: &IndicatorKind) -> &'static str {
         IndicatorKind::Mfi { .. } => "mfi",
         IndicatorKind::Cci { .. } => "cci",
         IndicatorKind::WilliamsR { .. } => "williams_r",
+        IndicatorKind::Roc { .. } => "roc",
         IndicatorKind::Adx { .. } => "adx",
         IndicatorKind::Atr { .. } => "atr",
         IndicatorKind::Rsi { .. } => "rsi",
@@ -3218,6 +3248,7 @@ pub(crate) fn incremental_state(kind: &IndicatorKind) -> charts_indicators::Incr
         IndicatorKind::WilliamsR { period } => {
             charts_indicators::IncrementalState::williams_r(period)
         }
+        IndicatorKind::Roc { period } => charts_indicators::IncrementalState::roc(period),
         IndicatorKind::Adx { period } => charts_indicators::IncrementalState::adx(period),
         IndicatorKind::Atr { period } => charts_indicators::IncrementalState::atr(period),
         IndicatorKind::Rsi { period } => charts_indicators::IncrementalState::rsi(period),
@@ -3348,6 +3379,7 @@ pub(crate) fn indicator_title(kind: &IndicatorKind, language: ChartLanguage) -> 
         IndicatorKind::Mfi { period } => format!("MFI {period}"),
         IndicatorKind::Cci { period } => format!("CCI {period}"),
         IndicatorKind::WilliamsR { period } => format!("Williams %R {period}"),
+        IndicatorKind::Roc { period } => format!("ROC {period}"),
         IndicatorKind::Adx { period } => format!("ADX {period}"),
         IndicatorKind::Atr { period } => format!("ATR {period}"),
         IndicatorKind::Rsi { period } => format!("RSI {period}"),
@@ -3486,6 +3518,7 @@ fn indicator_output_name(kind: &IndicatorKind, output_index: usize) -> &'static 
         IndicatorKind::Mfi { .. } => "MFI",
         IndicatorKind::Cci { .. } => "CCI",
         IndicatorKind::WilliamsR { .. } => "%R",
+        IndicatorKind::Roc { .. } => "ROC",
         IndicatorKind::Adx { .. } => ["ADX", "+DI", "-DI"][output_index],
         IndicatorKind::Atr { .. } => "ATR",
         IndicatorKind::Rsi { .. } => "RSI",
@@ -3684,6 +3717,7 @@ mod schema_mapping_tests {
             ("mfi", vec![20.0, 80.0]),
             ("cci", vec![-100.0, 100.0]),
             ("williams_r", vec![-80.0, -20.0]),
+            ("roc", vec![0.0]),
             ("obv", vec![]),
         ] {
             let definition = IndicatorKind::schema_definition(name, 0, 2.0).unwrap();
@@ -3713,6 +3747,7 @@ mod schema_mapping_tests {
             ("mfi", json!({"period":14})),
             ("cci", json!({"period":20})),
             ("williams_r", json!({"period":14})),
+            ("roc", json!({"period":14})),
             ("atr", json!({"period":14})),
             ("rsi", json!({"period":14})),
             ("bollinger", json!({"period":20,"deviation":2.0})),
