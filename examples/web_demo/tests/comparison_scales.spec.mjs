@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import { expect } from "@playwright/test";
 import { test, wait_for_chart } from "./page_ready.mjs";
 
@@ -237,4 +238,152 @@ test("E08.3 comparisons share one anchor and leave zero baselines off relative s
   expect(result.raw.values).toEqual([20, 130, 90, 210]);
   expect(result.raw.heights[0]).not.toBeNull();
   expect(Math.abs(result.raw.heights[1] - result.raw.heights[2])).toBeGreaterThan(1);
+});
+
+test("E08.4 log scales place nonpositive values and readouts stay raw across scale changes", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const host = document.createElement("div");
+    host.style.cssText = "width:720px;height:420px";
+    document.body.append(host);
+    const announced = [];
+    const chart = await create_chart(host, {
+      backend: "canvas2d",
+      // Count every point, so a wider axis in one mode cannot change the announced totals.
+      accessibility: { data_scope: "all", messages: { series_position(label, position, total, point) { announced.push(point); return point; } } },
+    });
+    const frames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const values = [-100, -10, -0.5, 0, 0.5, 10, 100];
+    const rows = values.map((value, i) => ({ time: 1_700_000_000 + i * 60, value }));
+    try {
+      const series = chart.add_series("line");
+      series.set_data(rows);
+      const other = chart.add_series("line");
+      other.set_data(rows.map(row => ({ time: row.time, value: row.value / 2 })));
+      chart.time_scale().fit_content();
+      const state = async mode => {
+        chart.price_scale("right").apply_options({ mode });
+        await frames();
+        const y = values.map(value => series.price_to_coordinate(value));
+        // Convert back before the keys below move the view.
+        const back = y.map(coordinate => series.coordinate_to_price(coordinate));
+        chart.accessibility().focus(0);
+        const press = key => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+        // Start from the same point each time so every mode announces the same moves.
+        press("End");
+        press("Home");
+        announced.length = 0;
+        press("End");
+        press("ArrowDown");
+        press("ArrowUp");
+        return {
+          y,
+          back,
+          readouts: {
+            data: series.data().map(row => row.value),
+            last: series.last_value_data(true),
+            snapshot: chart.value_snapshot(1).map(entry => [entry.value, entry.formatted_value]),
+            announced: [...announced],
+          },
+        };
+      };
+      const states = [];
+      // Every mode, then back to the start.
+      for (const mode of [0, 1, 2, 3, 0]) states.push(await state(mode));
+      return { values, states };
+    } finally {
+      chart.remove();
+      host.remove();
+    }
+  });
+
+  const [raw, ...changed] = result.states;
+  expect(raw.readouts.data).toEqual(result.values);
+  expect(raw.readouts.last.formatted).toBe("100.00");
+  expect(raw.readouts.snapshot[0]).toEqual([-10, "\u221210.00"]);
+  expect(raw.readouts.announced.length).toBeGreaterThan(0);
+  for (const state of changed) expect(state.readouts).toEqual(raw.readouts);
+  // Each mode keeps higher values higher and converts back to the same price, including
+  // zero and negative prices on the log scale and the negative base on the relative ones.
+  for (const state of result.states) {
+    state.back.forEach((price, i) => expect(price).toBeCloseTo(result.values[i], 6));
+    for (let i = 1; i < state.y.length; i++) expect(state.y[i]).toBeLessThanOrEqual(state.y[i - 1]);
+    expect(state.y[0]).toBeGreaterThan(state.y.at(-1));
+  }
+});
+
+test("E08.4 narrow themed comparisons stay keyboard readable beside Lightweight Charts", async ({ page }, info) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const reference = await import("/node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.mjs");
+    const make_host = () => {
+      const host = document.createElement("div");
+      host.style.cssText = "width:360px;height:640px";
+      document.body.append(host);
+      return host;
+    };
+    const host = make_host();
+    const ref_host = make_host();
+    const labels = [];
+    const chart = await create_chart(host, {
+      width: 360, height: 640, autoSize: false, backend: "canvas2d", theme: "dark",
+      accessibility: { messages: { series_position(label) { labels.push(label); return label; } } },
+    });
+    const baseline = reference.createChart(ref_host, { width: 360, height: 640 });
+    const frames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const rows = (base, step) => Array.from({ length: 60 }, (_, i) =>
+      ({ time: 1_700_000_000 + i * 60, value: base * (1 + 0.08 * Math.sin(i / step) + i / 600) }));
+    const instruments = [["Index", 4000, 9, "#2962ff"], ["Stock", 180, 5, "#e91e63"], ["Coin", 60_000, 3, "#ff9800"]];
+    try {
+      for (const [title, base, step, color] of instruments) {
+        const options = { title, color };
+        chart.add_series("line", options).set_data(rows(base, step));
+        baseline.addSeries(reference.LineSeries, options).setData(rows(base, step));
+      }
+      const shots = {};
+      const show = async mode => {
+        chart.price_scale("right").apply_options({ mode });
+        baseline.priceScale("right").applyOptions({ mode });
+        chart.time_scale().fit_content();
+        baseline.timeScale().fitContent();
+        await frames();
+      };
+      await show(2);
+      shots.dark = chart.take_screenshot().toDataURL();
+      chart.apply_options({ theme: "light" });
+      await frames();
+      shots.light = chart.take_screenshot().toDataURL();
+      shots.lightweight = baseline.takeScreenshot().toDataURL();
+
+      chart.accessibility().focus(0);
+      const press = key => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+      press("End");
+      for (let i = 1; i < 3; i++) press("ArrowDown");
+      for (let i = 1; i < 3; i++) press("ArrowUp");
+      const reached = [...new Set(labels)];
+
+      chart.series_order().forEach((series, i) => series.set_data(rows(10, instruments[i][2]).map(row =>
+        ({ time: row.time, value: (row.value - 10) * (i + 1) * 10 }))));
+      baseline.panes()[0].getSeries().forEach((series, i) => series.setData(chart.series_order()[i].data()));
+      await show(1);
+      shots.log_signed = chart.take_screenshot().toDataURL();
+      shots.log_signed_lightweight = baseline.takeScreenshot().toDataURL();
+      return { shots, reached };
+    } finally {
+      baseline.remove();
+      chart.remove();
+      host.remove();
+      ref_host.remove();
+    }
+  });
+  for (const [name, url] of Object.entries(result.shots)) {
+    const body = Buffer.from(url.split(",")[1], "base64");
+    await info.attach(`${name}.png`, { body, contentType: "image/png" });
+    await writeFile(info.outputPath(`${name}.png`), body);
+  }
+  expect(result.reached).toHaveLength(3);
 });

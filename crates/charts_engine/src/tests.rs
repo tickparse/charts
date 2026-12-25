@@ -13811,3 +13811,56 @@ fn comparison_bases_ignore_scrolling_and_skip_zero_values() {
     assert_eq!(by_id(0).change, Some(20.0));
     assert_eq!(by_id(later).anchor_value, None);
 }
+
+#[test]
+fn log_scale_value_tags_show_prices_not_log_coordinates() {
+    let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+    chart.time_scale.set_width(800.0);
+    let values = [5.0, 9.0, 12.0, 47.0];
+    chart
+        .set_series_data(0, &[1.0, 2.0, 3.0, 4.0], &values, &values, &values, &values)
+        .unwrap();
+    chart.create_price_line(0, 12.0, Color::rgb(1, 2, 3), 1, LineStyle::Solid, "");
+    chart.set_price_scale_mode(0, false, PriceScaleMode::Logarithmic);
+    chart.layout_panes(500.0);
+    chart.fit_content();
+    chart.autoscale_visible();
+    let axis = chart.build_axis_frame(80.0, |t, _| t.len() as f64, |t, _| t.len() as f64);
+    let texts: Vec<_> = axis
+        .labels
+        .iter()
+        .map(|label| label.text.as_str())
+        .collect();
+    assert!(texts.contains(&"47.00"), "last value: {texts:?}");
+    assert!(texts.contains(&"12.00"), "price line: {texts:?}");
+}
+
+#[test]
+fn last_value_tags_stack_in_value_order_under_a_countdown() {
+    let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+    chart.time_scale.set_width(800.0);
+    let times = [60.0, 120.0, 180.0];
+    // The main series is slightly higher, but its countdown row hangs below the price.
+    let main = [10.0, 30.0, 12.0];
+    let other = [10.0, 30.0, 11.8];
+    chart
+        .set_series_data(0, &times, &main, &main, &main, &main)
+        .unwrap();
+    let overlay = chart.add_series(SeriesKind::Line);
+    chart
+        .set_series_data(overlay, &times, &other, &other, &other, &other)
+        .unwrap();
+    chart.set_now_seconds(200.0);
+    chart.layout_panes(500.0);
+    chart.fit_content();
+    chart.autoscale_visible();
+    let axis = chart.build_axis_frame(80.0, |t, _| t.len() as f64, |t, _| t.len() as f64);
+    let y = |text: &str| {
+        axis.labels
+            .iter()
+            .find(|label| label.text == text)
+            .unwrap_or_else(|| panic!("no {text} tag"))
+            .y
+    };
+    assert!(y("12.00") < y("11.80"), "{} {}", y("12.00"), y("11.80"));
+}

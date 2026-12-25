@@ -233,24 +233,33 @@ fn resolve_last_value_label_overlap(
         }
         return;
     }
-    let center = labels[aligned[0]].y;
+    // A countdown row hangs below the price row and moves the box center off the value, so
+    // order by the price row: a lower value must never stack above a higher one.
+    let value_y: Vec<f64> = labels
+        .iter()
+        .map(|label| match label.top_height > 0.0 {
+            true => label.y - (label.height - label.top_height) / 2.0,
+            false => label.y,
+        })
+        .collect();
+    let center = value_y[aligned[0]];
     // Split around the center and sort each side toward it (reference sorts by the source
     // coordinate, so capture the order before any adjustment).
     let mut top: Vec<usize> = aligned
         .iter()
         .copied()
-        .filter(|&i| labels[i].y <= center)
+        .filter(|&i| value_y[i] <= center)
         .collect();
-    top.sort_by(|&a, &b| labels[b].y.total_cmp(&labels[a].y)); // center-to-top
+    top.sort_by(|&a, &b| value_y[b].total_cmp(&value_y[a])); // center-to-top
     let mut bottom: Vec<usize> = aligned
         .iter()
         .copied()
-        .filter(|&i| labels[i].y > center)
+        .filter(|&i| value_y[i] > center)
         .collect();
     if !top.is_empty() && !bottom.is_empty() {
         bottom.push(top[0]); // share the center label between both passes
     }
-    bottom.sort_by(|&a, &b| labels[a].y.total_cmp(&labels[b].y));
+    bottom.sort_by(|&a, &b| value_y[a].total_cmp(&value_y[b]));
     // Edge clamp (price-axis-widget.ts:659-669): a label half-off the scale snaps fully inside.
     for &i in &aligned {
         clamp_edge(&mut labels[i]);

@@ -435,9 +435,14 @@ impl PriceScaleCore {
         Some(PriceRange::new(a.min(b), a.max(b)))
     }
 
-    /// Public scalar counterpart used by engine-owned labels and series API conversion.
+    /// The number a label shows for `price`: the percentage or indexed value in those modes, and
+    /// the price itself otherwise. Log scales transform coordinates only, never readouts.
     pub fn price_to_logical_value(&self, price: f64, base_value: f64) -> f64 {
-        self.price_to_logical(price, base_value)
+        if self.is_log() {
+            price
+        } else {
+            self.price_to_logical(price, base_value)
+        }
     }
 
     fn logical_to_price(&self, logical: f64, base_value: f64) -> f64 {

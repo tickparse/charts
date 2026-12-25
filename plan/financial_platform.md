@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-25. Start at **E08.4** for log scales and original readouts.
+Updated 2026-12-25. Start at **E09.1** for drawing identity.
 
 ### Maintainer decisions recorded
 
@@ -29,7 +29,7 @@ Updated 2026-12-25. Start at **E08.4** for log scales and original readouts.
 | E05 | P0 | Replay correctness | **Complete** | Cutoff isolation across readouts/autoscale/studies/profiles/drawings/synthetics/screenshots, cutoff-aware read path, dual-calendar & spike-leakage verification |
 | E06 | P0 | SDK contract and lifecycle | **Complete** | Discoverable study/transform catalogs, structured errors, disposal/leak tracking, separate Canvas2D/WebGPU verification & telemetry |
 | E07 | P1 | Native study catalog and binding lifecycle | **Complete** | Standard build; rich catalog metadata, parameter updates/remapping, Wave 1 (7) + Wave 2 (15) studies, study-on-study & cycle rejection, formula/tolerance docs |
-| E08 | P1 | Comparison and scale semantics | **Pending** | Multi-instrument alignment (exact/gap/carry-forward), raw/percentage/indexed-to-100 anchors, baselines, log nonpositive handling, 24/7 vs. equity |
+| E08 | P1 | Comparison and scale semantics | **Complete** | Multi-instrument alignment (exact/gap/carry-forward), raw/percentage/indexed-to-100 anchors, baselines, log nonpositive handling, 24/7 vs. equity |
 | E09 | P1 | Drawing identity, edits and synchronization | **Pending** | Persistent IDs/restore mapping, unified committed change events separate from drag previews, prepend/interval/sync/migration tests |
 | E10 | P1 | Additional financial presentation modes | **Pending** | Verify HLC/high-low/columns, fill hollow-candle previous-close color + open/close fill semantics, markers/host-overlay event lanes |
 | P2 | P2 | Optional specialist work | **Optional** | Trade-driven financial range bars, volume-width candles, non-time transform gap fixtures, measured footprint/TPO bottlenecks |
@@ -270,13 +270,38 @@ Not checked: a real screen reader, WebGPU and GPUI study captures, and hardware-
 | E08.1 | Complete | Three instruments keep their own precision and autoscale. Removing an overlay's series and scale leaves the others unchanged, and a moved series keeps its precision. Fixed a crash: a removed series still named its scale, so removing that scale trapped. |
 | E08.2 | Complete | Rows align by exact timestamp with no implicit fill. Carry-forward is opt-in through nearest `data_by_index`. Verified a 24/7 instrument against an equity across a weekend, a missing session, different first bars and disjoint sessions. Fixed nearest lookups and the comparison anchor stopping on a declared gap. |
 | E08.3 | Complete | Verified raw, percentage and indexed-to-100 values from a shared anchor, anchor changes, and missing and zero baselines. A zero base now leaves only its own series off a relative scale, a series listed after the anchor keeps its first value as base when scrolled, and the legend's percentage keeps its sign for negative bases. |
-| E08.4 | Pending | Verify nonpositive values on log scales and original readouts across scale changes. |
+| E08.4 | Complete | Zero and negative values stay ordered and convert back on log scales, and readouts stay raw across mode changes. Fixed log-scale tags printing transformed coordinates, indexed-to-100 with a negative base, and last-value tags stacking out of value order under a countdown. |
 
 **Acceptance criteria**
 
 - Test multiple instruments using `add_series` and `add_price_scale`. Support independent precision, scale assignment and synchronized timestamps. Define exact-match, gap and optional carry-forward behavior.
 - Verify raw, percentage and indexed-to-100 comparison from a shared anchor. Document unavailable or zero baselines, disjoint calendars and nonpositive values on log scales. Keep original values available for readouts.
 - Test a 24/7 instrument against an equity across a weekend, different first bars, a missing session, anchor changes and removing one overlay.
+
+**E08 closure · 2026-12-25**
+
+[Chromium SDK fixtures](../examples/web_demo/tests/comparison_scales.spec.mjs) on Windows,
+i7-13700K, standard build.
+
+- Themes and narrow layout: three instruments at 360×640 on Canvas2D, percentage in dark and
+  light, and signed values on a log scale. Name and value tags cover part of the plot at this
+  width.
+- Accessibility: keyboard End and arrow keys reach all three instruments.
+- Competitor: Lightweight Charts 5.2.1 with the same rows showed the same percentage values,
+  log-scale shapes and last values. This was a visual check.
+- Performance: the release perf gate passes every target. E08 added no benchmark of its own.
+
+`bun benchmarks/benchmark.mjs size` with `CARGO_PROFILE_RELEASE_STRIP=debuginfo`, against the
+E07 closing build. All four pass [policy v8](../benchmarks/budgets.json).
+
+| Brotli bytes | E07 | E08 | Change |
+| --- | ---: | ---: | ---: |
+| Standard JavaScript | 81,159 | 81,159 | 0 |
+| Standard WASM | 1,317,402 | 1,318,095 | +693 |
+| Complete JavaScript | 81,153 | 81,153 | 0 |
+| Complete WASM | 1,482,823 | 1,484,588 | +1,765 |
+
+Not checked: a real screen reader, WebGPU and GPUI comparison captures, and hardware-GPU timing.
 
 ### E09 · Drawing identity, edits and synchronization — verify and fill gaps
 

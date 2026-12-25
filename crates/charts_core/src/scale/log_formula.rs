@@ -39,9 +39,10 @@ pub fn from_indexed_to_100(value: f64, base_value: f64) -> f64 {
     (v / 100.0) * base_value + base_value
 }
 
+/// Unlike the reference, a negative base does not negate the added 100: the reference maps the
+/// base to -100, and [`from_indexed_to_100`] then returns a different price.
 pub fn to_indexed_to_100(value: f64, base_value: f64) -> f64 {
-    let result = 100.0 * (value - base_value) / base_value + 100.0;
-    if base_value < 0.0 { -result } else { result }
+    to_percent(value, base_value) + 100.0
 }
 
 pub fn to_indexed_to_100_range(range: &PriceRange, base_value: f64) -> PriceRange {
@@ -137,6 +138,10 @@ mod tests {
         assert_eq!(to_indexed_to_100(100.0, 100.0), 100.0);
         let v = from_indexed_to_100(to_indexed_to_100(123.45, 100.0), 100.0);
         assert!((v - 123.45).abs() < 1e-12);
+        // A negative base still indexes to 100, and a rise still reads higher.
+        assert_eq!(to_indexed_to_100(-100.0, -100.0), 100.0);
+        assert_eq!(to_indexed_to_100(-90.0, -100.0), 110.0);
+        assert_eq!(from_indexed_to_100(110.0, -100.0), -90.0);
     }
 
     #[test]

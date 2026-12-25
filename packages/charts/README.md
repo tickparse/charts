@@ -161,6 +161,11 @@ series is not drawn on a relative scale until the anchor or mode changes.
 `value_snapshot` and `comparison_legend_snapshot` keep raw values in every mode;
 the legend's `percent_change` is `null` for a zero or missing anchor value.
 
+A logarithmic scale (`mode` 1) accepts zero and negative values: negative values
+sit below zero with mirrored logarithmic spacing, and axis tags and readouts keep
+the original prices. On an indexed-to-100 scale with a negative base, a rise reads
+above 100 (Lightweight Charts shows the negated value).
+
 ```ts
 chart.price_scale("right").apply_options({ mode: 2 })
 chart.set_comparison_anchor(start_time)
