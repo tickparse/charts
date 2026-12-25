@@ -609,6 +609,62 @@ test("E07.9 ATR counts overnight gaps and repairs the following true range", asy
   expect(result.restored).toEqual(result.edited);
 });
 
+test("E07.11 stochastic reads high and low, repairs, edits and restores", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const host = document.createElement("div");
+    host.style.cssText = "width:600px;height:400px";
+    document.body.append(host);
+    const chart = await create_chart(host, { backend: "canvas2d" });
+    try {
+      const price = chart.add_series("candlestick");
+      const rows = [[10, 6, 8], [12, 8, 11], [11, 7, 9], [13, 9, 13], [12, 10, 10]]
+        .map(([high, low, close], i) => ({ time: 1_700_000_000 + i * 60, open: close, high, low, close }));
+      price.set_data(rows.slice(0, 4));
+      const outputs = chart.add_indicator(price, "stochastic", { period: 3, smooth: 1, signal: 2 });
+      const id = outputs[0].indicator_info().binding_id;
+      const read = () => outputs.map(line => line.data().map(row => row.value));
+      price.update(rows[4]);
+      const appended = read();
+      price.update({ ...rows[1], high: 20 });
+      const corrected = read();
+      chart.set_replay_clock_micros(rows[3].time * 1e6);
+      const replay = read();
+      chart.set_replay_clock_micros(null);
+      chart.update_indicator(id, { smooth: 2 });
+      const edited = read();
+      const state = chart.export_state();
+      const pane = outputs[0].pane_index();
+      chart.remove_indicator_binding(id);
+      chart.import_state(state);
+      const restored = chart.series_order().filter(line => line.indicator_info())
+        .map(line => line.data().map(row => row.value));
+      return { appended, corrected, replay, edited, restored, pane,
+        catalog: chart.indicator_schema("stochastic").catalog };
+    } finally {
+      chart.remove();
+      host.remove();
+    }
+  });
+  const close = (actual, expected) => {
+    expect(actual.map(line => line.length)).toEqual(expected.map(line => line.length));
+    actual.flat().forEach((value, i) => expect(value).toBeCloseTo(expected.flat()[i], 10));
+  };
+  expect(result.pane).toBeGreaterThan(0);
+  expect(result.catalog.levels).toEqual([20, 80]);
+  expect(result.catalog.plots.map(plot => plot.warm_up_bars)).toEqual([16, 18]);
+  // Ranges are 6-12, 7-13 and 7-13 for the last three rows.
+  close(result.appended, [[50, 100, 50], [75, 75]]);
+  // The corrected high widens the ranges of rows two and three to 6-20 and 7-20.
+  close(result.corrected, [[300 / 14, 600 / 13, 50], [(300 / 14 + 600 / 13) / 2, (600 / 13 + 50) / 2]]);
+  close(result.replay, [result.corrected[0].slice(0, 2), result.corrected[1].slice(0, 1)]);
+  close(result.edited, [[(300 / 14 + 600 / 13) / 2, (600 / 13 + 50) / 2],
+    [(300 / 14 + 600 / 13 + 600 / 13 + 50) / 4]]);
+  close(result.restored, result.edited);
+});
+
 test("E07.10b session VWAP follows host sessions, edits in place and restores", async ({ page }) => {
   await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
   await wait_for_chart(page);

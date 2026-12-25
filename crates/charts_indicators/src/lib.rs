@@ -54,6 +54,83 @@ pub fn bollinger(values: &[f64], period: usize, deviation: f64) -> [Vec<Option<f
     out
 }
 
+/// Position of the close inside its `period`-row high/low range, 0 to 100. A flat range reads
+/// 50 and any whitespace inside the window leaves the row blank.
+fn raw_stochastic(high: &[f64], low: &[f64], close: &[f64], row: usize, period: usize) -> f64 {
+    let Some(start) = (row + 1).checked_sub(period) else {
+        return f64::NAN;
+    };
+    let (mut highest, mut lowest) = (f64::NEG_INFINITY, f64::INFINITY);
+    for index in start..=row {
+        if !(high[index].is_finite() && low[index].is_finite() && close[index].is_finite()) {
+            return f64::NAN;
+        }
+        highest = highest.max(high[index]);
+        lowest = lowest.min(low[index]);
+    }
+    let range = highest - lowest;
+    if range == 0.0 {
+        50.0
+    } else {
+        (close[row] - lowest) / range * 100.0
+    }
+}
+
+/// Simple mean of the `period` values ending at `end`, or NaN before the window fills.
+fn trailing_mean(values: &[f64], end: usize, period: usize) -> f64 {
+    (end + 1).checked_sub(period).map_or(f64::NAN, |start| {
+        values[start..=end].iter().sum::<f64>() / period as f64
+    })
+}
+
+/// `[%K, %D]` for rows `from..len`. Each row reads only its own windows, so a suffix rebuild is
+/// bit-identical to a full one. Periods must be nonzero.
+fn stochastic_lines(
+    [high, low, close]: [&[f64]; 3],
+    [period, smooth, signal]: [usize; 3],
+    from: usize,
+) -> [Vec<f64>; 2] {
+    let n = close.len();
+    // Zero periods start every output past the data, so they stop here.
+    if from >= n {
+        return Default::default();
+    }
+    let k_first = from.saturating_sub(signal - 1);
+    let raw_first = k_first.saturating_sub(smooth - 1);
+    let raw = (raw_first..n)
+        .map(|row| raw_stochastic(high, low, close, row, period))
+        .collect::<Vec<_>>();
+    let k = (k_first..n)
+        .map(|row| trailing_mean(&raw, row - raw_first, smooth))
+        .collect::<Vec<_>>();
+    let d = (from..n)
+        .map(|row| trailing_mean(&k, row - k_first, signal))
+        .collect();
+    [k[from - k_first..].to_vec(), d]
+}
+
+/// Slow stochastic oscillator: `%K` is the raw value averaged over `smooth` rows and `%D` is `%K`
+/// averaged over `signal` rows. A `smooth` of 1 gives the fast stochastic.
+pub fn stochastic(
+    high: &[f64],
+    low: &[f64],
+    close: &[f64],
+    period: usize,
+    smooth: usize,
+    signal: usize,
+) -> [Vec<Option<f64>>; 2] {
+    let n = high.len().min(low.len()).min(close.len());
+    if period == 0 || smooth == 0 || signal == 0 {
+        return std::array::from_fn(|_| vec![None; n]);
+    }
+    let columns = [&high[..n], &low[..n], &close[..n]];
+    stochastic_lines(columns, [period, smooth, signal], 0).map(|line| {
+        line.into_iter()
+            .map(|value| value.is_finite().then_some(value))
+            .collect()
+    })
+}
+
 /// Exponential moving average using the standard SMA seed, followed by the EMA recurrence.
 pub fn ema(values: &[f64], period: usize) -> Vec<Option<f64>> {
     if period == 0 {
@@ -553,6 +630,10 @@ enum IncrementalKind {
     Sma {
         period: usize,
     },
+    /// `period`, `smooth` and `signal` rows.
+    Stochastic {
+        periods: [usize; 3],
+    },
     Ema {
         period: usize,
         state: RecursiveHistory<EmaState>,
@@ -593,6 +674,16 @@ impl IncrementalState {
 
     pub fn sma(period: usize) -> Self {
         Self::new(IncrementalKind::Sma { period }, 1)
+    }
+
+    /// See [`stochastic`] for the conventions.
+    pub fn stochastic(period: usize, smooth: usize, signal: usize) -> Self {
+        Self::new(
+            IncrementalKind::Stochastic {
+                periods: [period, smooth, signal],
+            },
+            2,
+        )
     }
 
     pub fn ema(period: usize) -> Self {
@@ -703,7 +794,9 @@ impl IncrementalState {
 
     pub fn runtime_bytes(&self) -> usize {
         match &self.kind {
-            IncrementalKind::Sma { .. } | IncrementalKind::Bollinger { .. } => 0,
+            IncrementalKind::Sma { .. }
+            | IncrementalKind::Bollinger { .. }
+            | IncrementalKind::Stochastic { .. } => 0,
             IncrementalKind::Ema { state, .. } => state.bytes(),
             IncrementalKind::Atr { state, .. } => state.bytes(),
             IncrementalKind::Rsi { state, .. } => state.bytes(),
@@ -764,6 +857,14 @@ impl IncrementalState {
                         output.push(value);
                     }
                 }
+            }
+            IncrementalKind::Stochastic { periods } => {
+                let start = self.output_from[0];
+                self.last_work_rows = n - start;
+                let columns = [&input.high[..n], &input.low[..n], &input.close[..n]];
+                let [k, d] = stochastic_lines(columns, *periods, start);
+                self.outputs[0].extend_from_slice(&k);
+                self.outputs[1].extend_from_slice(&d[self.output_from[1] - start..]);
             }
             IncrementalKind::Sma { period } => {
                 let start = self.output_from[0];
@@ -913,6 +1014,16 @@ fn output_starts(kind: &IncrementalKind) -> [usize; MAX_OUTPUTS] {
             [line, average, average, 0, 0]
         }
         IncrementalKind::Rsi { period, .. } => [*period, 0, 0, 0, 0],
+        IncrementalKind::Stochastic {
+            periods: [period, smooth, signal],
+        } => {
+            // A zero period never fills its window, matching `stochastic`.
+            if *period == 0 || *smooth == 0 || *signal == 0 {
+                return [usize::MAX, usize::MAX, 0, 0, 0];
+            }
+            let k = period.saturating_add(smooth - 1) - 1;
+            [k, k.saturating_add(signal - 1), 0, 0, 0]
+        }
         IncrementalKind::SessionVwap { .. } => [0; MAX_OUTPUTS],
         IncrementalKind::Volume { period, .. } => [0, period.saturating_sub(1), 0, 0, 0],
     }
@@ -1062,6 +1173,77 @@ mod tests {
             }
         }
         assert!(state.last_work_rows() < rows);
+    }
+
+    #[test]
+    fn stochastic_smooths_raw_positions_and_reads_flat_and_gapped_windows() {
+        let high = [10., 12., 14., 13., 15.];
+        let low = [8., 9., 11., 10., 12.];
+        let close = [9., 11., 13., 11., 15.];
+        // Raw positions from row 2 are 500/6, 40 and 100.
+        let [k, d] = stochastic(&high, &low, &close, 3, 2, 2);
+        let first = (500. / 6. + 40.) / 2.;
+        assert_eq!(k[..3], [None; 3]);
+        assert!((k[3].unwrap() - first).abs() < 1e-10);
+        assert_eq!(k[4], Some(70.));
+        assert_eq!(d[..4], [None; 4]);
+        assert!((d[4].unwrap() - (first + 70.) / 2.).abs() < 1e-10);
+
+        let [flat, _] = stochastic(&[5.; 3], &[5.; 3], &[5.; 3], 2, 1, 1);
+        assert_eq!(flat, [None, Some(50.), Some(50.)]);
+        let gapped = [9., f64::NAN, 13., 11., 15.];
+        let [k, _] = stochastic(&high, &low, &gapped, 2, 1, 1);
+        assert_eq!(k[..3], [None; 3]);
+        assert_eq!(k[3], Some(25.));
+        assert!(
+            stochastic(&high, &low, &close, 0, 1, 1)[0]
+                .iter()
+                .all(Option::is_none)
+        );
+
+        let rows = 2_000;
+        let close = (0..rows)
+            .map(|row| 100. + (row % 23) as f64)
+            .collect::<Vec<_>>();
+        let mut high = close.iter().map(|value| value + 2.).collect::<Vec<_>>();
+        let low = close.iter().map(|value| value - 3.).collect::<Vec<_>>();
+        let times = (0..rows as i64).collect::<Vec<_>>();
+        let input = IndicatorInput {
+            times: &times,
+            open: &close,
+            high: &high,
+            low: &low,
+            close: &close,
+            volume: &[],
+        };
+        for [period, smooth, signal] in [[0, 3, 3], [14, 0, 3], [14, 3, 0]] {
+            let mut empty = IncrementalState::stochastic(period, smooth, signal);
+            empty.rebuild_from(input, 0);
+            assert!(empty.output(0).is_empty() && empty.output(1).is_empty());
+        }
+        let mut state = IncrementalState::stochastic(14, 3, 3);
+        for from in [0, rows - 1, 700] {
+            high[from] += 9.;
+            state.rebuild_from(
+                IndicatorInput {
+                    times: &times,
+                    open: &close,
+                    high: &high,
+                    low: &low,
+                    close: &close,
+                    volume: &[],
+                },
+                from,
+            );
+            let full = stochastic(&high, &low, &close, 14, 3, 3);
+            for (slot, line) in full.iter().enumerate() {
+                let start = state.output_from(slot);
+                assert_eq!(state.output(slot).len(), rows - start);
+                for (value, expected) in state.output(slot).iter().zip(&line[start..]) {
+                    assert_eq!(Some(value.to_bits()), expected.map(f64::to_bits));
+                }
+            }
+        }
     }
 
     #[test]

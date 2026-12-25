@@ -2374,6 +2374,7 @@ const indicator_categories = [
   {
     name: "Momentum",
     items: [
+      ["stochastic", "Stochastic · %K and %D oscillator (14, 3, 3)", false, () => chart.add_indicator(main, "stochastic")],
       ["rsi", "RSI · Relative strength index (14)", false, () => chart.add_indicator(main, "rsi")],
       ["macd", "MACD · Moving average convergence divergence (12, 26, 9)", false, () => chart.add_indicator(main, "macd")],
     ],

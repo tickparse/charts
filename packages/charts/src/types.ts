@@ -1899,7 +1899,7 @@ export interface comparison_legend_entry {
 
 /** Scalar input accepted by a built-in indicator. The source series may itself be an indicator output. */
 export type indicator_input_source = "open" | "high" | "low" | "close" | "hl2" | "hlc3" | "ohlc4" | "hlcc4";
-export type indicator_kind = "sma" | "ema" | "volume" | "rsi" | "macd" | "bollinger" | "atr" | "session_vwap";
+export type indicator_kind = "sma" | "ema" | "volume" | "rsi" | "macd" | "bollinger" | "atr" | "session_vwap" | "stochastic";
 /** One customizable trading session or killzone window (minutes since midnight in the chosen IANA timezone). */
 export interface session_zone_definition {
   id: string;
@@ -1983,7 +1983,10 @@ export interface indicator_parameter_patch {
   /** MACD fast EMA period, strictly less than slow. */
   fast?: number;
   slow?: number;
+  /** MACD signal EMA period, or the stochastic %D average. */
   signal?: number;
+  /** Stochastic %K average. 1 gives the fast stochastic. */
+  smooth?: number;
 }
 
 /** Native study inputs. A required volume source must be a live scalar series. */
@@ -2064,7 +2067,7 @@ export interface indicator_info {
   /** Stable identity shared by all outputs in one indicator binding. */
   binding_id: number;
   kind: indicator_kind | (string & {});
-  /** Structured parameters. Only MACD supplies fast, slow and signal. */
+  /** Structured parameters. MACD supplies fast, slow and signal; stochastic supplies smooth and signal. */
   parameters: {
     period: number | null;
     exponential: boolean | null;
@@ -2072,6 +2075,7 @@ export interface indicator_info {
     fast?: number;
     slow?: number;
     signal?: number;
+    smooth?: number;
     /** Normalized registered custom-study parameters (null for built-in kinds). */
     custom: Record<string, unknown> | null;
   };

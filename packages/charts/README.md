@@ -204,6 +204,21 @@ returns to UTC days. `indicator_info()` reports `deviation` but not the calendar
 keep the copy you supplied. A calendar cannot be combined with `add_mtf_indicator`.
 Reference vectors use a tolerance of 1e-10 price units.
 
+Both builds provide the slow stochastic oscillator in a separate pane with 20 and 80 guides.
+
+```ts
+const [k, d] = chart.add_indicator(price, "stochastic", {
+  period: 14, smooth: 3, signal: 3,
+})
+```
+
+The raw value is `100 x (close - lowest low) / (highest high - lowest low)` over
+`period` rows. `%K` averages the raw value over `smooth` rows and `%D` averages
+`%K` over `signal` rows; `smooth: 1` gives the fast stochastic. `input_source`
+replaces the close only. A flat range reads 50. Whitespace in any window leaves
+that row blank. Sessions and volume do not reset the windows. Reference vectors
+use a tolerance of 1e-10.
+
 ## React Example
 
 ```tsx

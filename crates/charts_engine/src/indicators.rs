@@ -139,6 +139,11 @@ const RSI_REGION: SeriesThresholdRegion = SeriesThresholdRegion {
     upper: 70.0,
 };
 
+const STOCHASTIC_REGION: SeriesThresholdRegion = SeriesThresholdRegion {
+    lower: 20.0,
+    upper: 80.0,
+};
+
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum IndicatorKind {
@@ -173,6 +178,12 @@ pub enum IndicatorKind {
     Ema {
         period: usize,
     },
+    /// Smoothed %K with its %D average, both from 0 to 100.
+    Stochastic {
+        period: usize,
+        smooth: usize,
+        signal: usize,
+    },
     Volume {
         period: usize,
         /// Smooths the volume average exponentially instead of over a simple window. Earlier
@@ -199,6 +210,7 @@ impl IndicatorKind {
         "bollinger",
         "atr",
         "session_vwap",
+        "stochastic",
     ];
 
     /// Whether the study reads a parallel volume series.
@@ -233,6 +245,13 @@ impl IndicatorKind {
             | Self::Atr { period }
             | Self::Rsi { period }
             | Self::Volume { period, .. } => period > 0,
+            Self::Stochastic {
+                period,
+                smooth,
+                signal,
+            } => [period, smooth, signal]
+                .iter()
+                .all(|length| (1..=1_000_000).contains(length)),
             Self::SessionVwap {
                 deviation,
                 ref sessions,
@@ -260,6 +279,11 @@ impl IndicatorKind {
             "ema" => Self::Ema { period },
             "atr" => Self::Atr { period },
             "rsi" => Self::Rsi { period },
+            "stochastic" => Self::Stochastic {
+                period,
+                smooth: 3,
+                signal: 3,
+            },
             "session_vwap" => Self::SessionVwap {
                 deviation,
                 sessions: Vec::new(),
@@ -700,6 +724,8 @@ pub struct IndicatorParameters {
     pub slow: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub signal: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub smooth: Option<usize>,
     pub period: Option<usize>,
     pub exponential: Option<bool>,
     pub custom: Option<BTreeMap<String, serde_json::Value>>,
@@ -762,6 +788,7 @@ fn indicator_default_color(
         },
         IndicatorKind::Bollinger { .. } => Some(MA_PALETTE[usize::from(output_index == 1)]),
         IndicatorKind::SessionVwap { .. } => Some(MA_PALETTE[usize::from(output_index == 0)]),
+        IndicatorKind::Stochastic { .. } => Some(MA_PALETTE[output_index]),
         IndicatorKind::Macd { .. } if output_index < 2 => Some(MA_PALETTE[output_index]),
         IndicatorKind::Atr { .. }
         | IndicatorKind::Macd { .. }
@@ -1158,6 +1185,20 @@ impl ChartEngine {
                                 ..Default::default()
                             },
                         ),
+                        IndicatorKind::Stochastic {
+                            period,
+                            smooth,
+                            signal,
+                        } => (
+                            "stochastic",
+                            period,
+                            IndicatorParameters {
+                                period: Some(period),
+                                smooth: Some(smooth),
+                                signal: Some(signal),
+                                ..Default::default()
+                            },
+                        ),
                         IndicatorKind::Macd { fast, slow, signal } => (
                             "macd",
                             slow,
@@ -1457,6 +1498,12 @@ impl ChartEngine {
                     self.set_series_threshold_region(id, Some(RSI_REGION));
                 }
             }
+            IndicatorKind::Stochastic { .. } => {
+                if let Some(&id) = ids.first() {
+                    self.place_outputs_in_oscillator_pane(&ids);
+                    self.set_series_threshold_region(id, Some(STOCHASTIC_REGION));
+                }
+            }
             IndicatorKind::Sma { .. }
             | IndicatorKind::Ema { .. }
             | IndicatorKind::Bollinger { .. }
@@ -1529,6 +1576,13 @@ impl ChartEngine {
             IndicatorKind::Ema { .. } if exponential.is_none() => IndicatorKind::Ema { period },
             IndicatorKind::Atr { .. } if exponential.is_none() => IndicatorKind::Atr { period },
             IndicatorKind::Rsi { .. } if exponential.is_none() => IndicatorKind::Rsi { period },
+            IndicatorKind::Stochastic { smooth, signal, .. } if exponential.is_none() => {
+                IndicatorKind::Stochastic {
+                    period,
+                    smooth,
+                    signal,
+                }
+            }
             IndicatorKind::Volume {
                 exponential: current,
                 ..
@@ -1703,6 +1757,15 @@ impl ChartEngine {
             | IndicatorKind::Ema { period }
             | IndicatorKind::Atr { period }
             | IndicatorKind::Rsi { period } => parameters.push(integer("period", period)),
+            IndicatorKind::Stochastic {
+                period,
+                smooth,
+                signal,
+            } => parameters.extend([
+                integer("period", period),
+                integer("smooth", smooth),
+                integer("signal", signal),
+            ]),
             IndicatorKind::Volume {
                 period,
                 exponential,
@@ -1757,6 +1820,21 @@ impl ChartEngine {
                 IndicatorPane::Separate,
                 vec![line(period.saturating_add(1))],
             ),
+            IndicatorKind::Stochastic {
+                period,
+                smooth,
+                signal,
+            } => {
+                let warm = period.saturating_add(smooth.saturating_sub(1));
+                (
+                    "momentum",
+                    IndicatorPane::Separate,
+                    vec![
+                        line(warm),
+                        line(warm.saturating_add(signal.saturating_sub(1))),
+                    ],
+                )
+            }
             IndicatorKind::Volume { period, .. } => (
                 "volume",
                 IndicatorPane::Separate,
@@ -1781,6 +1859,9 @@ impl ChartEngine {
                 levels: match kind {
                     IndicatorKind::Rsi { .. } => vec![RSI_REGION.lower, RSI_REGION.upper],
                     IndicatorKind::Macd { .. } => vec![0.0],
+                    IndicatorKind::Stochastic { .. } => {
+                        vec![STOCHASTIC_REGION.lower, STOCHASTIC_REGION.upper]
+                    }
                     _ => vec![],
                 },
                 plots,
@@ -2657,6 +2738,7 @@ fn indicator_kind_name(kind: &IndicatorKind) -> &'static str {
         IndicatorKind::Rsi { .. } => "rsi",
         IndicatorKind::Bollinger { .. } => "bollinger",
         IndicatorKind::SessionVwap { .. } => "session_vwap",
+        IndicatorKind::Stochastic { .. } => "stochastic",
         IndicatorKind::Macd { .. } => "macd",
         IndicatorKind::Volume { .. } => "volume",
         IndicatorKind::Custom { .. } => "custom",
@@ -2680,6 +2762,11 @@ pub(crate) fn incremental_state(kind: &IndicatorKind) -> charts_indicators::Incr
         IndicatorKind::Ema { period } => charts_indicators::IncrementalState::ema(period),
         IndicatorKind::Atr { period } => charts_indicators::IncrementalState::atr(period),
         IndicatorKind::Rsi { period } => charts_indicators::IncrementalState::rsi(period),
+        IndicatorKind::Stochastic {
+            period,
+            smooth,
+            signal,
+        } => charts_indicators::IncrementalState::stochastic(period, smooth, signal),
         IndicatorKind::Macd { fast, slow, signal } => {
             charts_indicators::IncrementalState::macd(fast, slow, signal)
         }
@@ -2786,6 +2873,11 @@ pub(crate) fn indicator_title(kind: &IndicatorKind, language: ChartLanguage) -> 
         IndicatorKind::Atr { period } => format!("ATR {period}"),
         IndicatorKind::Rsi { period } => format!("RSI {period}"),
         IndicatorKind::SessionVwap { .. } => "VWAP".into(),
+        IndicatorKind::Stochastic {
+            period,
+            smooth,
+            signal,
+        } => format!("Stoch {period} {smooth} {signal}"),
         IndicatorKind::Macd { fast, slow, signal } => format!("MACD {fast} {slow} {signal}"),
         IndicatorKind::Volume { .. } => t::VOLUME.text(language).to_string(),
         IndicatorKind::Custom { type_id, .. } => type_id.clone(),
@@ -2833,7 +2925,7 @@ pub(crate) fn indicator_output_title(
             indicator_title(kind, language),
             indicator_output_name(kind, output_index)
         ),
-        IndicatorKind::Macd { .. } if output_index > 0 => {
+        IndicatorKind::Macd { .. } | IndicatorKind::Stochastic { .. } if output_index > 0 => {
             indicator_output_name(kind, output_index).into()
         }
         _ => indicator_title(kind, language),
@@ -2901,6 +2993,7 @@ fn indicator_output_name(kind: &IndicatorKind, output_index: usize) -> &'static 
         IndicatorKind::Bollinger { .. } => ["Upper", "Middle", "Lower"][output_index],
         IndicatorKind::Macd { .. } => ["MACD", "Signal", "Histogram"][output_index],
         IndicatorKind::SessionVwap { .. } => ["VWAP", "Upper", "Lower"][output_index],
+        IndicatorKind::Stochastic { .. } => ["%K", "%D"][output_index],
         IndicatorKind::Volume { .. } => ["Volume", "MA"][output_index],
         IndicatorKind::Custom { .. } => "Custom",
     }
@@ -3095,6 +3188,7 @@ mod schema_mapping_tests {
             ("macd", json!({"fast":12,"slow":26,"signal":9})),
             ("volume", json!({"period":14,"exponential":true})),
             ("session_vwap", json!({"deviation":2.0})),
+            ("stochastic", json!({"period":14,"smooth":3,"signal":3})),
         ] {
             let definition = IndicatorKind::schema_definition(name, 0, 2.0).unwrap();
             let schema = ChartEngine::indicator_schema(&definition);
