@@ -396,6 +396,7 @@ impl ChartEngine {
             })
         };
         let (from, to) = self.visible_range_for_frame()?;
+        let to = self.displaced_end(series.bar_offset, to);
         let base_value = self.series_base_value(id, from)?;
         let scale = pane_scale(&self.panes[series.pane_index], series_scale_target(series));
         if scale.is_empty() {

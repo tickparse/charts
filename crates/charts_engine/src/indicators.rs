@@ -139,6 +139,9 @@ const RSI_REGION: SeriesThresholdRegion = SeriesThresholdRegion {
     upper: 70.0,
 };
 
+/// The largest horizontal series displacement the engine draws.
+const MAX_DISPLACEMENT: usize = 1_024;
+
 const STOCHASTIC_REGION: SeriesThresholdRegion = SeriesThresholdRegion {
     lower: 20.0,
     upper: 80.0,
@@ -203,6 +206,14 @@ pub enum IndicatorKind {
         period: usize,
         multiplier: f64,
     },
+    /// Conversion, base, lagging and the two leading spans with the cloud between them.
+    Ichimoku {
+        conversion: usize,
+        base: usize,
+        span: usize,
+        /// Bars the spans are drawn ahead and the lagging line behind.
+        displacement: usize,
+    },
     /// Triple exponential moving average.
     Tema {
         period: usize,
@@ -252,6 +263,7 @@ impl IndicatorKind {
         "tema",
         "vwma",
         "supertrend",
+        "ichimoku",
     ];
 
     /// Whether the study reads a parallel volume series.
@@ -262,10 +274,12 @@ impl IndicatorKind {
         )
     }
 
-    /// Session windows are tested against source bar times, so they cannot drive a study that
-    /// computes on higher-timeframe bucket starts.
-    fn has_session_calendar(&self) -> bool {
+    /// Studies that cannot compute on higher-timeframe bucket starts: session windows are tested
+    /// against source bar times, and a displacement in higher-timeframe bars has no fixed bar
+    /// count on the chart.
+    fn requires_source_bars(&self) -> bool {
         matches!(self, Self::SessionVwap { sessions, .. } if !sessions.is_empty())
+            || matches!(self, Self::Ichimoku { .. })
     }
 
     /// The scalar input used when a caller does not choose one.
@@ -306,6 +320,17 @@ impl IndicatorKind {
             } => [period, smooth, signal]
                 .iter()
                 .all(|length| (1..=1_000_000).contains(length)),
+            Self::Ichimoku {
+                conversion,
+                base,
+                span,
+                displacement,
+            } => {
+                [conversion, base, span]
+                    .iter()
+                    .all(|length| (1..=1_000_000).contains(length))
+                    && displacement <= MAX_DISPLACEMENT
+            }
             Self::SessionVwap {
                 deviation,
                 ref sessions,
@@ -342,6 +367,12 @@ impl IndicatorKind {
             "supertrend" => Self::Supertrend {
                 period,
                 multiplier: 3.0,
+            },
+            "ichimoku" => Self::Ichimoku {
+                conversion: 9,
+                base: 26,
+                span: 52,
+                displacement: 26,
             },
             "atr" => Self::Atr { period },
             "rsi" => Self::Rsi { period },
@@ -796,6 +827,14 @@ pub struct IndicatorParameters {
     pub smooth: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub multiplier: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conversion: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub span: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub displacement: Option<usize>,
     pub period: Option<usize>,
     pub exponential: Option<bool>,
     pub custom: Option<BTreeMap<String, serde_json::Value>>,
@@ -806,7 +845,10 @@ fn indicator_default_line_width(kind: &IndicatorKind, output_index: usize) -> f6
     if matches!(kind, IndicatorKind::Volume { .. }) && output_index == 1 {
         return 1.0;
     }
-    if matches!(kind, IndicatorKind::Ema { .. }) {
+    if matches!(
+        kind,
+        IndicatorKind::Ema { .. } | IndicatorKind::Ichimoku { .. }
+    ) {
         1.0
     } else {
         2.0
@@ -869,6 +911,8 @@ fn indicator_default_color(
         | IndicatorKind::Vwma { .. } => Some(MA_PALETTE[ma_cycle_index % MA_PALETTE.len()]),
         // Colored by trend direction at frame time.
         IndicatorKind::Supertrend { .. } => None,
+        // Span A green, span B red, then conversion, base and lagging.
+        IndicatorKind::Ichimoku { .. } => Some(MA_PALETTE[[5, 4, 0, 1, 2][output_index]]),
         IndicatorKind::Volume { .. } => match output_index {
             1 => Some(SeriesDefaultColor::Fixed(crate::frame::ACCENT)),
             _ => None,
@@ -1319,6 +1363,22 @@ impl ChartEngine {
                                 ..Default::default()
                             },
                         ),
+                        IndicatorKind::Ichimoku {
+                            conversion,
+                            base,
+                            span,
+                            displacement,
+                        } => (
+                            "ichimoku",
+                            base,
+                            IndicatorParameters {
+                                conversion: Some(conversion),
+                                base: Some(base),
+                                span: Some(span),
+                                displacement: Some(displacement),
+                                ..Default::default()
+                            },
+                        ),
                         IndicatorKind::Supertrend { period, multiplier } => (
                             "supertrend",
                             period,
@@ -1556,7 +1616,7 @@ impl ChartEngine {
     ) -> Vec<SeriesId> {
         if !config.validate()
             || matches!(kind, IndicatorKind::Custom { .. })
-            || kind.has_session_calendar()
+            || kind.requires_source_bars()
         {
             return Vec::new();
         }
@@ -1649,6 +1709,7 @@ impl ChartEngine {
             | IndicatorKind::Tema { .. }
             | IndicatorKind::Vwma { .. }
             | IndicatorKind::Supertrend { .. }
+            | IndicatorKind::Ichimoku { .. }
             | IndicatorKind::Bollinger { .. }
             | IndicatorKind::SessionVwap { .. } => {
                 if let Some((pane, target)) = self.series_price_scale(source) {
@@ -1756,7 +1817,7 @@ impl ChartEngine {
         let binding = &self.indicators[index];
         if std::mem::discriminant(&binding.kind) != std::mem::discriminant(&kind)
             || !kind.valid_native_parameters()
-            || (binding.mtf_config.is_some() && kind.has_session_calendar())
+            || (binding.mtf_config.is_some() && kind.requires_source_bars())
         {
             return false;
         }
@@ -1764,6 +1825,7 @@ impl ChartEngine {
             return true;
         }
         self.retitle_indicator(index, self.language, Some(&kind));
+        self.apply_output_displacement(&kind, &self.indicators[index].outputs.clone());
         self.indicators[index].kind = kind;
         self.refresh_indicator(index);
         true
@@ -1924,6 +1986,23 @@ impl ChartEngine {
                 parameters.push(integer("period", period));
                 parameters.push(number("multiplier", multiplier));
             }
+            IndicatorKind::Ichimoku {
+                conversion,
+                base,
+                span,
+                displacement,
+            } => {
+                parameters.extend([
+                    integer("conversion", conversion),
+                    integer("base", base),
+                    integer("span", span),
+                ]);
+                parameters.push(IndicatorParameterDescriptor {
+                    min: Some(0.0),
+                    max: Some(MAX_DISPLACEMENT as f64),
+                    ..integer("displacement", displacement)
+                });
+            }
             IndicatorKind::Stochastic {
                 period,
                 smooth,
@@ -1999,6 +2078,22 @@ impl ChartEngine {
             IndicatorKind::Supertrend { period, .. } => {
                 ("trend", IndicatorPane::Source, vec![line(period)])
             }
+            IndicatorKind::Ichimoku {
+                conversion,
+                base,
+                span,
+                ..
+            } => (
+                "trend",
+                IndicatorPane::Source,
+                vec![
+                    line(conversion.max(base)),
+                    line(span),
+                    line(conversion),
+                    line(base),
+                    line(1),
+                ],
+            ),
             IndicatorKind::Atr { period } => {
                 ("volatility", IndicatorPane::Separate, vec![line(period)])
             }
@@ -2203,6 +2298,7 @@ impl ChartEngine {
             }
             self.adopt_scale_price_format(id);
         }
+        self.apply_output_displacement(&kind, &ids);
         self.indicators.push(IndicatorBinding {
             source,
             source_input,
@@ -2220,6 +2316,26 @@ impl ChartEngine {
         });
         self.rebuild_indicator(self.indicators.len() - 1, 0, true);
         ids
+    }
+
+    /// Draw Ichimoku's spans ahead of the bars that produced them and its lagging line behind.
+    fn apply_output_displacement(&mut self, kind: &IndicatorKind, outputs: &[SeriesId]) {
+        let IndicatorKind::Ichimoku { displacement, .. } = *kind else {
+            return;
+        };
+        let offset = displacement as i32;
+        for (&id, offset) in outputs.iter().zip([offset, offset, 0, 0, -offset]) {
+            self.set_series_bar_offset(id, offset);
+        }
+    }
+
+    /// The span A and span B series of the Ichimoku study whose span A output is `id`.
+    pub(crate) fn ichimoku_cloud(&self, id: SeriesId) -> Option<[SeriesId; 2]> {
+        let binding = self.indicators.iter().find(|binding| {
+            matches!(binding.kind, IndicatorKind::Ichimoku { .. })
+                && binding.outputs.first() == Some(&id)
+        })?;
+        Some([id, *binding.outputs.get(1)?])
     }
 
     pub(crate) fn recompute_indicators_for(&mut self, dependency: SeriesId) {
@@ -2968,6 +3084,7 @@ fn indicator_kind_name(kind: &IndicatorKind) -> &'static str {
         IndicatorKind::Tema { .. } => "tema",
         IndicatorKind::Vwma { .. } => "vwma",
         IndicatorKind::Supertrend { .. } => "supertrend",
+        IndicatorKind::Ichimoku { .. } => "ichimoku",
         IndicatorKind::Adx { .. } => "adx",
         IndicatorKind::Atr { .. } => "atr",
         IndicatorKind::Rsi { .. } => "rsi",
@@ -3004,6 +3121,12 @@ pub(crate) fn incremental_state(kind: &IndicatorKind) -> charts_indicators::Incr
         IndicatorKind::Supertrend { period, multiplier } => {
             charts_indicators::IncrementalState::supertrend(period, multiplier)
         }
+        IndicatorKind::Ichimoku {
+            conversion,
+            base,
+            span,
+            ..
+        } => charts_indicators::IncrementalState::ichimoku([conversion, base, span]),
         IndicatorKind::Adx { period } => charts_indicators::IncrementalState::adx(period),
         IndicatorKind::Atr { period } => charts_indicators::IncrementalState::atr(period),
         IndicatorKind::Rsi { period } => charts_indicators::IncrementalState::rsi(period),
@@ -3124,6 +3247,12 @@ pub(crate) fn indicator_title(kind: &IndicatorKind, language: ChartLanguage) -> 
         IndicatorKind::Supertrend { period, multiplier } => {
             format!("Supertrend {period} {multiplier}")
         }
+        IndicatorKind::Ichimoku {
+            conversion,
+            base,
+            span,
+            displacement,
+        } => format!("Ichimoku {conversion} {base} {span} {displacement}"),
         IndicatorKind::Adx { period } => format!("ADX {period}"),
         IndicatorKind::Atr { period } => format!("ATR {period}"),
         IndicatorKind::Rsi { period } => format!("RSI {period}"),
@@ -3183,6 +3312,7 @@ pub(crate) fn indicator_output_title(
         IndicatorKind::Macd { .. }
         | IndicatorKind::Stochastic { .. }
         | IndicatorKind::Adx { .. }
+        | IndicatorKind::Ichimoku { .. }
             if output_index > 0 =>
         {
             indicator_output_name(kind, output_index).into()
@@ -3254,6 +3384,9 @@ fn indicator_output_name(kind: &IndicatorKind, output_index: usize) -> &'static 
         IndicatorKind::Tema { .. } => "TEMA",
         IndicatorKind::Vwma { .. } => "VWMA",
         IndicatorKind::Supertrend { .. } => "Supertrend",
+        IndicatorKind::Ichimoku { .. } => {
+            ["Span A", "Span B", "Conversion", "Base", "Lagging"][output_index]
+        }
         IndicatorKind::Adx { .. } => ["ADX", "+DI", "-DI"][output_index],
         IndicatorKind::Atr { .. } => "ATR",
         IndicatorKind::Rsi { .. } => "RSI",
@@ -3457,6 +3590,10 @@ mod schema_mapping_tests {
             ("vwma", json!({"period":14})),
             ("adx", json!({"period":14})),
             ("supertrend", json!({"period":10,"multiplier":3.0})),
+            (
+                "ichimoku",
+                json!({"conversion":9,"base":26,"span":52,"displacement":26}),
+            ),
             ("atr", json!({"period":14})),
             ("rsi", json!({"period":14})),
             ("bollinger", json!({"period":20,"deviation":2.0})),

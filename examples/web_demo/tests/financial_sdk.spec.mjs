@@ -1671,3 +1671,59 @@ test("E07.19 Supertrend flips on closes and follows corrections, replay, edits a
   close(result.edited, [12, 11, 15, 9]);
   close(result.restored, result.edited);
 });
+
+test("E07.20 Ichimoku displaces its lines and follows corrections, replay, edits and restore", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const host = document.createElement("div");
+    host.style.cssText = "width:600px;height:400px";
+    document.body.append(host);
+    const chart = await create_chart(host, { backend: "canvas2d" });
+    try {
+      const rows = [10, 12, 11, 15, 9].map((close, i) =>
+        ({ time: 1_700_000_000 + i * 60, open: close, high: close + 1, low: close - 1, close }));
+      const price = chart.add_series("candlestick");
+      price.set_data(rows.slice(0, 4));
+      const lines = chart.add_indicator(price, "ichimoku",
+        { conversion: 1, base: 2, span: 3, displacement: 2 });
+      const id = lines[0].indicator_info().binding_id;
+      const read = () => lines.map(line => line.data().map(row => row.value));
+      price.update(rows[4]);
+      const appended = read();
+      price.update({ ...rows[4], high: 20 });
+      const corrected = read();
+      price.update(rows[4]);
+      chart.set_replay_clock_micros(rows[3].time * 1e6);
+      const replay = read();
+      chart.set_replay_clock_micros(null);
+      // Slot 4 draws span A from the third row.
+      const snapshot = chart.value_snapshot(4).find(row => row.series === lines[0]);
+      chart.update_indicator(id, { base: 3 });
+      const edited = read();
+      const state = chart.export_state();
+      const panes = lines.map(line => line.pane_index());
+      chart.remove_indicator_binding(id);
+      chart.import_state(state);
+      const restored = chart.series_order().filter(series => series.indicator_info())
+        .map(series => series.data().map(row => row.value));
+      return { appended, corrected, replay, edited, restored, panes, snapshot: snapshot?.value,
+        catalog: chart.indicator_schema("ichimoku").catalog };
+    } finally {
+      chart.remove();
+      host.remove();
+    }
+  });
+  expect(result.panes).toEqual([0, 0, 0, 0, 0]);
+  expect(result.catalog.plots.map(plot => plot.warm_up_bars)).toEqual([26, 52, 9, 26, 1]);
+  expect(result.appended).toEqual([
+    [11.5, 11.25, 14, 10.5], [11, 13, 12], [10, 12, 11, 15, 9], [11, 11.5, 13, 12], [10, 12, 11, 15, 9],
+  ]);
+  // A higher high on the last row moves the windows that hold it.
+  expect(result.corrected[2]).toEqual([10, 12, 11, 15, 14]);
+  expect(result.replay.map(line => line.length)).toEqual([3, 2, 4, 3, 4]);
+  expect(result.snapshot).toBeCloseTo(11.25, 10);
+  expect(result.edited[3]).toEqual([11, 13, 12]);
+  expect(result.restored).toEqual(result.edited);
+});

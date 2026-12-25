@@ -1899,7 +1899,7 @@ export interface comparison_legend_entry {
 
 /** Scalar input accepted by a built-in indicator. The source series may itself be an indicator output. */
 export type indicator_input_source = "open" | "high" | "low" | "close" | "hl2" | "hlc3" | "ohlc4" | "hlcc4";
-export type indicator_kind = "sma" | "ema" | "volume" | "rsi" | "macd" | "bollinger" | "atr" | "session_vwap" | "stochastic" | "adx" | "wma" | "rma" | "hma" | "dema" | "tema" | "vwma" | "supertrend";
+export type indicator_kind = "sma" | "ema" | "volume" | "rsi" | "macd" | "bollinger" | "atr" | "session_vwap" | "stochastic" | "adx" | "wma" | "rma" | "hma" | "dema" | "tema" | "vwma" | "supertrend" | "ichimoku";
 /** One customizable trading session or killzone window (minutes since midnight in the chosen IANA timezone). */
 export interface session_zone_definition {
   id: string;
@@ -1989,6 +1989,14 @@ export interface indicator_parameter_patch {
   smooth?: number;
   /** Nonnegative multiplier of Wilder's ATR for the Supertrend bands. */
   multiplier?: number;
+  /** Ichimoku conversion-line window. */
+  conversion?: number;
+  /** Ichimoku base-line window. */
+  base?: number;
+  /** Ichimoku span B window. */
+  span?: number;
+  /** Bars Ichimoku draws its spans ahead and its lagging line behind, from 0 to 1024. */
+  displacement?: number;
 }
 
 /** Native study inputs. A required volume source must be a live scalar series. */
@@ -2079,6 +2087,10 @@ export interface indicator_info {
     signal?: number;
     smooth?: number;
     multiplier?: number;
+    conversion?: number;
+    base?: number;
+    span?: number;
+    displacement?: number;
     /** Normalized registered custom-study parameters (null for built-in kinds). */
     custom: Record<string, unknown> | null;
   };

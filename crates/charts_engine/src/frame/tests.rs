@@ -23943,6 +23943,117 @@ fn p5_mtf_indicator_is_non_repainting_stepped_and_persists_in_v3() {
 }
 
 #[test]
+fn ichimoku_draws_displaced_lines_and_a_cloud_past_the_last_bar() {
+    let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+    let times = (0..60)
+        .map(|i| 1_700_000_040.0 + f64::from(i) * 60.0)
+        .collect::<Vec<_>>();
+    // Thirty rising bars, then thirty falling ones, so the spans cross.
+    let close = (0..60)
+        .map(|i| 100.0 + 2.0 * f64::from(30 - (i - 30i32).abs()))
+        .collect::<Vec<_>>();
+    let high = close.iter().map(|value| value + 1.0).collect::<Vec<_>>();
+    let low = close.iter().map(|value| value - 1.0).collect::<Vec<_>>();
+    chart
+        .set_series_data(0, &times, &close, &high, &low, &close)
+        .unwrap();
+    let kind = crate::IndicatorKind::Ichimoku {
+        conversion: 3,
+        base: 9,
+        span: 18,
+        displacement: 9,
+    };
+    let lines = chart.add_indicator_kind(0, kind.clone(), None);
+    let [span_a, span_b, conversion, base, lagging] = lines[..] else {
+        panic!("five lines: {lines:?}");
+    };
+    let offsets = lines
+        .iter()
+        .map(|&id| chart.series_entry(id).unwrap().bar_offset)
+        .collect::<Vec<_>>();
+    assert_eq!(offsets, [9, 9, 0, 0, -9]);
+    assert!(chart.add_mtf_indicator(0, 300, kind, None).is_empty());
+    chart.time_scale.set_width(800.0);
+    chart.set_visible_logical_range(0.0, 75.0);
+
+    let market = chart.market_colors();
+    let cloud = |chart: &mut ChartEngine| {
+        let frame = chart.build_frame();
+        let pane = &frame.panes[0];
+        pane.main
+            .iter()
+            .filter_map(|prim| match prim {
+                Prim::BandFill {
+                    upper_first,
+                    point_count,
+                    fill,
+                    ..
+                } => {
+                    let last = pane.points[(*upper_first + *point_count - 1) as usize];
+                    Some((fill.r(), fill.g(), fill.b(), last[0]))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let bands = cloud(&mut chart);
+    for color in [market.up, market.down] {
+        assert!(
+            bands
+                .iter()
+                .any(|band| (band.0, band.1, band.2) == (color.r(), color.g(), color.b())),
+            "both cloud colors: {bands:?}"
+        );
+    }
+    let right = bands.iter().map(|band| band.3).fold(0.0, f32::max);
+    let future = chart.time_scale.index_to_coordinate(68) as f32;
+    assert!(
+        (right - future).abs() < 1.0,
+        "cloud ends at {right}, not {future}"
+    );
+
+    // The forward span is drawn, hit and scaled past the last bar.
+    let value = chart.data.series_data(span_a).unwrap().1[3]
+        .last()
+        .copied()
+        .unwrap();
+    let y = chart.series_price_to_coordinate(span_a, value).unwrap();
+    assert!((0.0..=500.0).contains(&y));
+    let x = chart.time_scale.index_to_coordinate(68);
+    assert!(chart.hit_test_one_series(span_a, x, y).is_some());
+
+    // The legend lists the study once with its five values.
+    for id in [conversion, base, lagging] {
+        assert!(chart.series_entry(id).unwrap().visible);
+    }
+    let rows = chart.financial_legend(crate::FinancialLegendRequest {
+        logical_index: Some(40),
+        primary_title: "",
+        show_primary_ohlc: false,
+        primary_values_series: None,
+        leading_series: &[],
+        trailing_series: &[],
+    });
+    let row = rows
+        .iter()
+        .find(|row| row.title.starts_with("Ichimoku 3 9 18 9"))
+        .expect("one study row");
+    assert_eq!(row.values.len(), 5);
+
+    // Hiding span B removes the cloud; a period edit keeps the plots and moves the offsets.
+    chart.set_series_visible(span_b, false);
+    assert!(cloud(&mut chart).is_empty());
+    chart.set_series_visible(span_b, true);
+    assert!(chart.patch_indicator(span_a, &serde_json::json!({"displacement": 4})));
+    let offsets = lines
+        .iter()
+        .map(|&id| chart.series_entry(id).unwrap().bar_offset)
+        .collect::<Vec<_>>();
+    assert_eq!(offsets, [4, 4, 0, 0, -4]);
+    assert!(!chart.update_indicator(span_a, 5, None));
+}
+
+#[test]
 fn supertrend_paints_trend_colored_runs_without_bridging_the_flip() {
     let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
     let times = (0..24)

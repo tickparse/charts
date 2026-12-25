@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-25. Start at **E07.20** for the Wave 2 Ichimoku study.
+Updated 2026-12-25. Start at **E07.21** for the Wave 2 OBV study.
 
 ### Maintainer decisions recorded
 
@@ -216,7 +216,7 @@ Each study row delivers one working standard-build study, including its catalog 
 | E07.19 | Complete | Wave 2 · `supertrend` (10, 3) draws one Wilder-ATR band line on the price pane, colored up or down and broken at each flip, including its hit area. Append, correction, replay, edit, restore, eviction-safe full replacement and MTF projection pass; reference vectors use 1e-10. Standard WASM is 5,304,631 raw and 1,313,588 Brotli bytes, leaving 3,412 Brotli bytes under v7. |
 | E07.20a | Complete | Size recovery is no longer required after the ceiling moved to v8. `--low-memory-unused` was rejected: it saved 4,411 Brotli bytes but raised pan CPU time in all 8 alternating benchmark pairs. |
 | E07.20b | Complete | Readouts of a displaced series (value snapshot, legend, crosshair marker and snapping, magnet, last-value chrome, comparison base) name the bar drawn at the logical slot, as `bar_offset` geometry already did. Required by Ichimoku. |
-| E07.20 | Pending | Wave 2 · Ichimoku |
+| E07.20 | Complete | Wave 2 · `ichimoku` (9, 26, 52, 26) draws Span A, Span B, Conversion, Base and Lagging on the price pane, with the spans ahead, the lagging line behind and a market-colored cloud that extends past the last bar. Append, correction, replay, parameter edit and restore pass; it is rejected as a multi-timeframe binding. Standard WASM is 5,322,951 raw and 1,314,888 Brotli bytes, leaving 55,112 under v8. |
 | E07.21 | Pending | Wave 2 · OBV |
 | E07.22 | Pending | Wave 2 · MFI |
 | E07.23 | Pending | Wave 2 · CCI |

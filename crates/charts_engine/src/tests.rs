@@ -6743,6 +6743,12 @@ fn all_engine_indicator_kinds() -> Vec<IndicatorKind> {
             smooth: 3,
             signal: 2,
         },
+        IndicatorKind::Ichimoku {
+            conversion: 3,
+            base: 5,
+            span: 8,
+            displacement: 4,
+        },
         IndicatorKind::Macd {
             fast: 3,
             slow: 5,
@@ -6857,6 +6863,13 @@ fn assert_indicator_binding_matches_full(chart: &ChartEngine, binding_index: usi
             smooth,
             signal,
         } => charts_indicators::stochastic(source[1], source[2], source[3], period, smooth, signal)
+            .into(),
+        IndicatorKind::Ichimoku {
+            conversion,
+            base,
+            span,
+            ..
+        } => charts_indicators::ichimoku(source[1], source[2], source[3], [conversion, base, span])
             .into(),
         IndicatorKind::Macd { fast, slow, signal } => {
             charts_indicators::macd(source[3], fast, slow, signal).into()

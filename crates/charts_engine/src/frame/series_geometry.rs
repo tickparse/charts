@@ -995,6 +995,102 @@ impl ChartEngine {
         );
     }
 
+    /// Fills between Ichimoku's leading spans, green where span A leads and red where span B
+    /// does. Runs with span A's layer so the cloud sits behind the study's lines.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn build_ichimoku_cloud_frame(
+        &self,
+        rs: ResolvedSeries,
+        from: i64,
+        to: i64,
+        hpr: f64,
+        vpr: f64,
+        out: &mut Vec<Prim>,
+        points: &mut Vec<[f32; 2]>,
+        scale: &charts_core::scale::price_scale_core::PriceScaleCore,
+    ) {
+        let Some([_, span_b]) = self.ichimoku_cloud(rs.id) else {
+            return;
+        };
+        if !self
+            .series_entry(span_b)
+            .is_some_and(|series| series.visible)
+        {
+            return;
+        }
+        let (a, b) = (self.data.plot(rs.id), self.data.plot(span_b));
+        let offset = i64::from(rs.bar_offset);
+        // Span B starts last, so its conflated rows bound the work and every one has a span A.
+        let mut work = conflation::DensityWork::default();
+        let rows = visible_line_rows_with_work(
+            b,
+            from.saturating_sub(offset),
+            to.saturating_sub(offset),
+            self.time_scale.bar_spacing(),
+            hpr,
+            |index| self.time_scale.index_to_coordinate(index + offset) * hpr,
+            &mut work,
+        );
+        let market = self.market_colors();
+        let tint = |color: Color| Color::rgba(color.r(), color.g(), color.b(), 0x26);
+        let y = |price: f64| (scale.price_to_coordinate(price, rs.base_value) * vpr) as f32;
+        let mut upper: Vec<[f32; 2]> = Vec::new();
+        let mut lower: Vec<[f32; 2]> = Vec::new();
+        let mut leading = true;
+        let mut flush = |upper: &mut Vec<[f32; 2]>, lower: &mut Vec<[f32; 2]>, leading: bool| {
+            if upper.len() >= 2 {
+                let upper_first = points.len() as u32;
+                points.extend_from_slice(upper);
+                let lower_first = points.len() as u32;
+                points.extend_from_slice(lower);
+                out.push(Prim::BandFill {
+                    upper_first,
+                    lower_first,
+                    point_count: upper.len() as u32,
+                    line_type: LineType::Simple,
+                    fill: tint(if leading { market.up } else { market.down }),
+                });
+            }
+            upper.clear();
+            lower.clear();
+        };
+        let mut previous: Option<(f32, f64, f64)> = None;
+        for row in rows {
+            let index = b.index_at(row).expect("cloud row index");
+            let span_b_value = b.value_at(row, PlotValueIndex::Close);
+            let span_a_value = a
+                .search(index, MismatchDirection::None)
+                .map_or(f64::NAN, |row| a.value_at(row, PlotValueIndex::Close));
+            if !(span_a_value.is_finite() && span_b_value.is_finite()) {
+                flush(&mut upper, &mut lower, leading);
+                previous = None;
+                continue;
+            }
+            let x = (self.time_scale.index_to_coordinate(index + offset) * hpr) as f32;
+            let gap = span_a_value - span_b_value;
+            if let Some((previous_x, previous_a, previous_gap)) = previous
+                && (previous_gap >= 0.0) != (gap >= 0.0)
+            {
+                // End one color and start the next where the spans cross.
+                let t = previous_gap / (previous_gap - gap);
+                let cross = [
+                    previous_x + (x - previous_x) * t as f32,
+                    y(previous_a + (span_a_value - previous_a) * t),
+                ];
+                upper.push(cross);
+                lower.push(cross);
+                flush(&mut upper, &mut lower, leading);
+                upper.push(cross);
+                lower.push(cross);
+            }
+            leading = gap >= 0.0;
+            upper.push([x, y(span_a_value)]);
+            lower.push([x, y(span_b_value)]);
+            previous = Some((x, span_a_value, gap));
+        }
+        flush(&mut upper, &mut lower, leading);
+    }
+
     #[allow(clippy::too_many_arguments)] // mirrors the reference renderer-data signature
     pub(super) fn build_line_frame(
         &self,
@@ -1817,7 +1913,9 @@ impl ChartEngine {
             // final bar, LastVisible the last bar at or left of the visible right edge.
             // Whitespace rows are skipped (the reference's plot list never contains them).
             let row = if series.price_line_source == 1 {
-                plot.last_non_whitespace_row(series.data_index(to))
+                plot.last_non_whitespace_row(
+                    series.data_index(self.displaced_end(series.bar_offset, to)),
+                )
             } else {
                 plot.last_non_whitespace_row(TimePointIndex::MAX)
             };
@@ -2182,7 +2280,8 @@ impl ChartEngine {
             };
             let plot = self.data.plot(series.id);
             let offset = i64::from(series.bar_offset);
-            let Some(row) = plot.last_non_whitespace_row(to.saturating_sub(offset)) else {
+            let end = self.displaced_end(series.bar_offset, to);
+            let Some(row) = plot.last_non_whitespace_row(end.saturating_sub(offset)) else {
                 continue;
             };
             let Some(logical) = plot.index_at(row) else {

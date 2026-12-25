@@ -311,6 +311,23 @@ flips it. The line takes the market up and down colors and breaks at each flip;
 directions. A bar with a missing price is blank and leaves the state untouched.
 Reference vectors use a tolerance of 1e-10 price units.
 
+Both builds provide Ichimoku on the price pane.
+
+```ts
+const [spanA, spanB, conversion, base, lagging] = chart.add_indicator(price, "ichimoku",
+  { conversion: 9, base: 26, span: 52, displacement: 26 })
+```
+
+The conversion and base lines are the midpoint of the highest high and lowest low
+over their windows. Span A is the mean of those two, span B is the same midpoint
+over `span` rows, and the lagging line is the close. Span A and span B are drawn
+`displacement` bars ahead and the lagging line the same distance behind. The
+cloud between the spans takes the market up color where span A leads and the down
+color where span B does. Output data keeps the time of the bar that produced it,
+while the legend and crosshair read the value drawn under the cursor. A window
+with a missing price is blank. Multi-timeframe Ichimoku is not supported.
+Reference vectors use a tolerance of 1e-10 price units.
+
 ## React Example
 
 ```tsx

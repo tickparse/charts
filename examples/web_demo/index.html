@@ -2369,6 +2369,7 @@ const indicator_categories = [
       ["tema", "TEMA · Triple exponential moving average (14)", false, () => chart.add_indicator(main, "tema")],
       ["vwma", "VWMA · Volume-weighted moving average (14)", true, (volume) => chart.add_indicator(main, "vwma", { volume_source: volume })],
       ["supertrend", "Supertrend · ATR trend line (10, 3)", false, () => chart.add_indicator(main, "supertrend")],
+      ["ichimoku", "Ichimoku · Cloud (9, 26, 52, 26)", false, () => chart.add_indicator(main, "ichimoku")],
     ],
   },
   {

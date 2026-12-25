@@ -675,6 +675,7 @@ fn incremental_output_count(kind: &IndicatorKind) -> usize {
         | IndicatorKind::Macd { .. }
         | IndicatorKind::Bollinger { .. }
         | IndicatorKind::SessionVwap { .. } => 3,
+        IndicatorKind::Ichimoku { .. } => 5,
     }
 }
 

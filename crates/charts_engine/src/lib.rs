@@ -4637,6 +4637,18 @@ impl ChartEngine {
         }
     }
 
+    /// Last logical slot a series displaced by `bar_offset` reaches in a visible range ending at
+    /// data index `to`. A forward displacement draws past the last data bar.
+    pub(crate) fn displaced_end(&self, bar_offset: i32, to: i64) -> i64 {
+        if bar_offset <= 0 {
+            return to;
+        }
+        let reach = to.saturating_add(i64::from(bar_offset));
+        self.time_scale
+            .visible_strict_range()
+            .map_or(to, |range| range.right().min(reach))
+    }
+
     /// Last logical index a series draws inside `to`, honoring its render cutoff.
     pub(crate) fn series_render_end(&self, id: SeriesId, to: i64) -> i64 {
         let Some(cutoff) = self

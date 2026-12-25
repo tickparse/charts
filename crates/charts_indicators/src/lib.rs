@@ -627,6 +627,65 @@ pub fn supertrend(
         .collect()
 }
 
+/// Midpoint of the highest high and lowest low over the `period` rows ending at `row`. NaN before
+/// the window fills or with a missing price inside it.
+fn range_midpoint(high: &[f64], low: &[f64], row: usize, period: usize) -> f64 {
+    let Some(start) = (row + 1).checked_sub(period).filter(|_| period > 0) else {
+        return f64::NAN;
+    };
+    let (mut highest, mut lowest) = (f64::NEG_INFINITY, f64::INFINITY);
+    for index in start..=row {
+        if !(high[index].is_finite() && low[index].is_finite()) {
+            return f64::NAN;
+        }
+        highest = highest.max(high[index]);
+        lowest = lowest.min(low[index]);
+    }
+    f64::midpoint(highest, lowest)
+}
+
+/// One row of `[span A, span B, conversion, base, lagging]`, before any displacement.
+fn ichimoku_row(
+    [high, low, close]: [&[f64]; 3],
+    row: usize,
+    [conversion, base, span]: [usize; 3],
+) -> [f64; 5] {
+    let conversion = range_midpoint(high, low, row, conversion);
+    let base = range_midpoint(high, low, row, base);
+    let lagging = if close[row].is_finite() {
+        close[row]
+    } else {
+        f64::NAN
+    };
+    [
+        f64::midpoint(conversion, base),
+        range_midpoint(high, low, row, span),
+        conversion,
+        base,
+        lagging,
+    ]
+}
+
+/// Ichimoku `[span A, span B, conversion, base, lagging]` for `[conversion, base, span]` periods
+/// through the shortest input column. Values stay on the row that produced them; charts draw the
+/// spans ahead and the lagging line behind by the displacement.
+pub fn ichimoku(
+    high: &[f64],
+    low: &[f64],
+    close: &[f64],
+    periods: [usize; 3],
+) -> [Vec<Option<f64>>; 5] {
+    let n = high.len().min(low.len()).min(close.len());
+    let mut output: [Vec<Option<f64>>; 5] = Default::default();
+    for row in 0..n {
+        let values = ichimoku_row([high, low, close], row, periods);
+        for (line, value) in output.iter_mut().zip(values) {
+            line.push(value.is_finite().then_some(value));
+        }
+    }
+    output
+}
+
 /// Wilder directional movement. A movement needs a previous bar, so the first bar only seeds it.
 #[derive(Clone, Copy, Debug, Default)]
 struct AdxState {
@@ -936,6 +995,10 @@ enum IncrementalKind {
     Sma {
         period: usize,
     },
+    /// `conversion`, `base` and `span` rows.
+    Ichimoku {
+        periods: [usize; 3],
+    },
     /// Column 0 is the line; column 1 is its direction (`1` up, `-1` down).
     Supertrend {
         period: usize,
@@ -1140,6 +1203,11 @@ impl IncrementalState {
         )
     }
 
+    /// See [`ichimoku`] for the conventions.
+    pub fn ichimoku(periods: [usize; 3]) -> Self {
+        Self::new(IncrementalKind::Ichimoku { periods }, 5)
+    }
+
     /// See [`supertrend`] for the conventions. The direction is the extra column after the line.
     pub fn supertrend(period: usize, multiplier: f64) -> Self {
         Self::new(
@@ -1201,7 +1269,8 @@ impl IncrementalState {
             | IncrementalKind::Hma { .. }
             | IncrementalKind::Vwma { .. }
             | IncrementalKind::Bollinger { .. }
-            | IncrementalKind::Stochastic { .. } => 0,
+            | IncrementalKind::Stochastic { .. }
+            | IncrementalKind::Ichimoku { .. } => 0,
             IncrementalKind::Ema { state, .. } => state.bytes(),
             IncrementalKind::Layered { state, .. } => state.bytes(),
             IncrementalKind::Adx { state, .. } => state.bytes(),
@@ -1274,6 +1343,20 @@ impl IncrementalState {
                 let [k, d] = stochastic_lines(columns, *periods, start);
                 self.outputs[0].extend_from_slice(&k);
                 self.outputs[1].extend_from_slice(&d[self.output_from[1] - start..]);
+            }
+            IncrementalKind::Ichimoku { periods } => {
+                // The lagging line starts first, so its start is the first row any line needs.
+                let start = self.output_from[4];
+                self.last_work_rows = n - start;
+                let columns = [&input.high[..n], &input.low[..n], &input.close[..n]];
+                for row in start..n {
+                    let values = ichimoku_row(columns, row, *periods);
+                    for (slot, value) in values.into_iter().enumerate() {
+                        if row >= self.output_from[slot] {
+                            self.outputs[slot].push(value);
+                        }
+                    }
+                }
             }
             IncrementalKind::Sma { period } => {
                 let start = self.output_from[0];
@@ -1489,6 +1572,13 @@ fn output_starts(kind: &IncrementalKind) -> [usize; MAX_OUTPUTS] {
         | IncrementalKind::Vwma { period }
         | IncrementalKind::Ema { period, .. }
         | IncrementalKind::Atr { period, .. } => [period.saturating_sub(1), 0, 0, 0, 0],
+        IncrementalKind::Ichimoku {
+            periods: [conversion, base, span],
+        } => {
+            let start = |period: usize| period.checked_sub(1).unwrap_or(usize::MAX);
+            let (conversion, base) = (start(*conversion), start(*base));
+            [conversion.max(base), start(*span), conversion, base, 0]
+        }
         IncrementalKind::Supertrend { period, .. } => {
             let start = period.checked_sub(1).unwrap_or(usize::MAX);
             [start, start, 0, 0, 0]
@@ -2057,6 +2147,65 @@ mod tests {
             assert_eq!(state.output(0).len(), rows - start);
             for (value, expected) in state.output(0).iter().zip(&rma(&close, 14)[start..]) {
                 assert_eq!(Some(value.to_bits()), expected.map(f64::to_bits));
+            }
+        }
+    }
+
+    #[test]
+    fn ichimoku_takes_window_midpoints_and_repairs_match_a_full_run() {
+        let high = [4., 6., 8., f64::NAN, 10., 12.];
+        let low = [2., 3., 4., 5., 6., 7.];
+        let close = [3., 5., 7., 6., 9., f64::NAN];
+        let [span_a, span_b, conversion, base, lagging] = ichimoku(&high, &low, &close, [1, 2, 3]);
+        // A missing high blanks every window holding it, but not the close.
+        assert_eq!(
+            conversion,
+            [Some(3.), Some(4.5), Some(6.), None, Some(8.), Some(9.5)]
+        );
+        assert_eq!(base, [None, Some(4.), Some(5.5), None, None, Some(9.)]);
+        assert_eq!(
+            span_a,
+            [None, Some(4.25), Some(5.75), None, None, Some(9.25)]
+        );
+        assert_eq!(span_b, [None, None, Some(5.), None, None, None]);
+        assert_eq!(
+            lagging,
+            [Some(3.), Some(5.), Some(7.), Some(6.), Some(9.), None]
+        );
+        assert!(
+            ichimoku(&high, &low, &close, [0; 3])[..4]
+                .iter()
+                .all(|line| line.iter().all(Option::is_none))
+        );
+
+        let rows = 300;
+        let mut close = (0..rows)
+            .map(|row| 100. + (row % 23) as f64)
+            .collect::<Vec<_>>();
+        let times = (0..rows as i64).collect::<Vec<_>>();
+        let mut state = IncrementalState::ichimoku([9, 26, 52]);
+        for from in [0, rows - 1, 150] {
+            close[from] += 9.;
+            state.rebuild_from(
+                IndicatorInput {
+                    times: &times,
+                    open: &close,
+                    high: &close,
+                    low: &close,
+                    close: &close,
+                    volume: &[],
+                },
+                from,
+            );
+            for (slot, full) in ichimoku(&close, &close, &close, [9, 26, 52])
+                .iter()
+                .enumerate()
+            {
+                let start = state.output_from(slot);
+                assert_eq!(state.output(slot).len(), rows - start);
+                for (value, expected) in state.output(slot).iter().zip(&full[start..]) {
+                    assert_eq!(Some(value.to_bits()), expected.map(f64::to_bits));
+                }
             }
         }
     }

@@ -1536,6 +1536,10 @@ impl ChartEngine {
     /// a change of source identity (visibility, removal) already invalidates the whole scene.
     fn series_layer_source_generation(&self, id: SeriesId) -> u64 {
         let own = self.frame_invalidation.series_generation(id);
+        // Ichimoku's span A layer paints the cloud up to span B.
+        if let Some([_, span_b]) = self.ichimoku_cloud(id) {
+            return own.max(self.frame_invalidation.series_generation(span_b));
+        }
         // A footprint draws its history source's OHLC rows as placeholder clusters.
         if let Some(source) = self.footprint_history_series(id) {
             return own.max(self.frame_invalidation.series_generation(source));
@@ -2095,7 +2099,8 @@ impl ChartEngine {
                         series_layer.layer.prims.clear();
                         series_layer.layer.points.clear();
                         let scale = pane_scale(pane, rs.scale_target);
-                        let to = self.series_render_end(rs.id, to);
+                        let to =
+                            self.series_render_end(rs.id, self.displaced_end(rs.bar_offset, to));
                         self.build_native_series_background_primitives_frame(
                             *rs,
                             from,
@@ -2171,6 +2176,16 @@ impl ChartEngine {
                                         });
                                     }
                                 }
+                                self.build_ichimoku_cloud_frame(
+                                    *rs,
+                                    from,
+                                    to,
+                                    hpr,
+                                    vpr,
+                                    &mut series_layer.layer.prims,
+                                    &mut series_layer.layer.points,
+                                    scale,
+                                );
                                 self.build_line_frame(
                                     *rs,
                                     from,
@@ -3095,6 +3110,7 @@ impl ChartEngine {
                 continue;
             };
             let offset = i64::from(s.bar_offset);
+            let to = self.displaced_end(s.bar_offset, to);
             let raw_mm = self.data.min_max_on_range_cached(
                 s.id,
                 from.saturating_sub(offset),
