@@ -460,8 +460,8 @@ impl ChartInner {
     }
 
     pub fn update_indicator(&mut self, binding_id: u32, definition: &str) -> bool {
-        Self::native_definition(definition)
-            .is_some_and(|kind| self.engine.replace_indicator_kind(binding_id, kind))
+        serde_json::from_str(definition)
+            .is_ok_and(|patch| self.engine.patch_indicator(binding_id, &patch))
     }
     pub fn set_indicator_input_source(&mut self, id: u32, source: &str) -> bool {
         Self::indicator_input_source(source).is_some_and(|source_input| {

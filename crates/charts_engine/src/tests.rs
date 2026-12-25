@@ -6685,9 +6685,7 @@ fn add_test_indicator(
     chart.add_indicator_kind(
         0,
         kind.clone(),
-        matches!(kind, IndicatorKind::Volume { .. })
-            .then_some(volume)
-            .flatten(),
+        kind.requires_volume().then_some(volume).flatten(),
     )
 }
 
@@ -6714,7 +6712,39 @@ fn all_engine_indicator_kinds() -> Vec<IndicatorKind> {
             period: 5,
             exponential: true,
         },
+        IndicatorKind::SessionVwap {
+            deviation: 2.0,
+            sessions: Vec::new(),
+            session_filter: Default::default(),
+        },
+        IndicatorKind::SessionVwap {
+            deviation: 0.0,
+            sessions: vec![
+                crate::ResampleBoundary::new(0, 1_800_000, 1),
+                crate::ResampleBoundary::new(1_800_000, 1_000_000_000_000, 2),
+            ],
+            session_filter: Default::default(),
+        },
     ]
+}
+
+fn aligned_test_volume(chart: &ChartEngine, source: Option<SeriesId>, times: &[i64]) -> Vec<f64> {
+    source
+        .and_then(|id| chart.data.series_data(id))
+        .map(|(volume_times, values)| {
+            let mut aligned = vec![0.0; times.len()];
+            let mut volume_row = 0;
+            for (source_row, &time) in times.iter().enumerate() {
+                while volume_row < volume_times.len() && volume_times[volume_row] < time {
+                    volume_row += 1;
+                }
+                if volume_times.get(volume_row) == Some(&time) {
+                    aligned[source_row] = values[3][volume_row];
+                }
+            }
+            aligned
+        })
+        .unwrap_or_default()
 }
 
 fn assert_indicator_binding_matches_full(chart: &ChartEngine, binding_index: usize) {
@@ -6728,6 +6758,19 @@ fn assert_indicator_binding_matches_full(chart: &ChartEngine, binding_index: usi
     let source = source.map(|column| &column[first_source..]);
     let expected = match binding.kind {
         IndicatorKind::Custom { .. } => return,
+        IndicatorKind::SessionVwap {
+            deviation,
+            ref sessions,
+            session_filter,
+        } => {
+            let price = (0..times.len())
+                .map(|row| (source[1][row] + source[2][row] + source[3][row]) / 3.0)
+                .collect::<Vec<_>>();
+            let volume = aligned_test_volume(chart, binding.volume_source, times);
+            let windows = crate::indicators::session_windows(sessions, session_filter);
+            charts_indicators::session_vwap(times, &price, &volume, deviation, windows.as_deref())
+                .into()
+        }
         IndicatorKind::Bollinger { period, deviation } => {
             charts_indicators::bollinger(source[3], period, deviation).into()
         }
@@ -6744,23 +6787,7 @@ fn assert_indicator_binding_matches_full(chart: &ChartEngine, binding_index: usi
             period,
             exponential,
         } => {
-            let volume = binding
-                .volume_source
-                .and_then(|id| chart.data.series_data(id))
-                .map(|(volume_times, values)| {
-                    let mut aligned = vec![0.0; times.len()];
-                    let mut volume_row = 0;
-                    for (source_row, &time) in times.iter().enumerate() {
-                        while volume_row < volume_times.len() && volume_times[volume_row] < time {
-                            volume_row += 1;
-                        }
-                        if volume_times.get(volume_row) == Some(&time) {
-                            aligned[source_row] = values[3][volume_row];
-                        }
-                    }
-                    aligned
-                })
-                .unwrap_or_default();
+            let volume = aligned_test_volume(chart, binding.volume_source, times);
             let masked = volume
                 .iter()
                 .zip(source[3])
@@ -8200,8 +8227,8 @@ fn every_indicator_engine_path_matches_fresh_engine_on_gap_mutations() {
     let kinds = all_engine_indicator_kinds();
     assert_eq!(
         kinds.len(),
-        IndicatorKind::BUILT_INS.len() + 1,
-        "every catalog study plus the second Volume averaging mode"
+        IndicatorKind::BUILT_INS.len() + 2,
+        "every catalog study plus the second Volume mode and a session calendar"
     );
     // Rebuild each kind in a *different* engine, not merely via the dense
     // formula used by assert_indicator_binding_matches_full.
@@ -8450,6 +8477,10 @@ fn every_scalar_engine_binding_keeps_gap_rows_blank_after_repair() {
             assert_indicator_binding_matches_full(chart, binding);
             for &output in &outputs {
                 let (output_times, values) = chart.data.series_data(output).unwrap();
+                // A zero VWAP multiplier leaves both band outputs empty.
+                if output_times.is_empty() {
+                    continue;
+                }
                 for &row in gaps {
                     let pos = output_times
                         .iter()

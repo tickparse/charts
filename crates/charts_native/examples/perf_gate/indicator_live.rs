@@ -35,7 +35,7 @@ const BAR_SECONDS: f64 = 60.0;
 const SPARSE_VOLUME_STRIDE: usize = 10;
 const CUSTOM_TYPE: &str = "perf.close";
 /// `IndicatorKind` variants, including `Custom`.
-const VARIANTS: usize = 8;
+const VARIANTS: usize = 9;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Volume {
@@ -60,7 +60,10 @@ pub struct CaseTiming {
 }
 
 fn uses_volume(kind: &IndicatorKind) -> bool {
-    matches!(kind, IndicatorKind::Volume { .. })
+    matches!(
+        kind,
+        IndicatorKind::Volume { .. } | IndicatorKind::SessionVwap { .. }
+    )
 }
 
 /// Distinct slot per variant. Adding a variant fails to compile here until it is given a slot,
@@ -75,6 +78,7 @@ fn variant_slot(kind: &IndicatorKind) -> usize {
         IndicatorKind::Macd { .. } => 5,
         IndicatorKind::Bollinger { .. } => 6,
         IndicatorKind::Atr { .. } => 7,
+        IndicatorKind::SessionVwap { .. } => 8,
     }
 }
 

@@ -157,6 +157,16 @@ pub enum IndicatorKind {
     Rsi {
         period: usize,
     },
+    /// VWAP restarting at each session, with bands `deviation` population deviations away.
+    SessionVwap {
+        /// Zero omits both bands.
+        deviation: f64,
+        /// Host-resolved trading windows sharing a `session_id`. Empty restarts at 00:00 UTC.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        sessions: Vec<crate::ResampleBoundary>,
+        #[serde(default)]
+        session_filter: crate::SessionFilter,
+    },
     Sma {
         period: usize,
     },
@@ -180,8 +190,35 @@ pub enum IndicatorKind {
 
 impl IndicatorKind {
     /// Native binding kinds with a schema in this build. Host plugins register separately.
-    pub const BUILT_INS: &'static [&'static str] =
-        &["sma", "ema", "volume", "rsi", "macd", "bollinger", "atr"];
+    pub const BUILT_INS: &'static [&'static str] = &[
+        "sma",
+        "ema",
+        "volume",
+        "rsi",
+        "macd",
+        "bollinger",
+        "atr",
+        "session_vwap",
+    ];
+
+    /// Whether the study reads a parallel volume series.
+    pub(crate) fn requires_volume(&self) -> bool {
+        matches!(self, Self::Volume { .. } | Self::SessionVwap { .. })
+    }
+
+    /// Session windows are tested against source bar times, so they cannot drive a study that
+    /// computes on higher-timeframe bucket starts.
+    fn has_session_calendar(&self) -> bool {
+        matches!(self, Self::SessionVwap { sessions, .. } if !sessions.is_empty())
+    }
+
+    /// The scalar input used when a caller does not choose one.
+    pub fn default_input_source(&self) -> IndicatorInputSource {
+        match self {
+            Self::SessionVwap { .. } => IndicatorInputSource::Hlc3,
+            _ => IndicatorInputSource::Close,
+        }
+    }
 
     pub(crate) fn valid_native_parameters(&self) -> bool {
         match *self {
@@ -196,6 +233,16 @@ impl IndicatorKind {
             | Self::Atr { period }
             | Self::Rsi { period }
             | Self::Volume { period, .. } => period > 0,
+            Self::SessionVwap {
+                deviation,
+                ref sessions,
+                ..
+            } => {
+                deviation.is_finite()
+                    && deviation >= 0.0
+                    && (sessions.is_empty()
+                        || crate::resampling::validate_resample_boundaries(sessions, false).is_ok())
+            }
             Self::Custom { .. } => false,
         }
     }
@@ -213,6 +260,11 @@ impl IndicatorKind {
             "ema" => Self::Ema { period },
             "atr" => Self::Atr { period },
             "rsi" => Self::Rsi { period },
+            "session_vwap" => Self::SessionVwap {
+                deviation,
+                sessions: Vec::new(),
+                session_filter: crate::SessionFilter::default(),
+            },
             "macd" => Self::Macd {
                 fast: 12,
                 slow: 26,
@@ -709,6 +761,7 @@ fn indicator_default_color(
             _ => None,
         },
         IndicatorKind::Bollinger { .. } => Some(MA_PALETTE[usize::from(output_index == 1)]),
+        IndicatorKind::SessionVwap { .. } => Some(MA_PALETTE[usize::from(output_index == 0)]),
         IndicatorKind::Macd { .. } if output_index < 2 => Some(MA_PALETTE[output_index]),
         IndicatorKind::Atr { .. }
         | IndicatorKind::Macd { .. }
@@ -798,6 +851,12 @@ impl ChartEngine {
                         BindingRuntime::Custom(_) => 0,
                     }
                     + binding.inputs.capacity_bytes()
+                    + match &binding.kind {
+                        IndicatorKind::SessionVwap { sessions, .. } => {
+                            sessions.capacity() * std::mem::size_of::<crate::ResampleBoundary>()
+                        }
+                        _ => 0,
+                    }
                     + binding
                         .mtf_config
                         .as_ref()
@@ -1091,6 +1150,14 @@ impl ChartEngine {
                                 ..Default::default()
                             },
                         ),
+                        IndicatorKind::SessionVwap { deviation, .. } => (
+                            "session_vwap",
+                            0,
+                            IndicatorParameters {
+                                deviation: Some(deviation),
+                                ..Default::default()
+                            },
+                        ),
                         IndicatorKind::Macd { fast, slow, signal } => (
                             "macd",
                             slow,
@@ -1230,7 +1297,7 @@ impl ChartEngine {
         kind: IndicatorKind,
         volume_source: Option<SeriesId>,
     ) -> Vec<SeriesId> {
-        self.add_indicator_kind_with_input(source, IndicatorInputSource::Close, kind, volume_source)
+        self.add_indicator_kind_with_input(source, kind.default_input_source(), kind, volume_source)
     }
 
     /// Add an indicator with an explicit scalar source. Existing convenience methods use close;
@@ -1257,7 +1324,7 @@ impl ChartEngine {
     ) -> Vec<SeriesId> {
         self.add_mtf_indicator_with_input_and_config(
             source,
-            IndicatorInputSource::Close,
+            kind.default_input_source(),
             MtfConfig::utc_interval(interval_seconds),
             kind,
             volume_source,
@@ -1293,7 +1360,7 @@ impl ChartEngine {
     ) -> Vec<SeriesId> {
         self.add_mtf_indicator_with_input_and_config(
             source,
-            IndicatorInputSource::Close,
+            kind.default_input_source(),
             config,
             kind,
             volume_source,
@@ -1310,7 +1377,10 @@ impl ChartEngine {
         kind: IndicatorKind,
         volume_source: Option<SeriesId>,
     ) -> Vec<SeriesId> {
-        if !config.validate() || matches!(kind, IndicatorKind::Custom { .. }) {
+        if !config.validate()
+            || matches!(kind, IndicatorKind::Custom { .. })
+            || kind.has_session_calendar()
+        {
             return Vec::new();
         }
         self.add_indicator_kind_internal(source, source_input, kind, volume_source, Some(config))
@@ -1389,7 +1459,8 @@ impl ChartEngine {
             }
             IndicatorKind::Sma { .. }
             | IndicatorKind::Ema { .. }
-            | IndicatorKind::Bollinger { .. } => {
+            | IndicatorKind::Bollinger { .. }
+            | IndicatorKind::SessionVwap { .. } => {
                 if let Some((pane, target)) = self.series_price_scale(source) {
                     for &id in &ids {
                         if let Some((output_pane, output_target)) = self.series_price_scale(id) {
@@ -1478,6 +1549,7 @@ impl ChartEngine {
         let binding = &self.indicators[index];
         if std::mem::discriminant(&binding.kind) != std::mem::discriminant(&kind)
             || !kind.valid_native_parameters()
+            || (binding.mtf_config.is_some() && kind.has_session_calendar())
         {
             return false;
         }
@@ -1488,6 +1560,23 @@ impl ChartEngine {
         self.indicators[index].kind = kind;
         self.refresh_indicator(index);
         true
+    }
+
+    /// Overlay the named parameters onto a native study's definition. Omitted parameters, such
+    /// as a session calendar, keep their current values.
+    pub fn patch_indicator(&mut self, binding_id: SeriesId, patch: &serde_json::Value) -> bool {
+        let Some(index) = self.indicator_index(binding_id) else {
+            return false;
+        };
+        let (Ok(serde_json::Value::Object(mut definition)), Some(patch)) = (
+            serde_json::to_value(&self.indicators[index].kind),
+            patch.as_object(),
+        ) else {
+            return false;
+        };
+        definition.extend(patch.clone());
+        serde_json::from_value(serde_json::Value::Object(definition))
+            .is_ok_and(|kind| self.replace_indicator_kind(binding_id, kind))
     }
 
     /// Refresh only generated titles when the language or definition changes.
@@ -1565,7 +1654,7 @@ impl ChartEngine {
         let mut parameters = vec![IndicatorParameterDescriptor {
             name: "source".into(),
             parameter_type: IndicatorParameterType::Source,
-            default: serde_json::json!(IndicatorInputSource::Close),
+            default: serde_json::json!(kind.default_input_source()),
             min: None,
             max: None,
             options: None,
@@ -1578,17 +1667,30 @@ impl ChartEngine {
             max: Some(1_000_000.0),
             options: None,
         };
+        let number = |name: &str, default: f64| IndicatorParameterDescriptor {
+            name: name.into(),
+            parameter_type: IndicatorParameterType::Number,
+            default: serde_json::json!(default),
+            min: Some(0.0),
+            max: None,
+            options: None,
+        };
+        let volume_parameter = || IndicatorParameterDescriptor {
+            name: "volume_source".into(),
+            parameter_type: IndicatorParameterType::Series,
+            default: serde_json::Value::Null,
+            min: None,
+            max: None,
+            options: None,
+        };
         match *kind {
             IndicatorKind::Bollinger { period, deviation } => {
                 parameters.push(integer("period", period));
-                parameters.push(IndicatorParameterDescriptor {
-                    name: "deviation".into(),
-                    parameter_type: IndicatorParameterType::Number,
-                    default: serde_json::json!(deviation),
-                    min: Some(0.0),
-                    max: None,
-                    options: None,
-                });
+                parameters.push(number("deviation", deviation));
+            }
+            IndicatorKind::SessionVwap { deviation, .. } => {
+                parameters.push(number("deviation", deviation));
+                parameters.push(volume_parameter());
             }
             IndicatorKind::Macd { fast, slow, signal } => {
                 parameters.extend([
@@ -1614,14 +1716,7 @@ impl ChartEngine {
                     max: None,
                     options: None,
                 });
-                parameters.push(IndicatorParameterDescriptor {
-                    name: "volume_source".into(),
-                    parameter_type: IndicatorParameterType::Series,
-                    default: serde_json::Value::Null,
-                    min: None,
-                    max: None,
-                    options: None,
-                });
+                parameters.push(volume_parameter());
             }
             IndicatorKind::Custom { .. } => unreachable!("custom schema handled above"),
         }
@@ -1632,6 +1727,9 @@ impl ChartEngine {
         let (category, recommended_pane, plots) = match *kind {
             IndicatorKind::Bollinger { period, .. } => {
                 ("volatility", IndicatorPane::Source, vec![line(period); 3])
+            }
+            IndicatorKind::SessionVwap { .. } => {
+                ("volume", IndicatorPane::Source, vec![line(1); 3])
             }
             IndicatorKind::Macd { slow, signal, .. } => {
                 let warm = slow.saturating_add(signal.saturating_sub(1));
@@ -1679,7 +1777,7 @@ impl ChartEngine {
                 category: category.into(),
                 allowed_sources: IndicatorInputSource::ALL.to_vec(),
                 recommended_pane,
-                requires_volume: matches!(kind, IndicatorKind::Volume { .. }),
+                requires_volume: kind.requires_volume(),
                 levels: match kind {
                     IndicatorKind::Rsi { .. } => vec![RSI_REGION.lower, RSI_REGION.upper],
                     IndicatorKind::Macd { .. } => vec![0.0],
@@ -1761,7 +1859,7 @@ impl ChartEngine {
             || match &kind {
                 // The volume series may also be the source: its columns then follow traded
                 // volume even where a presentation leaves the price rows as whitespace.
-                IndicatorKind::Volume { .. } => volume_source.is_none_or(|id| {
+                kind if kind.requires_volume() => volume_source.is_none_or(|id| {
                     self.series_entry(id)
                         .is_none_or(|series| !series.kind.stores_scalar_values())
                 }),
@@ -2558,6 +2656,7 @@ fn indicator_kind_name(kind: &IndicatorKind) -> &'static str {
         IndicatorKind::Atr { .. } => "atr",
         IndicatorKind::Rsi { .. } => "rsi",
         IndicatorKind::Bollinger { .. } => "bollinger",
+        IndicatorKind::SessionVwap { .. } => "session_vwap",
         IndicatorKind::Macd { .. } => "macd",
         IndicatorKind::Volume { .. } => "volume",
         IndicatorKind::Custom { .. } => "custom",
@@ -2569,6 +2668,14 @@ pub(crate) fn incremental_state(kind: &IndicatorKind) -> charts_indicators::Incr
         IndicatorKind::Bollinger { period, deviation } => {
             charts_indicators::IncrementalState::bollinger(period, deviation)
         }
+        IndicatorKind::SessionVwap {
+            deviation,
+            ref sessions,
+            session_filter,
+        } => charts_indicators::IncrementalState::session_vwap(
+            deviation,
+            session_windows(sessions, session_filter),
+        ),
         IndicatorKind::Sma { period } => charts_indicators::IncrementalState::sma(period),
         IndicatorKind::Ema { period } => charts_indicators::IncrementalState::ema(period),
         IndicatorKind::Atr { period } => charts_indicators::IncrementalState::atr(period),
@@ -2582,6 +2689,25 @@ pub(crate) fn incremental_state(kind: &IndicatorKind) -> charts_indicators::Incr
         } => charts_indicators::IncrementalState::volume(period, exponential),
         IndicatorKind::Custom { .. } => unreachable!("custom runtime is dispatched separately"),
     }
+}
+
+/// Calendar windows for the formula. `None` means no calendar; a filter that excludes every
+/// window yields an empty list, which produces no values.
+pub(crate) fn session_windows(
+    sessions: &[crate::ResampleBoundary],
+    filter: crate::SessionFilter,
+) -> Option<Vec<charts_indicators::SessionWindow>> {
+    (!sessions.is_empty()).then(|| {
+        sessions
+            .iter()
+            .filter(|boundary| filter.matches(boundary.segment))
+            .map(|boundary| charts_indicators::SessionWindow {
+                start: boundary.start_time,
+                end: boundary.end_time,
+                session: boundary.session_id,
+            })
+            .collect()
+    })
 }
 
 /// Four-state momentum palette: strong when moving away from zero, weak when falling back toward
@@ -2659,6 +2785,7 @@ pub(crate) fn indicator_title(kind: &IndicatorKind, language: ChartLanguage) -> 
         IndicatorKind::Ema { period } => period_only(t::EMA, period),
         IndicatorKind::Atr { period } => format!("ATR {period}"),
         IndicatorKind::Rsi { period } => format!("RSI {period}"),
+        IndicatorKind::SessionVwap { .. } => "VWAP".into(),
         IndicatorKind::Macd { fast, slow, signal } => format!("MACD {fast} {slow} {signal}"),
         IndicatorKind::Volume { .. } => t::VOLUME.text(language).to_string(),
         IndicatorKind::Custom { type_id, .. } => type_id.clone(),
@@ -2700,7 +2827,8 @@ pub(crate) fn indicator_output_title(
                 ("period", period),
             ],
         ),
-        IndicatorKind::Bollinger { .. } => format!(
+        IndicatorKind::SessionVwap { .. } if output_index == 0 => indicator_title(kind, language),
+        IndicatorKind::Bollinger { .. } | IndicatorKind::SessionVwap { .. } => format!(
             "{} {}",
             indicator_title(kind, language),
             indicator_output_name(kind, output_index)
@@ -2772,6 +2900,7 @@ fn indicator_output_name(kind: &IndicatorKind, output_index: usize) -> &'static 
         IndicatorKind::Rsi { .. } => "RSI",
         IndicatorKind::Bollinger { .. } => ["Upper", "Middle", "Lower"][output_index],
         IndicatorKind::Macd { .. } => ["MACD", "Signal", "Histogram"][output_index],
+        IndicatorKind::SessionVwap { .. } => ["VWAP", "Upper", "Lower"][output_index],
         IndicatorKind::Volume { .. } => ["Volume", "MA"][output_index],
         IndicatorKind::Custom { .. } => "Custom",
     }
@@ -2818,6 +2947,81 @@ mod schema_mapping_tests {
             assert_eq!(schema.kind, name);
             assert!(!schema.outputs.is_empty());
         }
+    }
+
+    #[test]
+    fn session_vwap_edits_keep_the_calendar_and_outputs_and_survive_restore() {
+        let setup = || {
+            let mut chart = ChartEngine::new(640.0, 320.0, 1.0);
+            let volume = chart.add_series(SeriesKind::Histogram);
+            let times = [0.0, 60.0, 120.0];
+            let price = [10.0, 14.0, 20.0];
+            chart
+                .set_series_data(0, &times, &price, &price, &price, &price)
+                .unwrap();
+            let weights = [1.0, 3.0, 2.0];
+            chart
+                .set_series_data(volume, &times, &weights, &weights, &weights, &weights)
+                .unwrap();
+            (chart, volume)
+        };
+        let values = |chart: &ChartEngine, id| chart.data.series_data(id).unwrap().1[3].to_vec();
+        let (mut chart, volume) = setup();
+        let sessions = vec![
+            crate::ResampleBoundary::new(0, 120, 1),
+            crate::ResampleBoundary::new(120, 180, 2),
+        ];
+        let kind = IndicatorKind::SessionVwap {
+            deviation: 1.0,
+            sessions,
+            session_filter: Default::default(),
+        };
+        assert!(chart.add_indicator_kind(0, kind.clone(), None).is_empty());
+        let outputs = chart.add_indicator_kind(0, kind, Some(volume));
+        assert_eq!(values(&chart, outputs[0]), [10.0, 13.0, 20.0]);
+        assert!(chart.patch_indicator(outputs[0], &json!({"deviation": 0.0})));
+        assert_eq!(chart.indicator_bindings()[0].outputs, outputs);
+        assert_eq!(values(&chart, outputs[0]), [10.0, 13.0, 20.0]);
+        assert!(values(&chart, outputs[1]).is_empty());
+        for invalid in [
+            json!({"deviation": -1.0}),
+            json!({"kind": "sma", "period": 2}),
+        ] {
+            assert!(!chart.patch_indicator(outputs[0], &invalid));
+        }
+        let state = chart.export_state_json().unwrap();
+        let (mut restored, _) = setup();
+        restored.import_state_json(&state).unwrap();
+        let binding = restored.indicator_bindings().remove(0);
+        assert_eq!(binding.kind, chart.indicator_bindings()[0].kind);
+        assert_eq!(values(&restored, binding.outputs[0]), [10.0, 13.0, 20.0]);
+    }
+
+    #[test]
+    fn session_calendar_patches_keep_omitted_values_and_exclude_mtf() {
+        let mut chart = ChartEngine::new(640.0, 320.0, 1.0);
+        let volume = chart.add_series(SeriesKind::Histogram);
+        let kind = IndicatorKind::schema_definition("session_vwap", 0, 2.0).unwrap();
+        let id = chart.add_indicator_kind(0, kind.clone(), Some(volume))[0];
+        let calendar = json!({"sessions":[{"startTime":0,"endTime":60,"sessionId":1}]});
+        assert!(chart.patch_indicator(id, &calendar));
+        assert!(chart.patch_indicator(id, &json!({"deviation":1.0})));
+        let edited = chart.indicator_bindings()[0].kind.clone();
+        assert!(matches!(
+            &edited,
+            IndicatorKind::SessionVwap { deviation, sessions, .. }
+                if *deviation == 1.0 && sessions.len() == 1
+        ));
+        assert!(!chart.patch_indicator(id, &json!({"deviation":-1.0})));
+        assert!(!chart.patch_indicator(id, &json!({"kind":"sma","period":2})));
+        assert_eq!(chart.indicator_bindings()[0].kind, edited);
+        assert!(
+            chart
+                .add_mtf_indicator(0, 3_600, edited, Some(volume))
+                .is_empty()
+        );
+        let higher = chart.add_mtf_indicator(0, 3_600, kind, Some(volume))[0];
+        assert!(!chart.patch_indicator(higher, &calendar));
     }
 
     #[test]
@@ -2890,6 +3094,7 @@ mod schema_mapping_tests {
             ("bollinger", json!({"period":20,"deviation":2.0})),
             ("macd", json!({"fast":12,"slow":26,"signal":9})),
             ("volume", json!({"period":14,"exponential":true})),
+            ("session_vwap", json!({"deviation":2.0})),
         ] {
             let definition = IndicatorKind::schema_definition(name, 0, 2.0).unwrap();
             let schema = ChartEngine::indicator_schema(&definition);

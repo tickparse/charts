@@ -224,6 +224,71 @@ impl VwapState {
     }
 }
 
+/// Half-open UTC-second trading window. Windows sharing `session` accumulate one VWAP.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SessionWindow {
+    pub start: i64,
+    pub end: i64,
+    pub session: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct SessionVwapState {
+    session: Option<u64>,
+    vwap: VwapState,
+}
+
+impl SessionVwapState {
+    /// Rows outside every window leave the session untouched. A session change restarts the sums
+    /// even when its first rows carry no volume.
+    fn step(
+        &mut self,
+        time: i64,
+        price: f64,
+        volume: f64,
+        multiplier: f64,
+        windows: Option<&[SessionWindow]>,
+    ) -> Option<[f64; 3]> {
+        let session = match windows {
+            None => time.div_euclid(86_400) as u64,
+            Some(windows) => {
+                let window = windows.get(windows.partition_point(|window| window.end <= time))?;
+                if time < window.start {
+                    return None;
+                }
+                window.session
+            }
+        };
+        if self.session != Some(session) {
+            *self = Self {
+                session: Some(session),
+                vwap: VwapState::default(),
+            };
+        }
+        self.vwap.step(price, volume, multiplier)
+    }
+}
+
+/// Session-reset VWAP with standard-deviation bands: `[vwap, upper, lower]`. `windows` must be
+/// sorted and non-overlapping; `None` resets at 00:00 UTC. A zero multiplier leaves bands empty.
+pub fn session_vwap(
+    times: &[i64],
+    price: &[f64],
+    volume: &[f64],
+    multiplier: f64,
+    windows: Option<&[SessionWindow]>,
+) -> [Vec<Option<f64>>; 3] {
+    let mut state = SessionVwapState::default();
+    let mut output: [Vec<Option<f64>>; 3] = Default::default();
+    for ((&time, &price), &volume) in times.iter().zip(price).zip(volume) {
+        let value = state.step(time, price, volume, multiplier, windows);
+        output[0].push(value.map(|value| value[0]));
+        output[1].push(value.filter(|_| multiplier > 0.0).map(|value| value[1]));
+        output[2].push(value.filter(|_| multiplier > 0.0).map(|value| value[2]));
+    }
+    output
+}
+
 /// Wilder ATR shared by the study and ATR-sized Renko. Use one period per state.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AtrState {
@@ -480,6 +545,11 @@ enum IncrementalKind {
         signal: usize,
         state: RecursiveHistory<MacdState>,
     },
+    SessionVwap {
+        multiplier: f64,
+        windows: Option<Vec<SessionWindow>>,
+        state: RecursiveHistory<SessionVwapState>,
+    },
     Sma {
         period: usize,
     },
@@ -537,6 +607,18 @@ impl IncrementalState {
 
     pub fn bollinger(period: usize, deviation: f64) -> Self {
         Self::new(IncrementalKind::Bollinger { period, deviation }, 3)
+    }
+
+    /// See [`session_vwap`] for the window and band conventions.
+    pub fn session_vwap(multiplier: f64, windows: Option<Vec<SessionWindow>>) -> Self {
+        Self::new(
+            IncrementalKind::SessionVwap {
+                multiplier,
+                windows,
+                state: RecursiveHistory::new(),
+            },
+            3,
+        )
     }
 
     pub fn macd(fast: usize, slow: usize, signal: usize) -> Self {
@@ -626,6 +708,12 @@ impl IncrementalState {
             IncrementalKind::Atr { state, .. } => state.bytes(),
             IncrementalKind::Rsi { state, .. } => state.bytes(),
             IncrementalKind::Macd { state, .. } => state.bytes(),
+            IncrementalKind::SessionVwap { windows, state, .. } => {
+                state.bytes()
+                    + windows.as_ref().map_or(0, |windows| {
+                        windows.capacity() * std::mem::size_of::<SessionWindow>()
+                    })
+            }
             IncrementalKind::Volume { ema_state, .. } => {
                 ema_state.as_ref().map_or(0, RecursiveHistory::bytes)
             }
@@ -712,6 +800,29 @@ impl IncrementalState {
                         if row >= self.output_from[1] {
                             self.outputs[1].push(average);
                             self.outputs[2].push(line - average);
+                        }
+                    });
+            }
+            IncrementalKind::SessionVwap {
+                multiplier,
+                windows,
+                state,
+            } => {
+                self.last_work_rows =
+                    state.repair(&input.close[..n], requested, |s, row, price| {
+                        let value = s.step(
+                            input.times[row],
+                            price,
+                            input.volume.get(row).copied().unwrap_or(0.0),
+                            *multiplier,
+                            windows.as_deref(),
+                        );
+                        if row >= self.output_from[0] {
+                            let [mean, upper, lower] = value.unwrap_or([f64::NAN; 3]);
+                            let banded = *multiplier > 0.0;
+                            self.outputs[0].push(mean);
+                            self.outputs[1].push(if banded { upper } else { f64::NAN });
+                            self.outputs[2].push(if banded { lower } else { f64::NAN });
                         }
                     });
             }
@@ -802,6 +913,7 @@ fn output_starts(kind: &IncrementalKind) -> [usize; MAX_OUTPUTS] {
             [line, average, average, 0, 0]
         }
         IncrementalKind::Rsi { period, .. } => [*period, 0, 0, 0, 0],
+        IncrementalKind::SessionVwap { .. } => [0; MAX_OUTPUTS],
         IncrementalKind::Volume { period, .. } => [0, period.saturating_sub(1), 0, 0, 0],
     }
 }
@@ -884,6 +996,72 @@ mod tests {
             state.step(base + 3., 2., 1.),
             Some([base + 2., base + 3., base + 1.])
         );
+    }
+
+    #[test]
+    fn session_vwap_resets_by_window_and_repairs_like_a_full_pass() {
+        let window = |start, end, session| SessionWindow {
+            start,
+            end,
+            session,
+        };
+        // One split session, a closed lunch row, then a session whose first row is untraded.
+        let windows = [window(0, 20, 1), window(30, 50, 1), window(50, 90, 2)];
+        let times = [0, 10, 20, 30, 50, 60, 70, 90];
+        let price = [10., 14., 1000., 12., 500., 20., 24., 7.];
+        let volume = [1., 3., 5., 4., 0., 2., 2., 1.];
+        let [vwap, upper, lower] = session_vwap(&times, &price, &volume, 1.0, Some(&windows));
+        let expected = [
+            Some(10.),
+            Some(13.),
+            None,
+            Some(12.5),
+            None,
+            Some(20.),
+            Some(22.),
+            None,
+        ];
+        assert_eq!(vwap, expected);
+        // Prices 10 and 14 with weights 1 and 3 have variance 3.
+        assert_eq!(upper[1], Some(13. + 3_f64.sqrt()));
+        assert_eq!(lower[1], Some(13. - 3_f64.sqrt()));
+        assert_eq!((upper[6], lower[6]), (Some(24.), Some(20.)));
+        let bare = session_vwap(&times, &price, &volume, 0.0, Some(&windows));
+        assert_eq!(bare[0], expected);
+        assert!(bare[1].iter().chain(&bare[2]).all(Option::is_none));
+        // Without windows the sums restart at 00:00 UTC.
+        let days = session_vwap(&[86_399, 86_400], &[10., 30.], &[1., 1.], 1.0, None);
+        assert_eq!(days[0], [Some(10.), Some(30.)]);
+
+        let rows = 3_000;
+        let times = (0..rows as i64).map(|row| row * 600).collect::<Vec<_>>();
+        let mut price = (0..rows)
+            .map(|row| 100. + (row % 17) as f64)
+            .collect::<Vec<_>>();
+        let volume = (0..rows).map(|row| (row % 5) as f64).collect::<Vec<_>>();
+        let mut state = IncrementalState::session_vwap(2.0, None);
+        fn input<'a>(times: &'a [i64], price: &'a [f64], volume: &'a [f64]) -> IndicatorInput<'a> {
+            IndicatorInput {
+                times,
+                open: price,
+                high: price,
+                low: price,
+                close: price,
+                volume,
+            }
+        }
+        state.rebuild_from(input(&times, &price, &volume), 0);
+        for from in [rows - 1, 1_500] {
+            price[from] += 50.;
+            state.rebuild_from(input(&times, &price, &volume), from);
+            let full = session_vwap(&times, &price, &volume, 2.0, None);
+            for (slot, line) in full.iter().enumerate() {
+                for (value, expected) in state.output(slot).iter().zip(&line[from..]) {
+                    assert_eq!(value.to_bits(), expected.unwrap_or(f64::NAN).to_bits());
+                }
+            }
+        }
+        assert!(state.last_work_rows() < rows);
     }
 
     #[test]

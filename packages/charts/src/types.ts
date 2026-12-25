@@ -1899,7 +1899,7 @@ export interface comparison_legend_entry {
 
 /** Scalar input accepted by a built-in indicator. The source series may itself be an indicator output. */
 export type indicator_input_source = "open" | "high" | "low" | "close" | "hl2" | "hlc3" | "ohlc4" | "hlcc4";
-export type indicator_kind = "sma" | "ema" | "volume" | "rsi" | "macd" | "bollinger" | "atr";
+export type indicator_kind = "sma" | "ema" | "volume" | "rsi" | "macd" | "bollinger" | "atr" | "session_vwap";
 /** One customizable trading session or killzone window (minutes since midnight in the chosen IANA timezone). */
 export interface session_zone_definition {
   id: string;
@@ -1973,8 +1973,13 @@ export interface indicator_output_style {
 export interface indicator_parameter_patch {
   period?: number;
   exponential?: boolean;
-  /** Nonnegative multiplier of the population standard deviation for Bollinger Bands. */
+  /** Nonnegative multiplier of the population standard deviation for Bollinger Bands and
+   * session VWAP bands. Zero omits the VWAP bands. */
   deviation?: number;
+  /** Session VWAP trading windows sharing a `sessionId`. Empty restarts at 00:00 UTC. */
+  sessions?: readonly resample_boundary[];
+  /** Session VWAP segment filter (regular hours without auctions by default). */
+  session_filter?: session_filter;
   /** MACD fast EMA period, strictly less than slow. */
   fast?: number;
   slow?: number;

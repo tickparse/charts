@@ -664,7 +664,9 @@ fn incremental_output_count(kind: &IndicatorKind) -> usize {
         | IndicatorKind::Rsi { .. }
         | IndicatorKind::Atr { .. } => 1,
         IndicatorKind::Volume { .. } => 2,
-        IndicatorKind::Macd { .. } | IndicatorKind::Bollinger { .. } => 3,
+        IndicatorKind::Macd { .. }
+        | IndicatorKind::Bollinger { .. }
+        | IndicatorKind::SessionVwap { .. } => 3,
     }
 }
 
@@ -2576,7 +2578,7 @@ impl ChartEngine {
                 .transpose()?;
             // Native Volume may use the same scalar output for price and volume.
             let valid_volume = match indicator.kind {
-                IndicatorKind::Volume { .. } => volume_source.is_some(),
+                ref kind if kind.requires_volume() => volume_source.is_some(),
                 IndicatorKind::Custom { .. } => {
                     indicator.volume_source.as_ref() != Some(&indicator.source)
                 }

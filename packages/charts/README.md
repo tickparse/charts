@@ -181,6 +181,29 @@ produce zero. Whitespace emits no value and preserves the previous reference.
 Volume and session changes do not reset the average, so overnight gaps count.
 Independent vectors use a tolerance of 1e-10 price units.
 
+Both builds provide session VWAP on the source price scale. It needs a volume series.
+
+```ts
+const [vwap, upper, lower] = chart.add_indicator(price, "session_vwap", {
+  volume_source: volume,
+  deviation: 2,
+  sessions: [{ startTime: open, endTime: close, sessionId: 1 }],
+})
+```
+
+The default input is `hlc3`. `VWAP = Σ(price × volume) / Σvolume` within one
+session. The bands add and subtract `deviation` volume-weighted population
+standard deviations; `deviation: 0` leaves them empty. `sessions` are UTC-second
+windows, start inclusive, filtered by `session_filter` (regular hours without
+auctions by default). Windows sharing a `sessionId` accumulate together, so a
+lunch break does not reset the average. Rows outside every window show no value.
+Without `sessions` the average restarts at 00:00 UTC. Rows with whitespace,
+missing volume or zero volume show no value and add no weight. Replace the
+calendar with `chart.update_indicator(binding_id, { sessions })`; an empty list
+returns to UTC days. `indicator_info()` reports `deviation` but not the calendar, so
+keep the copy you supplied. A calendar cannot be combined with `add_mtf_indicator`.
+Reference vectors use a tolerance of 1e-10 price units.
+
 ## React Example
 
 ```tsx

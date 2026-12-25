@@ -6811,12 +6811,18 @@ export class chart_impl implements chart_api {
   ): string {
     const parameters = this.indicator_schema(kind).parameters
       .filter(parameter => parameter.name !== "source" && parameter.name !== "volume_source");
-    if (Object.keys(patch).some(key => !parameters.some(parameter => parameter.name === key))) {
+    // The session calendar is structured data rather than a schema editor field.
+    const { sessions, session_filter, ...scalars } = patch;
+    const calendar = { sessions, session_filter };
+    if (kind !== "session_vwap" && (sessions !== undefined || session_filter !== undefined)) {
       throw new ChartError("invalid_options", "unknown parameter for this study");
     }
-    const definition: Record<string, unknown> = { kind };
+    if (Object.keys(scalars).some(key => !parameters.some(parameter => parameter.name === key))) {
+      throw new ChartError("invalid_options", "unknown parameter for this study");
+    }
+    const definition: Record<string, unknown> = { kind, ...calendar };
     for (const parameter of parameters) {
-      const key = parameter.name as keyof indicator_parameter_patch;
+      const key = parameter.name as Exclude<keyof indicator_parameter_patch, "sessions" | "session_filter">;
       const value = patch[key] === undefined ? (current?.[key] ?? parameter.default) : patch[key];
       const valid = parameter.parameter_type === "boolean"
         ? typeof value === "boolean"
@@ -6840,8 +6846,11 @@ export class chart_impl implements chart_api {
     if (typeof kind !== "string" || !options || typeof options !== "object" || Array.isArray(options)) {
       throw new ChartError("invalid_options", "expected a native study name and options");
     }
-    const { input_source: input = "close", volume_source, ...patch } = options;
+    const { input_source, volume_source, ...patch } = options;
     const definition = this.native_indicator_definition(kind, patch);
+    const input = input_source === undefined
+      ? this.indicator_schema(kind).parameters.find(parameter => parameter.name === "source")?.default
+      : input_source;
     const volume_id = volume_source == null
       ? undefined
       : this.resolve_owned_series_id(volume_source, "add_indicator volume_source");

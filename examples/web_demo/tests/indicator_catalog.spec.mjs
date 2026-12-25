@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 test("catalog exposes every categorized built-in indicator with working creation and removal", async ({ page }) => {
   await page.goto("/?backend=canvas2d");
   await page.waitForFunction(() => window.__demo_indicators);
-  const ids = ["sma", "ema", "mtf_ema_4h", "bollinger", "atr", "rsi", "macd", "volume", "volume_profile"];
+  const ids = ["sma", "ema", "mtf_ema_4h", "bollinger", "atr", "rsi", "macd", "volume", "session_vwap", "volume_profile"];
   await expect(page.locator("#indicator_catalog .indicator-category")).toHaveCount(4);
   await expect(page.locator("#indicator_catalog input")).toHaveCount(ids.length);
   for (const id of ids) {

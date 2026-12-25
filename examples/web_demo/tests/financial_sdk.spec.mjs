@@ -609,6 +609,83 @@ test("E07.9 ATR counts overnight gaps and repairs the following true range", asy
   expect(result.restored).toEqual(result.edited);
 });
 
+test("E07.10b session VWAP follows host sessions, edits in place and restores", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const host = document.createElement("div");
+    host.style.cssText = "width:600px;height:400px";
+    document.body.append(host);
+    const chart = await create_chart(host, { backend: "canvas2d" });
+    try {
+      const price = chart.add_series("candlestick");
+      const volume = chart.add_series("histogram");
+      const start = 1_700_006_400; // 00:00 UTC
+      const times = [0, 60, 120, 180].map(offset => start + offset);
+      const rows = [10, 14, 20, 24].map((close, i) =>
+        ({ time: times[i], open: close, high: close, low: close, close }));
+      price.set_data(rows.slice(0, 3));
+      volume.set_data([1, 3, 2].map((value, i) => ({ time: times[i], value })));
+      const sessions = [
+        { startTime: times[0], endTime: times[2], sessionId: 1 },
+        { startTime: times[2], endTime: start + 240, sessionId: 2 },
+      ];
+      const outputs = chart.add_indicator(price, "session_vwap", { volume_source: volume, sessions, deviation: 1 });
+      const id = outputs[0].indicator_info().binding_id;
+      const read = () => outputs.map(line => line.data().map(row => row.value));
+      price.update(rows[3]);
+      volume.update({ time: times[3], value: 2 });
+      const appended = read();
+      chart.update_indicator(id, { deviation: 0 });
+      const bare = read();
+      chart.update_indicator(id, { deviation: 1 });
+      volume.update({ time: times[1], value: 1 });
+      const corrected = read();
+      chart.set_replay_clock_micros(times[2] * 1e6);
+      const replay = read();
+      chart.set_replay_clock_micros(null);
+      let rejected = null;
+      try {
+        chart.update_indicator(id, { sessions: [{ startTime: 5, endTime: 5, sessionId: 1 }] });
+      } catch (error) {
+        rejected = error.code;
+      }
+      const info = outputs[0].indicator_info();
+      const state = chart.export_state();
+      chart.remove_indicator_binding(id);
+      const removed = chart.series_order().filter(line => line.indicator_info()).length;
+      chart.import_state(state);
+      const restored = chart.series_order().filter(line => line.indicator_info())
+        .map(line => line.data().map(row => row.value));
+      chart.update_indicator(chart.series_order().find(line => line.indicator_info()).indicator_info().binding_id,
+        { sessions: [] });
+      const utc = chart.series_order().find(line => line.indicator_info()).data().map(row => row.value);
+      return { appended, bare, corrected, replay, rejected, removed, restored, utc,
+        input: info.source_input, names: outputs.length, catalog: chart.indicator_schema("session_vwap").catalog };
+    } finally {
+      chart.remove();
+      host.remove();
+    }
+  });
+  expect(result.input).toBe("hlc3");
+  expect(result.catalog.requires_volume).toBe(true);
+  expect(result.catalog.recommended_pane).toBe("source");
+  // Session 1 weighs 10 and 14 by 1 and 3; session 2 weighs 20 and 24 equally.
+  expect(result.appended[0]).toEqual([10, 13, 20, 22]);
+  expect(result.appended[1]).toEqual([10, 13 + Math.sqrt(3), 20, 24]);
+  expect(result.appended[2]).toEqual([10, 13 - Math.sqrt(3), 20, 20]);
+  expect(result.bare).toEqual([[10, 13, 20, 22], [], []]);
+  expect(result.corrected).toEqual([[10, 12, 20, 22], [10, 14, 20, 24], [10, 10, 20, 20]]);
+  expect(result.replay).toEqual(result.corrected.map(line => line.slice(0, 3)));
+  expect(result.rejected).toBe("invalid_options");
+  expect(result.removed).toBe(0);
+  expect(result.restored).toEqual(result.corrected);
+  // One 00:00 UTC session weighs all four prices by 1, 1, 2 and 2.
+  expect(result.utc.slice(0, 3)).toEqual([10, 12, 16]);
+  expect(result.utc[3]).toBeCloseTo(112 / 6, 10);
+});
+
 test("E07.10a anchored and periodic VWAP retain small weighted spreads", async ({ page }) => {
   await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
   await wait_for_chart(page);
