@@ -2118,6 +2118,14 @@ pub(crate) fn point_in_polygon(point: (f64, f64), vertices: &[(f64, f64)]) -> bo
     inside
 }
 
+impl DrawingPatch {
+    /// Parse an already decoded value through the same text path the public entry points use.
+    /// A second, value-driven deserializer for this wide struct costs tens of kilobytes of WASM.
+    pub(crate) fn from_value(value: &serde_json::Value) -> serde_json::Result<Self> {
+        serde_json::from_str(&value.to_string())
+    }
+}
+
 /// JSON patch accepted by [`ChartEngine::drawing_apply_options`] and carried by
 /// `add_drawing`/creation. Snake_case keys are canonical (matching the TS `drawing_options`);
 /// the reference camelCase forms are accepted as aliases. Every field is optional — absent keys
@@ -5374,7 +5382,7 @@ impl ChartEngine {
             } else if item.bars_pattern.is_some() {
                 return None;
             }
-            let patch = serde_json::from_value::<DrawingPatch>(item.options).ok()?;
+            let patch = DrawingPatch::from_value(&item.options).ok()?;
             let mut drawing = Drawing::new(0, item.kind, pane_index, points);
             if !drawing.apply_patch(patch) {
                 return None;
@@ -5647,7 +5655,7 @@ impl ChartEngine {
             if filtered.is_empty() {
                 continue;
             }
-            let Ok(typed) = serde_json::from_value::<DrawingPatch>(filtered.into()) else {
+            let Ok(typed) = DrawingPatch::from_value(&filtered.into()) else {
                 continue;
             };
             let before = self.drawings[index].clone();

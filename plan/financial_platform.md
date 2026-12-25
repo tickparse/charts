@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-25. Start at **E07.11a** to recover standard WASM size headroom before Stochastic.
+Updated 2026-12-25. Start at **E07.11** for the Wave 1 Stochastic study.
 
 ### Maintainer decisions recorded
 
@@ -200,7 +200,7 @@ Each study row delivers one working standard-build study, including its catalog 
 | E07.9 | Complete | Wave 1 · Wilder ATR shared with Renko. Verified gap vectors, prior-price selection, correction, replay, restore and Target Q. Standard WASM 5,289,789 raw and 1,310,893 Brotli bytes fit v7. |
 | E07.10a | Complete | Wave 1 · Anchored and periodic profiles share weighted VWAP and preserve small spreads on large price levels. Standard WASM 5,289,697 raw and 1,310,739 Brotli bytes fit v7. |
 | E07.10b | Complete | Wave 1 · `session_vwap` with optional bands, host session windows or 00:00 UTC reset, shared `VwapState`, in-place calendar and multiplier edits, correction, replay, restore and Target Q. Multi-timeframe is rejected with a calendar. Standard WASM 5,301,899 raw and 1,314,559 Brotli bytes fit v7 with 2,441 Brotli bytes to spare. |
-| E07.11a | Pending | Recover standard WASM size headroom under the v7 ceiling for the remaining studies. Measure per-study cost and remove duplicated code without changing behavior. |
+| E07.11a | Complete | Drawing paste, import and multi-drawing edits share the text option parser. Standard WASM fell 26,658 raw and 4,454 Brotli bytes to 5,275,241 and 1,310,105, leaving 6,895 Brotli bytes under v7. Repeat a measured reduction when a study needs more. |
 | E07.11 | Pending | Wave 1 · Stochastic |
 | E07.12 | Pending | Wave 1 · ADX with directional lines |
 | E07.13 | Pending | Wave 2 · WMA |

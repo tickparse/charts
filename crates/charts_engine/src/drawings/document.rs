@@ -202,7 +202,7 @@ impl ChartEngine {
         for ((position, value), id) in items.iter().enumerate().zip(first_id..) {
             let item = serde_json::from_value::<DocumentItem>(value.clone())
                 .map_err(|error| invalid(format!("drawing {position} is malformed: {error}")))?;
-            let patch = serde_json::from_value::<DrawingPatch>(value.clone()).map_err(|error| {
+            let patch = DrawingPatch::from_value(value).map_err(|error| {
                 invalid(format!("drawing {position} has malformed options: {error}"))
             })?;
             let kind = DrawingKind::from_name(&item.kind).ok_or_else(|| {
