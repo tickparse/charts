@@ -2118,3 +2118,174 @@ test("E07.27 Keltner bands an EMA by ATR through corrections, replay, edits and 
   close(result.edited, [[15.625, 16.1125], [12, 10.8], [8.375, 5.4875]]);
   close(result.restored, result.edited);
 });
+
+test("E07.28 every built-in study shares one source through corrections, replay, hiding, restore and removal", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart, financial_capabilities } = await import("/dist/charts_financial.js");
+    const charts = [];
+    const at = (i) => 1_700_000_000 + i * 60;
+    const bar = (i, bump = 0) => {
+      if (i === 30) return { time: at(i) };
+      const close = 100 + ((i * 7) % 19) - ((i * 3) % 11) + bump;
+      return { time: at(i), open: close - 1, high: close + 2 + (i % 3), low: close - 2 - (i % 4), close };
+    };
+    const rows = Array.from({ length: 90 }, (_, i) => bar(i));
+    const volumes = rows.map(({ time }, i) => ({ time, value: (i * 13) % 17 }));
+    const studies = financial_capabilities().studies;
+    const make = async (price_rows, volume_rows) => {
+      const host = document.createElement("div");
+      host.style.cssText = "width:600px;height:900px";
+      document.body.append(host);
+      const chart = await create_chart(host, { backend: "canvas2d" });
+      charts.push({ chart, host });
+      const price = chart.add_series("candlestick");
+      price.set_data(price_rows);
+      const volume = chart.add_series("histogram");
+      volume.set_data(volume_rows);
+      return { chart, price, volume };
+    };
+    const add_all = ({ chart, price, volume }) => {
+      for (const kind of studies) {
+        const needs = chart.indicator_schema(kind).catalog.requires_volume;
+        chart.add_indicator(price, kind, needs ? { volume_source: volume } : {});
+      }
+      // A study reading another study's output.
+      const rsi = outputs(chart).find(series => series.indicator_info().kind === "rsi");
+      chart.add_indicator(rsi, "sma", { period: 3 });
+    };
+    const outputs = (chart) => chart.series_order().filter(series => series.indicator_info());
+    const snapshot = ({ chart, price }) => Object.fromEntries(outputs(chart).map(series => {
+      const info = series.indicator_info();
+      const key = `${info.kind}:${info.source === price ? "price" : "study"}:${info.output_index}`;
+      return [key, { data: series.data(), pane: series.pane_index(), visible: info.style.visible }];
+    }));
+    const values = (state) => Object.fromEntries(Object.entries(snapshot(state))
+      .map(([key, { data }]) => [key, data]));
+    const fresh = async (price_rows, volume_rows) => {
+      const state = await make(price_rows, volume_rows);
+      add_all(state);
+      return values(state);
+    };
+    try {
+      const live = await make(rows.slice(0, 89), volumes.slice(0, 89));
+      add_all(live);
+      const { chart, price, volume } = live;
+      price.update(rows[89]);
+      volume.update(volumes[89]);
+      const corrected_rows = rows.with(40, bar(40, 25));
+      const corrected_volumes = volumes.with(40, { time: at(40), value: 90 });
+      price.merge_history([corrected_rows[40]]);
+      volume.merge_history([corrected_volumes[40]]);
+      const corrected = values(live);
+      const rebuilt = await fresh(corrected_rows, corrected_volumes);
+      chart.set_replay_clock_micros(at(70) * 1e6);
+      const replayed = values(live);
+      const truncated = await fresh(corrected_rows.slice(0, 71), corrected_volumes.slice(0, 71));
+      chart.set_replay_clock_micros(null);
+      const resumed = values(live);
+
+      for (const series of outputs(chart).filter(series => series.indicator_info().kind === "macd")) {
+        series.set_indicator_output_style({ visible: false });
+      }
+      const before = snapshot(live);
+      const restored = await make(corrected_rows, corrected_volumes);
+      restored.chart.import_state(chart.export_state());
+      const after = snapshot(restored);
+
+      const rsi = outputs(chart).find(series => series.indicator_info().kind === "rsi");
+      const total = outputs(chart).length;
+      chart.remove_indicator_binding(rsi.indicator_info().binding_id);
+      const without_rsi = outputs(chart).length;
+      chart.remove_series(price);
+      return { studies, corrected, rebuilt, replayed, truncated, resumed, before, after,
+        counts: [total, without_rsi, outputs(chart).length] };
+    } finally {
+      for (const { chart, host } of charts) { chart.remove(); host.remove(); }
+    }
+  });
+  const kinds = new Set(Object.keys(result.corrected).map(key => key.split(":")[0]));
+  expect([...kinds].sort()).toEqual([...result.studies].sort());
+  for (const [key, data] of Object.entries(result.corrected)) expect(data.length, key).toBeGreaterThan(0);
+  expect(result.corrected).toEqual(result.rebuilt);
+  expect(result.replayed).toEqual(result.truncated);
+  expect(result.resumed).toEqual(result.corrected);
+  expect(result.after).toEqual(result.before);
+  const hidden = Object.entries(result.before).filter(([, output]) => !output.visible).map(([key]) => key);
+  expect(hidden).toEqual(["macd:price:0", "macd:price:1", "macd:price:2"]);
+  // Removing RSI takes its SMA with it; removing the price takes the rest.
+  expect(result.counts).toEqual([result.counts[0], result.counts[0] - 2, 0]);
+});
+
+test("E07.28 narrow themed studies stay keyboard readable beside Lightweight Charts", async ({ page }, info) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const reference = await import("/node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.mjs");
+    const make_host = () => {
+      const host = document.createElement("div");
+      host.style.cssText = "width:360px;height:640px";
+      document.body.append(host);
+      return host;
+    };
+    const host = make_host();
+    const ref_host = make_host();
+    const labels = [];
+    const chart = await create_chart(host, {
+      width: 360, height: 640, autoSize: false, backend: "canvas2d", theme: "dark",
+      accessibility: { messages: { series_position(label) { labels.push(label); return label; } } },
+    });
+    const baseline = reference.createChart(ref_host, { width: 360, height: 640 });
+    const frames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const rows = Array.from({ length: 80 }, (_, i) => {
+      const close = 100 + 12 * Math.sin(i / 7) + (i % 5);
+      return { time: 1_700_000_000 + i * 60, open: close - 1, high: close + 2, low: close - 3, close };
+    });
+    try {
+      const price = chart.add_series("candlestick", { countdown_visible: false });
+      price.set_data(rows);
+      for (const kind of ["sma", "bollinger", "rsi", "macd"]) chart.add_indicator(price, kind, {});
+      chart.time_scale().fit_content();
+      const ref_price = baseline.addSeries(reference.CandlestickSeries);
+      ref_price.setData(rows);
+      const sma = chart.series_order().find(series => series.indicator_info()?.kind === "sma");
+      const ref_sma = baseline.addSeries(reference.LineSeries);
+      ref_sma.setData(sma.data());
+      baseline.timeScale().fitContent();
+      await frames();
+      const dark = chart.take_screenshot().toDataURL();
+      chart.apply_options({ theme: "light" });
+      await frames();
+      const light = chart.take_screenshot().toDataURL();
+      const lightweight = baseline.takeScreenshot().toDataURL();
+
+      const panes = [];
+      for (const pane of new Set(chart.series_order().map(series => series.pane_index()))) {
+        const members = chart.series_order().filter(series => series.pane_index() === pane);
+        labels.length = 0;
+        chart.accessibility().focus(pane);
+        const press = key => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+        press("End");
+        for (let i = 1; i < members.length; i++) press("ArrowDown");
+        for (let i = 1; i < members.length; i++) press("ArrowUp");
+        panes.push({ count: members.length, reached: new Set(labels).size, labels: [...new Set(labels)] });
+      }
+      return { dark, light, lightweight, panes };
+    } finally {
+      baseline.remove();
+      chart.remove();
+      host.remove();
+      ref_host.remove();
+    }
+  });
+  for (const name of ["dark", "light", "lightweight"]) {
+    const body = Buffer.from(result[name].split(",")[1], "base64");
+    await info.attach(`studies-${name}.png`, { body, contentType: "image/png" });
+  }
+  console.info(JSON.stringify(result.panes));
+  expect(result.panes.length).toBe(3);
+  // A lone series has nowhere to switch, so only shared panes announce a series.
+  for (const pane of result.panes) expect(pane.reached).toBe(pane.count > 1 ? pane.count : 0);
+});

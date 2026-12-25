@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-25. Start at **E07.28** to verify the combined study catalog.
+Updated 2026-12-25. Start at **E08.1** for comparison precision and price-scale assignment.
 
 ### Maintainer decisions recorded
 
@@ -28,7 +28,7 @@ Updated 2026-12-25. Start at **E07.28** to verify the combined study catalog.
 | E04 | P0 | Price increments and formatting | **Complete** | Unified formatter precedence & raw feed survival across ticks/crosshair/markers/drawings/trading/alerts/exports, shared rational `PriceIncrement`/`TickRounding`, exact `u128` decimal & `FractionalFormatter` slash/quote display (1/32, 1/64, 1/128, 1/8), bounded price-dependent `TickTable` with cross-tier stepping & boundary tie handling, `quantize_price`/`step_price`/`format_price_label`/`parse_price`, drift-free drawing/trading snapping & repeated dragging parity, SDK recipe, Rust & Playwright E2E |
 | E05 | P0 | Replay correctness | **Complete** | Cutoff isolation across readouts/autoscale/studies/profiles/drawings/synthetics/screenshots, cutoff-aware read path, dual-calendar & spike-leakage verification |
 | E06 | P0 | SDK contract and lifecycle | **Complete** | Discoverable study/transform catalogs, structured errors, disposal/leak tracking, separate Canvas2D/WebGPU verification & telemetry |
-| E07 | P1 | Native study catalog and binding lifecycle | **In progress** | Standard build; rich catalog metadata, parameter updates/remapping, Wave 1 (7) + Wave 2 (15) studies, study-on-study & cycle rejection, formula/tolerance docs |
+| E07 | P1 | Native study catalog and binding lifecycle | **Complete** | Standard build; rich catalog metadata, parameter updates/remapping, Wave 1 (7) + Wave 2 (15) studies, study-on-study & cycle rejection, formula/tolerance docs |
 | E08 | P1 | Comparison and scale semantics | **Pending** | Multi-instrument alignment (exact/gap/carry-forward), raw/percentage/indexed-to-100 anchors, baselines, log nonpositive handling, 24/7 vs. equity |
 | E09 | P1 | Drawing identity, edits and synchronization | **Pending** | Persistent IDs/restore mapping, unified committed change events separate from drag previews, prepend/interval/sync/migration tests |
 | E10 | P1 | Additional financial presentation modes | **Pending** | Verify HLC/high-low/columns, fill hollow-candle previous-close color + open/close fill semantics, markers/host-overlay event lanes |
@@ -225,7 +225,7 @@ Each study row delivers one working standard-build study, including its catalog 
 | E07.25 | Complete | Wave 2 · `roc` (14) is the percent change of the selected source from the row `period` back, in its own pane with a zero line. A missing value or a zero base is blank. Hand vectors, append, correction, replay, period edit and restore pass at 1e-10. Standard WASM Brotli is 1,316,043 bytes under the v8 ceiling. |
 | E07.26 | Complete | Wave 2 · `donchian` (20) draws the window's highest high, lowest low and their midpoint on the price pane, with the current row included. A missing high or low blanks all three lines. Hand vectors, append, correction, replay, period edit and restore pass. Standard WASM Brotli is 1,316,788 bytes under the v8 ceiling. |
 | E07.27 | Complete | Wave 2 · `keltner` (20, 10, 2) draws an SMA-seeded EMA of the close with bands at a multiple of Wilder's ATR on the price pane; `atr_period` is a new parameter. A bar missing any price is skipped by both averages. Hand vectors, append, correction, replay, edits and restore pass at 1e-10. Standard WASM Brotli is 1,317,402 bytes under the v8 ceiling. |
-| E07.28 | Pending | Verify combined dependencies, independent visibility, correction, replay, persistence and standard-build size across both waves. |
+| E07.28 | Complete | Every built-in study plus one study-on-study shares one source. Append and correction match a fresh attach; replay, hiding, V3 restore and cascading removal pass. Published the missing SMA, EMA and volume conventions. |
 
 **Acceptance criteria**
 
@@ -235,6 +235,33 @@ Each study row delivers one working standard-build study, including its catalog 
 - Second wave — WMA, RMA, HMA, DEMA, TEMA, VWMA, Supertrend, Ichimoku, OBV, MFI, CCI, Williams %R, ROC, Donchian and Keltner channels.
 - Validate two EMAs on one source, study-on-study inputs, cycle rejection, multi-output ownership, source removal, independent visibility and persistence. Keep the existing custom-study API and isolate faults by binding.
 - Publish formula conventions for seeding, smoothing, variance, zero denominators, whitespace, zero volume and session resets. Test independent reference vectors, append versus batch, last-bar updates, correction, replay and restore. Document numerical tolerances per study.
+
+**E07 closure · 2026-12-25**
+
+[Chromium SDK fixtures](../examples/web_demo/tests/financial_sdk.spec.mjs) on Windows,
+i7-13700K, standard build.
+
+- Themes and narrow layout: dark and light Canvas2D captures at 360×640 with SMA, Bollinger,
+  RSI and MACD. Name labels stay legible and cover part of the plot at this width.
+- Accessibility: in each pane, End announces a point, and arrow keys reach every series where
+  a pane holds more than one.
+- Competitor: Lightweight Charts 5.2.1 has no built-in studies. Its line series drawing the
+  Tickparse SMA(14) values shows the same shape and last value. This was a visual check.
+- Live updates (release perf gate, 26 study variants, 1,000,000 rows): slowest single-study
+  tip append p99 0.050 ms; all attached together 0.287 ms append and 0.200 ms replace.
+
+`bun benchmarks/benchmark.mjs size` with `CARGO_PROFILE_RELEASE_STRIP=debuginfo`, against the
+E06 closing build. Standard WASM is within [policy v8](../benchmarks/budgets.json) and 402
+bytes over the earlier v7 ceiling.
+
+| Brotli bytes | E06 | E07 | Change |
+| --- | ---: | ---: | ---: |
+| Standard JavaScript | 80,569 | 81,159 | +590 |
+| Standard WASM | 1,316,494 | 1,317,402 | +908 |
+| Complete JavaScript | 80,638 | 81,153 | +515 |
+| Complete WASM | 1,481,993 | 1,482,823 | +830 |
+
+Not checked: a real screen reader, WebGPU and GPUI study captures, and hardware-GPU timing.
 
 ### E08 · Comparison and scale semantics — verify and fill gaps
 

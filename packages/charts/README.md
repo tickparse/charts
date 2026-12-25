@@ -122,6 +122,29 @@ console.log(smoothed!.indicator_info()!.source === slow);
 chart.remove_indicator_binding(slow!.indicator_info()!.binding_id);
 ```
 
+### Simple and exponential moving averages
+
+`sma` and `ema` draw on the source price scale and default to 14 bars of the
+selected source (close by default).
+
+`sma` is the arithmetic mean of `period` rows, so its first value is at row
+`period - 1`. A window with a missing price is blank. `ema` starts at the mean of
+its first `period` valid values, then adds `2 / (period + 1)` times the difference
+from each new value. A missing price is blank and leaves the average unchanged.
+Reference vectors use a tolerance of 1e-10 price units.
+
+### Volume and its average
+
+`volume` draws the volume series as a histogram in its own pane with a moving
+average, exponential by default. The average is seeded like `ema`, or with
+`exponential: false` is the mean of `period` rows. Missing or negative volume
+counts as zero. A bar whose price is missing is blank: the exponential average
+skips it, and a simple window holding it is blank.
+
+```ts
+const [columns, average] = chart.add_indicator(price, "volume", { period: 20, volume_source: volume })
+```
+
 ### Relative strength index
 
 Both builds include Wilder RSI. On an initialized chart with a price series, use
