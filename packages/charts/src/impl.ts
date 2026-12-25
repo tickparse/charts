@@ -2566,7 +2566,8 @@ class series_impl implements series_api {
       this.chart.wasm.set_series_close_visible(this.id, options.close_visible);
     }
     if (options.baseline_value !== undefined) {
-      this.chart.wasm.set_series_baseline(this.id, options.baseline_value);
+      // `options()` reports an unset baseline as `null`, which a number argument would turn into 0.
+      this.chart.wasm.set_series_baseline(this.id, options.baseline_value ?? Number.NaN);
     }
     const requested_scale = options.overlay
       ? ""

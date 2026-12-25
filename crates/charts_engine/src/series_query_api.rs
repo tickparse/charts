@@ -243,6 +243,17 @@ impl ChartEngine {
         } else {
             snapshot.value = close.is_finite().then_some(close);
             snapshot.formatted_value = format(close);
+            // An HLC area has a real range beside its close value.
+            if feature_kind == Some(FeatureSeriesKind::HlcArea) {
+                let high = plot.value_at(row, PlotValueIndex::High);
+                let low = plot.value_at(row, PlotValueIndex::Low);
+                snapshot.high = high.is_finite().then_some(high);
+                snapshot.low = low.is_finite().then_some(low);
+                snapshot.close = snapshot.value;
+                snapshot.formatted_high = format(high);
+                snapshot.formatted_low = format(low);
+                snapshot.formatted_close = format(close);
+            }
         }
         if let Some(previous_row) = plot.last_non_whitespace_row_before(row) {
             let previous = plot.value_at(previous_row, PlotValueIndex::Close);

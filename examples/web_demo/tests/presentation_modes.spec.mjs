@@ -98,3 +98,72 @@ test("E10.1 HLC and high-low bars keep scale, values and replay through restorat
   expect(result.capture.high_low).not.toBe(result.capture.hlc);
   expect(result.capture.restored).toBe(result.capture.high_low);
 });
+
+test("E10.2 HLC area and histogram columns report their values and survive restoration", async ({ page }, test_info) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const frames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const time = i => 1_700_000_100 + i * 60;
+    const rows = make => Array.from({ length: 12 }, (_, i) => i === 5 ? { time: time(i) } : { time: time(i), ...make(100 + (i % 4) * 2) });
+    const modes = {
+      hlc_area: { data: rows(v => ({ high: v + 4, low: v - 4, close: v })), style: { high_line_color: "#ff0000", high_line_width: 3 } },
+      histogram: { data: rows(v => ({ value: v })), style: { color: "#ff0000" } },
+    };
+    const out = {};
+    for (const [kind, mode] of Object.entries(modes)) {
+      const host = document.createElement("div");
+      host.style.cssText = "width:360px;height:320px";
+      document.body.append(host);
+      const chart = await create_chart(host, { backend: "canvas2d", autoSize: false });
+      try {
+        let series = chart.add_series(kind);
+        series.set_data(mode.data);
+        chart.time_scale().fit_content();
+        await frames();
+        const values = index => {
+          const { open, high, low, close, value } = chart.value_snapshot(index).find(entry => entry.series === series);
+          return [open, high, low, close, value];
+        };
+        const read = () => ({ range: series.price_scale().get_visible_range(), values: values(8) });
+        const full = read();
+        series.apply_options(mode.style);
+        await frames();
+        const styled = series.options();
+        const shot = () => chart.take_screenshot().toDataURL("image/png");
+        const capture = shot();
+        chart.set_replay_clock_micros(time(7) * 1_000_000);
+        await frames();
+        // Latest values follow the replay clock back from the newest bar.
+        const replay_latest = values();
+        chart.set_replay_clock_micros(null);
+        chart.remove_series(series);
+        series = chart.add_series(kind, styled);
+        series.set_data(mode.data);
+        chart.time_scale().fit_content();
+        await frames();
+        out[kind] = {
+          full, replay_latest, capture, restored: read(), restored_capture: shot(),
+          options: [styled, series.options()],
+        };
+      } finally {
+        chart.remove();
+        host.remove();
+      }
+    }
+    return out;
+  });
+  for (const [kind, view] of Object.entries(result)) {
+    await writeFile(test_info.outputPath(`${kind}.png`), Buffer.from(view.capture.split(",")[1], "base64"));
+    expect(view.restored).toEqual(view.full);
+    expect(view.options[1]).toEqual(view.options[0]);
+    expect(view.options[1].baseline_value).toBeNull();
+    expect(view.restored_capture).toBe(view.capture);
+  }
+  // Bar 8 reads close 100; replayed back to bar 7, the latest readout is that bar's close 106.
+  expect(result.hlc_area.full.values).toEqual([null, 104, 96, 100, 100]);
+  expect(result.hlc_area.replay_latest).toEqual([null, 110, 102, 106, 106]);
+  expect(result.histogram.full.values).toEqual([null, null, null, null, 100]);
+  expect(result.histogram.replay_latest).toEqual([null, null, null, null, 106]);
+});

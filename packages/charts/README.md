@@ -183,6 +183,7 @@ both kinds of slot.
 `value_snapshot` and `data_by_index` read exact matches. Carry-forward is opt-in:
 `data_by_index(index, -1)` returns the last value at or before the slot, and
 `data_by_index(index, 1)` the first at or after it, both skipping gaps.
+An `hlc_area` snapshot holds `high`, `low` and `close`, with the close also in `value`.
 
 The comparison anchor resolves to the last axis time at or before the requested
 time. Each series takes its last value at or before that slot, and reports no

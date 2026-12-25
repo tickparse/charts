@@ -1139,7 +1139,20 @@ mod tests {
         assert_eq!(snapshot.value, Some(11.0));
         assert_eq!(
             (snapshot.open, snapshot.high, snapshot.low, snapshot.close),
-            (None, None, None, None)
+            (None, Some(13.0), Some(9.0), Some(11.0))
+        );
+        let legend = chart.financial_legend(crate::FinancialLegendRequest {
+            logical_index: None,
+            primary_title: "HLC",
+            show_primary_ohlc: true,
+            primary_values_series: None,
+            leading_series: &[],
+            trailing_series: &[],
+        });
+        let values = legend[0].values.iter().map(|value| value.text.as_str());
+        assert_eq!(
+            values.collect::<Vec<_>>(),
+            ["O --", "H 13.00", "L 9.00", "C 11.00"]
         );
         chart.set_price_scale_visible_range_for(0, crate::PriceScaleTarget::Right, 0.0, 20.0);
         chart.time_scale.set_width(800.0);

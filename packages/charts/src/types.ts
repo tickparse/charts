@@ -1805,7 +1805,8 @@ export interface last_value_data {
 /**
  * One live series in {@link chart_api.value_snapshot}. Numeric and formatted fields are null when
  * the series is missing or whitespace at an exact logical index. `value` is the current scalar
- * value; OHLC series instead populate `open`/`high`/`low`/`close`. Experimental custom series have
+ * value; OHLC series instead populate `open`/`high`/`low`/`close`. An `hlc_area` series keeps its
+ * close in `value` and also populates `high`/`low`/`close`. Experimental custom series have
  * null exact-index values; latest mode can expose only the last value recorded by a visible frame.
  */
 export interface chart_value_snapshot {

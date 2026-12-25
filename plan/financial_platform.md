@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-26. Start at **E10.2** for the HLC area and histogram column prototype.
+Updated 2026-12-26. Start at **E10.3** for hollow-candle fill and direction.
 
 ### Maintainer decisions recorded
 
@@ -349,7 +349,7 @@ Not checked: a real screen reader, WebGPU and GPUI drawing captures, and hardwar
 | Batch | Status | Deliverable and verification |
 | --- | --- | --- |
 | E10.1 | Complete | HLC and high-low bars need no new type: `open_visible` and `close_visible` cover both. Engine and Chromium fixtures show that only the ticks change: price scale, crosshair values, legend and replay stay on the OHLC data, and type changes and re-adding from `options()` keep the choice. Fixed one gap: the saved Rust `FinancialAppearance` dropped `close_visible`, so reapplying it restored close ticks. |
-| E10.2 | Pending | Prototype HLC area and histogram columns. Run the same checks before considering dedicated types. |
+| E10.2 | Complete | `hlc_area` and histogram columns need no new type. Chromium fixtures show scale, replay, style changes and re-adding from `options()` work. Fixed two gaps: an HLC area reported only its close to snapshots and legends, and re-adding any series from `options()` pinned an unset `baseline_value` at 0. An HLC area is a separate series schema, so `set_type()` cannot convert to or from it. |
 | E10.3 | Pending | Verify hollow-candle fill and direction independently on first bars, dojis and gaps. |
 | E10.4 | Pending | Compare bar markers with host overlays. Document whether a separate time-axis lane is needed. |
 | E10.5 | Pending | If E10.4 demonstrates a gap, implement event placement, stable IDs and collision handling with accessible interaction. Otherwise close with the prototype evidence. |
