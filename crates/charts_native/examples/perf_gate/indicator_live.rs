@@ -35,7 +35,7 @@ const BAR_SECONDS: f64 = 60.0;
 const SPARSE_VOLUME_STRIDE: usize = 10;
 const CUSTOM_TYPE: &str = "perf.close";
 /// `IndicatorKind` variants, including `Custom`.
-const VARIANTS: usize = 20;
+const VARIANTS: usize = 21;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Volume {
@@ -66,6 +66,7 @@ fn uses_volume(kind: &IndicatorKind) -> bool {
             | IndicatorKind::SessionVwap { .. }
             | IndicatorKind::Vwma { .. }
             | IndicatorKind::Obv
+            | IndicatorKind::Mfi { .. }
     )
 }
 
@@ -93,6 +94,7 @@ fn variant_slot(kind: &IndicatorKind) -> usize {
         IndicatorKind::Supertrend { .. } => 17,
         IndicatorKind::Ichimoku { .. } => 18,
         IndicatorKind::Obv => 19,
+        IndicatorKind::Mfi { .. } => 20,
     }
 }
 

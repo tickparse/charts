@@ -340,6 +340,19 @@ close is blank, and the next bar compares against the last close before it. The
 total depends on where the loaded history starts. It has no parameters.
 Reference vectors use a tolerance of 1e-10 volume units.
 
+Both builds provide the Money Flow Index in its own pane with 20/80 guides.
+
+```ts
+const [mfi] = chart.add_indicator(price, "mfi", { period: 14, volume_source: volume })
+```
+
+Each bar's typical price is `(high + low + close) / 3`. Its money flow, typical
+price times volume, counts as rising or falling against the previous bar's typical
+price, and an unchanged price counts as neither. The value is `100 x rising /
+(rising + falling)` over `period` moves, so the first one is at row `period`.
+Missing or negative volume counts as none. A window with a price gap or no money
+flow is blank. Reference vectors use a tolerance of 1e-10.
+
 ## React Example
 
 ```tsx

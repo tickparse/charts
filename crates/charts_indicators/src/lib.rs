@@ -82,6 +82,49 @@ pub fn vwma(values: &[f64], volumes: &[f64], period: usize) -> Vec<Option<f64>> 
     out
 }
 
+/// Money Flow Index of the `period` moves ending at `row`: the share of typical price times
+/// volume that moved on rising typical prices, from 0 to 100. NaN before the window fills, with a
+/// missing price in it, or when no money moved.
+fn mfi_window([high, low, close, volume]: [&[f64]; 4], row: usize, period: usize) -> f64 {
+    let Some(start) = row.checked_sub(period).filter(|_| period > 0) else {
+        return f64::NAN;
+    };
+    let typical = |index: usize| (high[index] + low[index] + close[index]) / 3.0;
+    let mut previous = typical(start);
+    let (mut rising, mut falling) = (0.0, 0.0);
+    for (index, weight) in volume.iter().enumerate().take(row + 1).skip(start + 1) {
+        let price = typical(index);
+        if !(previous.is_finite() && price.is_finite()) {
+            return f64::NAN;
+        }
+        let flow = price * weight.max(0.0);
+        if price > previous {
+            rising += flow;
+        } else if price < previous {
+            falling += flow;
+        }
+        previous = price;
+    }
+    100.0 * rising / (rising + falling)
+}
+
+/// Money Flow Index through the shortest input column. Negative or missing volume weighs nothing.
+pub fn mfi(
+    high: &[f64],
+    low: &[f64],
+    close: &[f64],
+    volume: &[f64],
+    period: usize,
+) -> Vec<Option<f64>> {
+    let n = high.len().min(low.len()).min(close.len()).min(volume.len());
+    (0..n)
+        .map(|row| {
+            let value = mfi_window([high, low, close, volume], row, period);
+            value.is_finite().then_some(value)
+        })
+        .collect()
+}
+
 /// Rows the Hull average smooths over, `round(sqrt(period))`.
 fn hma_smooth(period: usize) -> usize {
     (period as f64).sqrt().round() as usize
@@ -1055,6 +1098,9 @@ enum IncrementalKind {
     Vwma {
         period: usize,
     },
+    Mfi {
+        period: usize,
+    },
     Hma {
         period: usize,
     },
@@ -1119,6 +1165,11 @@ impl IncrementalState {
     /// See [`vwma`] for the conventions.
     pub fn vwma(period: usize) -> Self {
         Self::new(IncrementalKind::Vwma { period }, 1)
+    }
+
+    /// See [`mfi`] for the conventions.
+    pub fn mfi(period: usize) -> Self {
+        Self::new(IncrementalKind::Mfi { period }, 1)
     }
 
     /// See [`hma`] for the conventions.
@@ -1318,6 +1369,7 @@ impl IncrementalState {
             | IncrementalKind::Wma { .. }
             | IncrementalKind::Hma { .. }
             | IncrementalKind::Vwma { .. }
+            | IncrementalKind::Mfi { .. }
             | IncrementalKind::Bollinger { .. }
             | IncrementalKind::Stochastic { .. }
             | IncrementalKind::Ichimoku { .. } => 0,
@@ -1433,6 +1485,19 @@ impl IncrementalState {
                         &input.close[window.clone()],
                         &input.volume[window],
                     ));
+                }
+            }
+            IncrementalKind::Mfi { period } => {
+                let start = self.output_from[0];
+                self.last_work_rows = n - start;
+                let columns = [
+                    &input.high[..n],
+                    &input.low[..n],
+                    &input.close[..n],
+                    &input.volume[..n],
+                ];
+                for row in start..n {
+                    self.outputs[0].push(mfi_window(columns, row, *period));
                 }
             }
             IncrementalKind::Hma { period } => {
@@ -1634,6 +1699,8 @@ fn output_starts(kind: &IncrementalKind) -> [usize; MAX_OUTPUTS] {
         | IncrementalKind::Ema { period, .. }
         | IncrementalKind::Atr { period, .. } => [period.saturating_sub(1), 0, 0, 0, 0],
         IncrementalKind::Obv { .. } => [0; MAX_OUTPUTS],
+        // The first money flow needs the bar before it.
+        IncrementalKind::Mfi { period } => [*period, 0, 0, 0, 0],
         IncrementalKind::Ichimoku {
             periods: [conversion, base, span],
         } => {
@@ -2208,6 +2275,53 @@ mod tests {
             let start = state.output_from(0);
             assert_eq!(state.output(0).len(), rows - start);
             for (value, expected) in state.output(0).iter().zip(&rma(&close, 14)[start..]) {
+                assert_eq!(Some(value.to_bits()), expected.map(f64::to_bits));
+            }
+        }
+    }
+
+    #[test]
+    fn mfi_splits_money_flow_by_typical_price_and_repairs_match_a_full_run() {
+        // Typical prices 10, 12, 11, 11, 15 and a gap. High, low and close share one column.
+        let price = [10., 12., 11., 11., 15., f64::NAN];
+        let volume = [100., 50., 30., 20., -4., 10.];
+        let values = mfi(&price, &price, &price, &volume, 2);
+        // Row 2 weighs 600 rising against 330 falling; row 3's flat bar moves nothing.
+        assert_eq!(values[..2], [None, None]);
+        assert!((values[2].unwrap() - 100. * 600. / 930.).abs() < 1e-10);
+        assert_eq!(values[3], Some(0.));
+        // Negative volume leaves the last window without money flow.
+        assert_eq!(values[4..], [None, None]);
+        assert!(
+            mfi(&price, &price, &price, &volume, 0)
+                .iter()
+                .all(Option::is_none)
+        );
+
+        let rows = 300;
+        let mut close = (0..rows)
+            .map(|row| 100. + (row % 23) as f64)
+            .collect::<Vec<_>>();
+        let volume = (0..rows).map(|row| (row % 7) as f64).collect::<Vec<_>>();
+        let times = (0..rows as i64).collect::<Vec<_>>();
+        let mut state = IncrementalState::mfi(14);
+        for from in [0, rows - 1, 150] {
+            close[from] += 9.;
+            state.rebuild_from(
+                IndicatorInput {
+                    times: &times,
+                    open: &close,
+                    high: &close,
+                    low: &close,
+                    close: &close,
+                    volume: &volume,
+                },
+                from,
+            );
+            let full = mfi(&close, &close, &close, &volume, 14);
+            let start = state.output_from(0);
+            assert_eq!(state.output(0).len(), rows - start);
+            for (value, expected) in state.output(0).iter().zip(&full[start..]) {
                 assert_eq!(Some(value.to_bits()), expected.map(f64::to_bits));
             }
         }

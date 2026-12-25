@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-25. Start at **E07.22** for the Wave 2 MFI study.
+Updated 2026-12-25. Start at **E07.23** for the Wave 2 CCI study.
 
 ### Maintainer decisions recorded
 
@@ -218,7 +218,7 @@ Each study row delivers one working standard-build study, including its catalog 
 | E07.20b | Complete | Readouts of a displaced series (value snapshot, legend, crosshair marker and snapping, magnet, last-value chrome, comparison base) name the bar drawn at the logical slot, as `bar_offset` geometry already did. Required by Ichimoku. |
 | E07.20 | Complete | Wave 2 · `ichimoku` (9, 26, 52, 26) draws Span A, Span B, Conversion, Base and Lagging on the price pane, with the spans ahead, the lagging line behind and a market-colored cloud that extends past the last bar. Append, correction, replay, parameter edit and restore pass; it is rejected as a multi-timeframe binding. Standard WASM is 5,322,951 raw and 1,314,888 Brotli bytes, leaving 55,112 under v8. |
 | E07.21 | Complete | Wave 2 · `obv` totals a live volume series in its own pane: up closes add, down closes subtract, a missing close is blank and missing or negative volume counts as none. Append, price and volume corrections, replay and restore pass. Standard WASM Brotli is 1,315,232 bytes under the v8 ceiling. |
-| E07.22 | Pending | Wave 2 · MFI |
+| E07.22 | Complete | Wave 2 · `mfi` (14) reads typical price and a live volume series in its own pane with 20/80 guides. Missing or negative volume counts as none; a window with a price gap or no money flow is blank. Hand vectors, append, price and volume corrections, replay, period edit and restore pass at 1e-10. Standard WASM Brotli is 1,315,472 bytes under the v8 ceiling. |
 | E07.23 | Pending | Wave 2 · CCI |
 | E07.24 | Pending | Wave 2 · Williams %R |
 | E07.25 | Pending | Wave 2 · ROC |

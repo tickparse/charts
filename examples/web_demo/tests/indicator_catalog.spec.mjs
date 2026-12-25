@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 test("catalog exposes every categorized built-in indicator with working creation and removal", async ({ page }) => {
   await page.goto("/?backend=canvas2d");
   await page.waitForFunction(() => window.__demo_indicators);
-  const ids = ["sma", "ema", "wma", "rma", "hma", "dema", "tema", "vwma", "supertrend", "ichimoku", "mtf_ema_4h", "bollinger", "atr", "rsi", "macd", "volume", "obv", "session_vwap", "stochastic", "adx", "volume_profile"];
+  const ids = ["sma", "ema", "wma", "rma", "hma", "dema", "tema", "vwma", "supertrend", "ichimoku", "mtf_ema_4h", "bollinger", "atr", "rsi", "macd", "volume", "obv", "mfi", "session_vwap", "stochastic", "adx", "volume_profile"];
   await expect(page.locator("#indicator_catalog .indicator-category")).toHaveCount(4);
   await expect(page.locator("#indicator_catalog input")).toHaveCount(ids.length);
   for (const id of ids) {
@@ -14,7 +14,7 @@ test("catalog exposes every categorized built-in indicator with working creation
       return id === "volume_profile"
         ? outputs[0].snapshot().bar_count > 0
         : outputs.every((output) => output.indicator_info() !== null && output.data().length > 0 &&
-          (!["volume", "obv", "rsi", "macd", "atr", "stochastic", "adx"].includes(id) || output.pane_index() > 0) &&
+          (!["volume", "obv", "mfi", "rsi", "macd", "atr", "stochastic", "adx"].includes(id) || output.pane_index() > 0) &&
           (id !== "mtf_ema_4h" || output.indicator_info().mtf_interval_seconds === 14400));
     }, id);
     expect(valid, id).toBe(true);

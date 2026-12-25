@@ -203,6 +203,10 @@ pub enum IndicatorKind {
     },
     /// On-balance volume: a running total of volume signed by each close-to-close move.
     Obv,
+    /// Money Flow Index over high, low, close and a parallel volume series, from 0 to 100.
+    Mfi {
+        period: usize,
+    },
     /// ATR-banded trend line, colored by trend direction.
     Supertrend {
         period: usize,
@@ -267,13 +271,18 @@ impl IndicatorKind {
         "supertrend",
         "ichimoku",
         "obv",
+        "mfi",
     ];
 
     /// Whether the study reads a parallel volume series.
     pub(crate) fn requires_volume(&self) -> bool {
         matches!(
             self,
-            Self::Volume { .. } | Self::SessionVwap { .. } | Self::Vwma { .. } | Self::Obv
+            Self::Volume { .. }
+                | Self::SessionVwap { .. }
+                | Self::Vwma { .. }
+                | Self::Obv
+                | Self::Mfi { .. }
         )
     }
 
@@ -311,7 +320,8 @@ impl IndicatorKind {
             | Self::Hma { period }
             | Self::Dema { period }
             | Self::Tema { period }
-            | Self::Vwma { period } => (1..=1_000_000).contains(&period),
+            | Self::Vwma { period }
+            | Self::Mfi { period } => (1..=1_000_000).contains(&period),
             Self::Adx { period } => (1..=1_000_000).contains(&period),
             Self::Supertrend { period, multiplier } => {
                 (1..=1_000_000).contains(&period) && multiplier.is_finite() && multiplier >= 0.0
@@ -369,6 +379,7 @@ impl IndicatorKind {
             "vwma" => Self::Vwma { period },
             "adx" => Self::Adx { period },
             "obv" => Self::Obv,
+            "mfi" => Self::Mfi { period },
             "supertrend" => Self::Supertrend {
                 period,
                 multiplier: 3.0,
@@ -931,6 +942,7 @@ fn indicator_default_color(
         IndicatorKind::Atr { .. }
         | IndicatorKind::Macd { .. }
         | IndicatorKind::Obv
+        | IndicatorKind::Mfi { .. }
         | IndicatorKind::Rsi { .. }
         | IndicatorKind::Custom { .. } => None,
     }
@@ -1420,6 +1432,7 @@ impl ChartEngine {
                         | IndicatorKind::Dema { period }
                         | IndicatorKind::Tema { period }
                         | IndicatorKind::Vwma { period }
+                        | IndicatorKind::Mfi { period }
                         | IndicatorKind::Atr { period }
                         | IndicatorKind::Adx { period }
                         | IndicatorKind::Rsi { period } => (
@@ -1701,7 +1714,7 @@ impl ChartEngine {
                     self.set_series_threshold_region(id, Some(RSI_REGION));
                 }
             }
-            IndicatorKind::Stochastic { .. } => {
+            IndicatorKind::Stochastic { .. } | IndicatorKind::Mfi { .. } => {
                 if let Some(&id) = ids.first() {
                     self.place_outputs_in_oscillator_pane(&ids);
                     self.set_series_threshold_region(id, Some(STOCHASTIC_REGION));
@@ -1791,6 +1804,7 @@ impl ChartEngine {
             IndicatorKind::Dema { .. } if exponential.is_none() => IndicatorKind::Dema { period },
             IndicatorKind::Tema { .. } if exponential.is_none() => IndicatorKind::Tema { period },
             IndicatorKind::Vwma { .. } if exponential.is_none() => IndicatorKind::Vwma { period },
+            IndicatorKind::Mfi { .. } if exponential.is_none() => IndicatorKind::Mfi { period },
             IndicatorKind::Atr { .. } if exponential.is_none() => IndicatorKind::Atr { period },
             IndicatorKind::Adx { .. } if exponential.is_none() => IndicatorKind::Adx { period },
             IndicatorKind::Supertrend { multiplier, .. } if exponential.is_none() => {
@@ -1985,7 +1999,7 @@ impl ChartEngine {
             | IndicatorKind::Atr { period }
             | IndicatorKind::Adx { period }
             | IndicatorKind::Rsi { period } => parameters.push(integer("period", period)),
-            IndicatorKind::Vwma { period } => {
+            IndicatorKind::Vwma { period } | IndicatorKind::Mfi { period } => {
                 parameters.push(integer("period", period));
                 parameters.push(volume_parameter());
             }
@@ -2106,6 +2120,11 @@ impl ChartEngine {
                 ("volatility", IndicatorPane::Separate, vec![line(period)])
             }
             IndicatorKind::Obv => ("volume", IndicatorPane::Separate, vec![line(1)]),
+            IndicatorKind::Mfi { period } => (
+                "volume",
+                IndicatorPane::Separate,
+                vec![line(period.saturating_add(1))],
+            ),
             IndicatorKind::Adx { period } => {
                 let directional = line(period.saturating_add(1));
                 (
@@ -3095,6 +3114,7 @@ fn indicator_kind_name(kind: &IndicatorKind) -> &'static str {
         IndicatorKind::Supertrend { .. } => "supertrend",
         IndicatorKind::Ichimoku { .. } => "ichimoku",
         IndicatorKind::Obv => "obv",
+        IndicatorKind::Mfi { .. } => "mfi",
         IndicatorKind::Adx { .. } => "adx",
         IndicatorKind::Atr { .. } => "atr",
         IndicatorKind::Rsi { .. } => "rsi",
@@ -3138,6 +3158,7 @@ pub(crate) fn incremental_state(kind: &IndicatorKind) -> charts_indicators::Incr
             ..
         } => charts_indicators::IncrementalState::ichimoku([conversion, base, span]),
         IndicatorKind::Obv => charts_indicators::IncrementalState::obv(),
+        IndicatorKind::Mfi { period } => charts_indicators::IncrementalState::mfi(period),
         IndicatorKind::Adx { period } => charts_indicators::IncrementalState::adx(period),
         IndicatorKind::Atr { period } => charts_indicators::IncrementalState::atr(period),
         IndicatorKind::Rsi { period } => charts_indicators::IncrementalState::rsi(period),
@@ -3265,6 +3286,7 @@ pub(crate) fn indicator_title(kind: &IndicatorKind, language: ChartLanguage) -> 
             displacement,
         } => format!("Ichimoku {conversion} {base} {span} {displacement}"),
         IndicatorKind::Obv => "OBV".into(),
+        IndicatorKind::Mfi { period } => format!("MFI {period}"),
         IndicatorKind::Adx { period } => format!("ADX {period}"),
         IndicatorKind::Atr { period } => format!("ATR {period}"),
         IndicatorKind::Rsi { period } => format!("RSI {period}"),
@@ -3400,6 +3422,7 @@ fn indicator_output_name(kind: &IndicatorKind, output_index: usize) -> &'static 
             ["Span A", "Span B", "Conversion", "Base", "Lagging"][output_index]
         }
         IndicatorKind::Obv => "OBV",
+        IndicatorKind::Mfi { .. } => "MFI",
         IndicatorKind::Adx { .. } => ["ADX", "+DI", "-DI"][output_index],
         IndicatorKind::Atr { .. } => "ATR",
         IndicatorKind::Rsi { .. } => "RSI",
@@ -3608,6 +3631,7 @@ mod schema_mapping_tests {
                 json!({"conversion":9,"base":26,"span":52,"displacement":26}),
             ),
             ("obv", json!({})),
+            ("mfi", json!({"period":14})),
             ("atr", json!({"period":14})),
             ("rsi", json!({"period":14})),
             ("bollinger", json!({"period":20,"deviation":2.0})),
