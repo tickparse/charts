@@ -2546,6 +2546,8 @@ pub struct ChartEngine {
     drawing_changes: std::collections::VecDeque<DrawingChange>,
     /// Who the edit being committed comes from.
     drawing_change_source: DrawingChangeSource,
+    /// Selection last queued as a change, to report each one once.
+    reported_drawing_selection: Vec<DrawingId>,
     /// Monotonic market-data commit revision, published once per coherent data transaction.
     data_revision: u64,
     /// The drawing whose dedicated host editor currently owns text input (drawings.rs).
@@ -2779,6 +2781,7 @@ impl ChartEngine {
             drawing_revision: 0,
             drawing_changes: std::collections::VecDeque::new(),
             drawing_change_source: DrawingChangeSource::Api,
+            reported_drawing_selection: Vec::new(),
             data_revision: 0,
             editing_drawing: None,
             drawing_text_edit: None,

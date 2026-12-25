@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-25. Start at **E09.3** for group, visibility, lock and selection events.
+Updated 2026-12-25. Start at **E09.4** for undo, redo and import events and old payload migration.
 
 ### Maintainer decisions recorded
 
@@ -309,7 +309,7 @@ Not checked: a real screen reader, WebGPU and GPUI comparison captures, and hard
 | --- | --- | --- |
 | E09.1 | Complete | Ids are chart-local, allocated upward and kept by edits, undo, redo, state restore and drawing sync; paste and clone assign new ids in source order, and a drawings-document import returns the old-to-new mapping. Fixed two sync defects: a payload could rewind the id counter so a new drawing took a removed id, and anchors still pending from a restore overwrote synced positions. |
 | E09.2 | Complete | `subscribe_drawing_changes` reports committed created, moved, edited and deleted drawings with their ids, revision and `user` or `api` source. Engine tests cover settings previews, batches and a drag; the browser fixture covers API calls, a real mouse drag and a handler that edits. GPUI and native hosts drain `take_drawing_changes`. |
-| E09.3 | Pending | Extend the same events to groups, visibility, locks and selection. Check group visibility. |
+| E09.3 | Complete | Group visibility, lock and order edits report as `edited` with every affected id, group moves as `moved`, and selection as `selected` with the whole selection. Selecting does not advance the revision. The group visibility check found that Delete and the arrow keys acted on selected drawings hidden with their group; both now leave them alone. |
 | E09.4 | Pending | Verify undo, redo and import events, old payload migration and legacy names. |
 | E09.5 | Pending | Test synchronization without echo, stable references and restored anchors after prepends and interval changes. |
 

@@ -55,13 +55,16 @@ forward it:
 
 ```ts
 chart.subscribe_drawing_changes(({ kind, source, revision, ids }) => {
-  // kind: "created" | "moved" | "edited" | "deleted"; source: "user" | "api"
-  save(chart.export_state(), revision);
+  // kind: "created" | "moved" | "edited" | "deleted" | "selected"; source: "user" | "api"
+  if (kind !== "selected") save(chart.export_state(), revision);
 });
 ```
 
 A drag or a settings preview reports nothing until it commits. `source` is `user` for
-pointer, keyboard and text-editor input the chart handled.
+pointer, keyboard and text-editor input the chart handled. Group, visibility and lock
+changes arrive as `edited`. `selected` lists the whole selection (empty when cleared) and
+leaves `revision` unchanged. Delete and the arrow keys skip selected drawings that are
+hidden.
 
 ## Replay and retained history
 

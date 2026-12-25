@@ -2652,7 +2652,7 @@ impl ChartEngine {
     fn keyboard_nudge_drawing(&self) -> Option<&Drawing> {
         self.selected_drawing()
             .and_then(|id| self.drawing(id))
-            .filter(|drawing| drawing.visible && !drawing.locked)
+            .filter(|drawing| self.drawing_shown(drawing) && !drawing.locked)
     }
 
     /// Move the selected drawing one arrow step, joining a held key's open nudge.
@@ -3352,7 +3352,17 @@ impl ChartEngine {
             self.input.last_click = None;
             return true;
         }
-        if self.remove_selected_drawing() {
+        // The key acts on what is on screen: a selected drawing that was hidden stays.
+        let shown = self
+            .selected_drawings()
+            .iter()
+            .copied()
+            .filter(|&id| {
+                self.drawing(id)
+                    .is_some_and(|drawing| self.drawing_shown(drawing))
+            })
+            .collect::<Vec<_>>();
+        if self.remove_drawings(&shown) > 0 {
             self.input.last_click = None;
             return true;
         }

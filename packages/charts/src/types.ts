@@ -3774,12 +3774,16 @@ export type drawing_tool_change_handler = (tool: drawing_kind | null) => void;
  * nothing until they commit.
  */
 export interface drawing_change {
-  /** `moved` changed only anchors; `edited` covers every other change, including order. */
-  kind: "created" | "moved" | "edited" | "deleted";
+  /**
+   * `moved` changed only anchors; `edited` covers every other change, including order, group,
+   * visibility and lock. `selected` reports a new selection.
+   */
+  kind: "created" | "moved" | "edited" | "deleted" | "selected";
   /** `user` for pointer, keyboard and text-editor input the chart handled, else `api`. */
   source: "api" | "user";
-  /** Drawing revision after the change; it increases with every committed edit. */
+  /** Drawing revision after the change. Committed edits increase it; selection does not. */
   revision: number;
+  /** The affected drawings. For `selected`, the whole selection, empty when cleared. */
   ids: number[];
 }
 export type drawing_change_handler = (change: drawing_change) => void;

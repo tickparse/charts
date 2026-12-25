@@ -7919,6 +7919,7 @@ export class chart_impl implements chart_api {
     this.wasm.cancel_drawing_tool();
     this.sync_drawing_tool();
     this.wasm.set_selected_drawing(undefined);
+    this.repaint();
   }
 
   // ---------------------------------------------------------------------------------------------

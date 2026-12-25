@@ -9589,11 +9589,113 @@ fn a_drawing_drag_reports_one_user_move_on_release() {
     let (x, y) = (x_at(&chart, 2.0), y_at(&chart, 10.5));
     chart.input_pointer_down(input(x, y, 0.0), 1);
     chart.input_pointer_move(input(x + 40.0, y - 20.0, 16.0), true);
-    assert!(chart.take_drawing_changes().is_empty());
+    // The press selected the drawing; the drag in flight reports nothing.
+    let pressed = chart.take_drawing_changes();
+    assert_eq!(pressed.len(), 1, "{pressed:?}");
+    assert_eq!(pressed[0].kind, DrawingChangeKind::Selected);
     chart.input_pointer_up(input(x + 40.0, y - 20.0, 32.0));
     let changes = chart.take_drawing_changes();
     assert_eq!(changes.len(), 1, "{changes:?}");
     assert_eq!(changes[0].kind, DrawingChangeKind::Moved);
     assert_eq!(changes[0].source, DrawingChangeSource::User);
     assert_eq!(changes[0].ids, [id]);
+}
+
+#[test]
+fn group_visibility_lock_and_selection_report_changes() {
+    use crate::{DrawingChangeKind as Kind, DrawingChangeSource as Source};
+
+    let mut chart = settled_chart();
+    let first = add_trend(&mut chart);
+    let second = add_trend(&mut chart);
+    for id in [first, second] {
+        assert!(chart.set_drawing_group(id, Some("levels".to_string())));
+    }
+    chart.take_drawing_changes();
+    let summary = |chart: &mut ChartEngine| {
+        chart
+            .take_drawing_changes()
+            .into_iter()
+            .map(|change| (change.kind, change.source, change.ids))
+            .collect::<Vec<_>>()
+    };
+    let both = vec![first, second];
+
+    assert_eq!(chart.set_drawing_group_visibility("levels", false), 2);
+    assert_eq!(
+        summary(&mut chart),
+        [(Kind::Edited, Source::Api, both.clone())]
+    );
+    assert_eq!(chart.set_drawing_group_visibility("levels", true), 2);
+    assert_eq!(chart.set_drawing_group_locked("levels", true), 2);
+    assert_eq!(chart.move_drawing_group("levels", 1.0, 0.0), 0);
+    assert_eq!(chart.set_drawing_group_locked("levels", false), 2);
+    assert_eq!(chart.move_drawing_group("levels", 1.0, 0.0), 2);
+    let kinds = summary(&mut chart)
+        .into_iter()
+        .map(|(kind, ..)| kind)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        kinds,
+        [Kind::Edited, Kind::Edited, Kind::Edited, Kind::Moved]
+    );
+
+    // Selection is reported once per change and never advances the revision.
+    let revision = chart.drawing_revision();
+    chart.set_selected_drawings(&both);
+    assert_eq!(
+        summary(&mut chart),
+        [(Kind::Selected, Source::Api, both.clone())]
+    );
+    chart.set_selected_drawings(&both);
+    assert!(summary(&mut chart).is_empty());
+    assert!(chart.input_key_down(
+        crate::ChartKey::Escape,
+        crate::InputModifiers::default(),
+        false,
+        0.0
+    ));
+    assert_eq!(
+        summary(&mut chart),
+        [(Kind::Selected, Source::User, Vec::new())]
+    );
+    assert_eq!(chart.drawing_revision(), revision);
+
+    // A click selects as the user. The group move shifted the lines one bar right.
+    let input = crate::PointerInput {
+        id: 1,
+        device: crate::InputDevice::Mouse,
+        x: x_at(&chart, 4.0),
+        y: y_at(&chart, 10.9),
+        modifiers: crate::InputModifiers::default(),
+        timestamp_ms: 0.0,
+    };
+    chart.input_pointer_down(input, 1);
+    chart.input_pointer_up(input);
+    let clicked = summary(&mut chart);
+    assert_eq!(clicked.len(), 1, "{clicked:?}");
+    assert_eq!((clicked[0].0, clicked[0].1), (Kind::Selected, Source::User));
+}
+
+#[test]
+fn the_delete_key_leaves_hidden_drawings_alone() {
+    let mut chart = settled_chart();
+    let hidden = add_trend(&mut chart);
+    let shown = add_trend(&mut chart);
+    assert!(chart.set_drawing_group(hidden, Some("levels".to_string())));
+    chart.set_selected_drawings(&[hidden, shown]);
+    assert_eq!(chart.set_drawing_group_visibility("levels", false), 1);
+    let delete = |chart: &mut ChartEngine| {
+        chart.input_key_down(
+            crate::ChartKey::Delete,
+            crate::InputModifiers::default(),
+            false,
+            0.0,
+        )
+    };
+    assert!(delete(&mut chart));
+    assert!(chart.drawing(shown).is_none());
+    assert!(chart.drawing(hidden).is_some());
+    delete(&mut chart);
+    assert!(chart.drawing(hidden).is_some());
 }

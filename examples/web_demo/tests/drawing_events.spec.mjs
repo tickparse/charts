@@ -37,7 +37,10 @@ test("E09.2 committed drawing changes reach the host once, without drag previews
   await page.mouse.move(at.x, at.y);
   await page.mouse.down();
   await page.mouse.move(at.x, at.y + 40, { steps: 4 });
-  expect(await page.evaluate(() => window.drawing_events.changes.length)).toBe(0);
+  // The press selects the line; the drag in flight reports nothing else.
+  expect(await page.evaluate(() => window.drawing_events.changes.splice(0)
+    .map(change => [change.kind, change.source, change.ids])))
+    .toEqual([["selected", "user", [api.id]]]);
   await page.mouse.up();
   const dragged = await page.evaluate(() => window.drawing_events.changes.splice(0));
   expect(dragged.map(change => [change.kind, change.source, change.ids]))
@@ -56,4 +59,49 @@ test("E09.2 committed drawing changes reach the host once, without drag previews
     return seen;
   });
   expect(nested).toEqual(["created", "edited"]);
+});
+
+test("E09.3 group, lock, visibility and selection changes reach the host", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const host = document.createElement("div");
+    document.body.append(host);
+    const chart = await create_chart(host, { width: 720, height: 420, autoSize: false, backend: "canvas2d" });
+    chart.add_series("line").set_data(Array.from({ length: 20 }, (_, i) =>
+      ({ time: 1_700_000_000 + i * 60, value: 100 + i })));
+    const ids = [110, 105].map(price => chart.add_drawing("horizontal_line", [{ logical: 5, price }]).id);
+    chart.set_selected_drawings([]);
+    const changes = [];
+    chart.subscribe_drawing_changes(({ kind, source, ids }) => changes.push([kind, source, ids]));
+    const step = edit => { edit(); return changes.splice(0); };
+    const steps = [
+      step(() => chart.drawings().forEach(drawing => drawing.apply_options({ group_id: "levels" }))),
+      step(() => chart.set_drawing_group_visibility("levels", false)),
+      step(() => chart.set_drawing_group_visibility("levels", true)),
+      step(() => chart.set_drawing_group_locked("levels", true)),
+      step(() => chart.set_selected_drawings(ids)),
+      step(() => chart.set_selected_drawings(ids)),
+      step(() => chart.set_selected_drawings([])),
+      step(() => chart.set_selected_drawings(ids)),
+      step(() => chart.cancel_drawing_interaction()),
+    ];
+    chart.remove();
+    host.remove();
+    return { ids, steps };
+  });
+  const [first, second] = result.ids;
+  const both = [["edited", "api", result.ids]];
+  expect(result.steps).toEqual([
+    [["edited", "api", [first]], ["edited", "api", [second]]],
+    both,
+    both,
+    both,
+    [["selected", "api", result.ids]],
+    [],
+    [["selected", "api", []]],
+    [["selected", "api", result.ids]],
+    [["selected", "api", []]],
+  ]);
 });
