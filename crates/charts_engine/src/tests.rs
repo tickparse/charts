@@ -13680,3 +13680,54 @@ fn e04_5_snapping_repeated_dragging_and_label_export_drift() {
     assert_eq!(alert_lbl.text, "3.10");
     assert_eq!(chart.series_parse_price(0, &alert_lbl.text), Some(3.10));
 }
+
+#[test]
+fn removing_an_emptied_overlay_scale_leaves_a_drawable_chart() {
+    let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+    install_bars(&mut chart, 3);
+    let overlay = chart.add_series(SeriesKind::Line);
+    let scale = chart
+        .add_price_scale(0, "overlay-scale", PriceScaleSide::Right, None, true)
+        .unwrap();
+    chart.set_series_price_scale(overlay, scale);
+    let values = [60_000.0, 61_000.0, 62_000.0];
+    chart
+        .set_series_data(
+            overlay,
+            &[1.0, 2.0, 3.0],
+            &values,
+            &values,
+            &values,
+            &values,
+        )
+        .unwrap();
+    chart.build_frame();
+    // A host primitive records its contribution before the scale goes away.
+    chart.add_autoscale_contribution(PrimitiveAutoscaleContribution {
+        series: 0,
+        pane: 0,
+        target: scale,
+        min: 90.0,
+        max: 110.0,
+    });
+    assert!(chart.remove_series(overlay));
+    chart.remove_price_scale(0, scale).unwrap();
+    chart.recompute_layout_with_measure(true, |_, _| 40.0, |_, _| 40.0);
+    chart.build_frame();
+
+    // A contribution recorded while a live series sat on a scale must not outlive the scale.
+    let second = chart
+        .add_price_scale(0, "second", PriceScaleSide::Right, None, true)
+        .unwrap();
+    chart.set_series_price_scale(0, second);
+    chart.add_autoscale_contribution(PrimitiveAutoscaleContribution {
+        series: 0,
+        pane: 0,
+        target: second,
+        min: 1.0,
+        max: 2.0,
+    });
+    chart.set_series_price_scale(0, PriceScaleTarget::Right);
+    chart.remove_price_scale(0, second).unwrap();
+    chart.build_frame();
+}

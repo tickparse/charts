@@ -122,6 +122,24 @@ console.log(smoothed!.indicator_info()!.source === slow);
 chart.remove_indicator_binding(slow!.indicator_info()!.binding_id);
 ```
 
+### Comparing instruments
+
+Give each instrument its own series. `price_format` sets its precision, and
+`add_price_scale` gives it a scale that autoscales to it alone. To drop an
+overlay, remove its series before its scale; `remove_price_scale` rejects a
+scale that still has a series.
+
+```ts
+chart.add_price_scale({ id: "fx", side: "left" })
+const fx = chart.add_series("line", {
+  price_scale_id: "fx",
+  price_format: { type: "price", precision: 5, min_move: 0.00001 },
+})
+
+chart.remove_series(fx)
+chart.remove_price_scale("fx")
+```
+
 ### Simple and exponential moving averages
 
 `sma` and `ema` draw on the source price scale and default to 14 bars of the

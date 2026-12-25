@@ -268,6 +268,9 @@ impl ChartEngine {
         for (order, candidate) in targets.into_iter().enumerate() {
             pane.set_scale_order(candidate, order);
         }
+        // Recorded before the removal, so they may still name the scale.
+        self.primitive_autoscale
+            .retain(|entry| entry.pane != pane_index || entry.target != target);
         self.invalidate_frame_all();
         Ok(())
     }

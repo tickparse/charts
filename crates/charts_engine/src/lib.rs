@@ -3993,6 +3993,8 @@ impl ChartEngine {
             if let Some(entry) = self.series.iter_mut().find(|s| s.id == rid) {
                 entry.removed = true;
                 entry.visible = false;
+                // A tombstone must not keep naming a scale the host may now remove.
+                entry.price_scale_target = PriceScaleTarget::Right;
                 entry.price_lines.clear();
                 entry.markers.clear();
                 entry.feature = None;

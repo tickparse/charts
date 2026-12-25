@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-25. Start at **E08.1** for comparison precision and price-scale assignment.
+Updated 2026-12-25. Start at **E08.2** for timestamp alignment across instruments.
 
 ### Maintainer decisions recorded
 
@@ -267,7 +267,7 @@ Not checked: a real screen reader, WebGPU and GPUI study captures, and hardware-
 
 | Batch | Status | Deliverable and verification |
 | --- | --- | --- |
-| E08.1 | Pending | Verify independent precision and price-scale assignment across instruments, including overlay removal. |
+| E08.1 | Complete | Three instruments keep their own precision and autoscale. Removing an overlay's series and scale leaves the others unchanged, and a moved series keeps its precision. Fixed a crash: a removed series still named its scale, so removing that scale trapped. |
 | E08.2 | Pending | Align timestamps using exact matches, gaps and optional carry-forward. Cover disjoint sessions and a weekend. |
 | E08.3 | Pending | Compare raw, percentage and indexed-to-100 values from a shared anchor. Change anchors and test missing and zero baselines. |
 | E08.4 | Pending | Verify nonpositive values on log scales and original readouts across scale changes. |
