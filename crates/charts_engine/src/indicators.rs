@@ -2181,7 +2181,7 @@ impl ChartEngine {
                 levels: match kind {
                     IndicatorKind::Rsi { .. } => vec![RSI_REGION.lower, RSI_REGION.upper],
                     IndicatorKind::Macd { .. } => vec![0.0],
-                    IndicatorKind::Stochastic { .. } => {
+                    IndicatorKind::Stochastic { .. } | IndicatorKind::Mfi { .. } => {
                         vec![STOCHASTIC_REGION.lower, STOCHASTIC_REGION.upper]
                     }
                     _ => vec![],
@@ -3610,6 +3610,20 @@ mod schema_mapping_tests {
             if name == "volume" {
                 assert_eq!(plots[0], json!({"plot_type":"histogram","warm_up_bars":1}));
             }
+        }
+    }
+
+    #[test]
+    fn catalog_levels_list_each_oscillators_guides() {
+        for (name, expected) in [
+            ("rsi", vec![30.0, 70.0]),
+            ("stochastic", vec![20.0, 80.0]),
+            ("mfi", vec![20.0, 80.0]),
+            ("obv", vec![]),
+        ] {
+            let definition = IndicatorKind::schema_definition(name, 0, 2.0).unwrap();
+            let catalog = ChartEngine::indicator_schema(&definition).catalog.unwrap();
+            assert_eq!(catalog.levels, expected, "{name}");
         }
     }
 

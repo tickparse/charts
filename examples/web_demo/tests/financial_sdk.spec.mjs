@@ -1834,6 +1834,7 @@ test("E07.22 MFI weighs typical-price moves by volume through corrections, repla
   expect(result.pane).toBeGreaterThan(0);
   expect(result.catalog.requires_volume).toBe(true);
   expect(result.catalog.plots.map(plot => plot.warm_up_bars)).toEqual([15]);
+  expect(result.catalog.levels).toEqual([20, 80]);
   // Money flows are 600 up, 330 down, 300 up and 360 down.
   close(result.appended, [100 * 600 / 930, 100 * 300 / 630, 100 * 300 / 660]);
   close(result.reweighted, [100 * 600 / 930, 100 * 300 / 630, 100 * 300 / 1200]);
