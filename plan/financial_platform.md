@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-25. Start at **E07.15** for the Wave 2 HMA study.
+Updated 2026-12-25. Start at **E07.16** for the Wave 2 DEMA study.
 
 ### Maintainer decisions recorded
 
@@ -205,7 +205,7 @@ Each study row delivers one working standard-build study, including its catalog 
 | E07.12 | Complete | Wave 1 · `adx` outputs Wilder ADX, +DI and -DI in one pane. Movement starts on the second valid bar, a zero range reads 0 and missing bars leave the state untouched. Hand vectors, append, correction, replay, edit and restore pass at 1e-10. Standard WASM is 5,286,675 raw and 1,310,808 Brotli bytes, leaving 6,192 Brotli bytes under v7. |
 | E07.13 | Complete | Wave 2 · `wma` weights the oldest row 1 and the newest `period`, draws on the price pane and keeps no recursive state. A gapped window stays blank. Hand vectors, append, correction, replay, edit and restore pass at 1e-10. Standard WASM is 5,289,727 raw and 1,312,548 Brotli bytes, leaving 4,452 Brotli bytes under v7. |
 | E07.14 | Complete | Wave 2 · `rma` is Wilder's SMA-seeded average on the EMA runtime, on the price pane. Missing closes are skipped. Hand vectors, append, correction, replay, edit and restore pass at 1e-10. Standard WASM is 5,292,506 raw and 1,312,064 Brotli bytes, leaving 4,936 Brotli bytes under v7. |
-| E07.15 | Pending | Wave 2 · HMA |
+| E07.15 | Complete | Wave 2 · `hma` nests two bounded WMA passes on the price pane, with catalog warm-up `period + round(sqrt(period)) - 1`. Hand vectors, append, correction, replay, edit and restore pass at 1e-10. Standard WASM is 5,296,449 raw and 1,312,959 Brotli bytes, leaving 4,041 Brotli bytes under v7. |
 | E07.16 | Pending | Wave 2 · DEMA |
 | E07.17 | Pending | Wave 2 · TEMA |
 | E07.18 | Pending | Wave 2 · VWMA |

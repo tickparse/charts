@@ -48,6 +48,50 @@ pub fn wma(values: &[f64], period: usize) -> Vec<Option<f64>> {
     out
 }
 
+/// Rows before the first Hull average value, `period + round(sqrt(period)) - 1`.
+pub fn hma_warm_up_bars(period: usize) -> usize {
+    period.saturating_add(hma_smooth(period).saturating_sub(1))
+}
+
+/// Rows the Hull average smooths over, `round(sqrt(period))`.
+fn hma_smooth(period: usize) -> usize {
+    (period as f64).sqrt().round() as usize
+}
+
+/// `WMA(2 * WMA(n / 2) - WMA(n), round(sqrt(n)))` for rows `from..len`. Each row reads only its
+/// own windows, so a suffix rebuild is bit-identical. `period` must be nonzero.
+fn hma_line(values: &[f64], period: usize, from: usize) -> Vec<f64> {
+    let n = values.len();
+    let from = from.min(n);
+    let (half, smooth) = ((period / 2).max(1), hma_smooth(period));
+    let first = from.saturating_sub(smooth - 1);
+    let raw = (first..n)
+        .map(|row| {
+            (row + 1).checked_sub(period).map_or(f64::NAN, |start| {
+                2.0 * wma_window(&values[row + 1 - half..=row]) - wma_window(&values[start..=row])
+            })
+        })
+        .collect::<Vec<_>>();
+    (from..n)
+        .map(|row| {
+            let end = row - first + 1;
+            end.checked_sub(smooth)
+                .map_or(f64::NAN, |start| wma_window(&raw[start..end]))
+        })
+        .collect()
+}
+
+/// Hull moving average. A window holding whitespace is blank.
+pub fn hma(values: &[f64], period: usize) -> Vec<Option<f64>> {
+    if period == 0 {
+        return vec![None; values.len()];
+    }
+    hma_line(values, period, 0)
+        .into_iter()
+        .map(|value| value.is_finite().then_some(value))
+        .collect()
+}
+
 // Center first to retain small spreads on a large price baseline. Recompute each
 // window in the same order on full history, tail replacement and repair.
 fn bollinger_window(window: &[f64], deviation: f64) -> [f64; 3] {
@@ -762,6 +806,9 @@ enum IncrementalKind {
     Wma {
         period: usize,
     },
+    Hma {
+        period: usize,
+    },
     /// `period`, `smooth` and `signal` rows.
     Stochastic {
         periods: [usize; 3],
@@ -812,6 +859,11 @@ impl IncrementalState {
 
     pub fn wma(period: usize) -> Self {
         Self::new(IncrementalKind::Wma { period }, 1)
+    }
+
+    /// See [`hma`] for the conventions.
+    pub fn hma(period: usize) -> Self {
+        Self::new(IncrementalKind::Hma { period }, 1)
     }
 
     /// See [`stochastic`] for the conventions.
@@ -955,6 +1007,7 @@ impl IncrementalState {
         match &self.kind {
             IncrementalKind::Sma { .. }
             | IncrementalKind::Wma { .. }
+            | IncrementalKind::Hma { .. }
             | IncrementalKind::Bollinger { .. }
             | IncrementalKind::Stochastic { .. } => 0,
             IncrementalKind::Ema { state, .. } => state.bytes(),
@@ -1040,6 +1093,14 @@ impl IncrementalState {
                 self.last_work_rows = n - start;
                 for row in start..n {
                     self.outputs[0].push(wma_window(&input.close[row + 1 - *period..=row]));
+                }
+            }
+            IncrementalKind::Hma { period } => {
+                let start = self.output_from[0];
+                self.last_work_rows = n - start;
+                if *period > 0 {
+                    let line = hma_line(&input.close[..n], *period, start);
+                    self.outputs[0].extend_from_slice(&line);
                 }
             }
             IncrementalKind::Ema {
@@ -1189,6 +1250,12 @@ fn output_starts(kind: &IncrementalKind) -> [usize; MAX_OUTPUTS] {
         | IncrementalKind::Wma { period }
         | IncrementalKind::Ema { period, .. }
         | IncrementalKind::Atr { period, .. } => [period.saturating_sub(1), 0, 0, 0, 0],
+        IncrementalKind::Hma { period } => {
+            let start = hma_warm_up_bars(*period)
+                .checked_sub(1)
+                .unwrap_or(usize::MAX);
+            [start, 0, 0, 0, 0]
+        }
         IncrementalKind::Bollinger { period, .. } => {
             let start = period.checked_sub(1).unwrap_or(usize::MAX);
             [start, start, start, 0, 0]
@@ -1538,6 +1605,50 @@ mod tests {
             let start = state.output_from(0);
             assert_eq!(state.output(0).len(), rows - start);
             for (value, expected) in state.output(0).iter().zip(&wma(&close, 14)[start..]) {
+                assert_eq!(Some(value.to_bits()), expected.map(f64::to_bits));
+            }
+        }
+    }
+
+    #[test]
+    fn hma_combines_half_and_full_windows_and_repairs_match_a_full_run() {
+        let values = [1., 2., 4., 7., 11., 16.];
+        // Period 4 smooths 2 * WMA(2) - WMA(4) = [7.5, 71/6, 103/6] over two rows.
+        let out = hma(&values, 4);
+        assert_eq!(out[..4], [None; 4]);
+        for (value, expected) in out[4..].iter().zip([187. / 18., 277. / 18.]) {
+            assert!((value.unwrap() - expected).abs() < 1e-10);
+        }
+        assert_eq!(hma(&values, 1)[5], Some(16.));
+        assert!(hma(&values, 0).iter().all(Option::is_none));
+        assert!(
+            hma(&[1., 2., f64::NAN, 4., 5.], 4)
+                .iter()
+                .all(Option::is_none)
+        );
+
+        let rows = 500;
+        let mut close = (0..rows)
+            .map(|row| 100. + (row % 23) as f64)
+            .collect::<Vec<_>>();
+        let times = (0..rows as i64).collect::<Vec<_>>();
+        let mut state = IncrementalState::hma(14);
+        for from in [0, rows - 1, 250] {
+            close[from] += 9.;
+            state.rebuild_from(
+                IndicatorInput {
+                    times: &times,
+                    open: &close,
+                    high: &close,
+                    low: &close,
+                    close: &close,
+                    volume: &[],
+                },
+                from,
+            );
+            let start = state.output_from(0);
+            assert_eq!(state.output(0).len(), rows - start);
+            for (value, expected) in state.output(0).iter().zip(&hma(&close, 14)[start..]) {
                 assert_eq!(Some(value.to_bits()), expected.map(f64::to_bits));
             }
         }

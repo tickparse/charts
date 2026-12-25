@@ -767,6 +767,57 @@ test("E07.14 RMA seeds with the mean and repairs, replays, edits and restores", 
   close(result.restored, result.edited);
 });
 
+test("E07.15 HMA warms up after its smoothing window and repairs, replays, edits and restores", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const host = document.createElement("div");
+    host.style.cssText = "width:600px;height:400px";
+    document.body.append(host);
+    const chart = await create_chart(host, { backend: "canvas2d" });
+    try {
+      const price = chart.add_series("line");
+      const rows = [1, 2, 4, 7, 11, 16].map((value, i) => ({ time: 1_700_000_000 + i * 60, value }));
+      price.set_data(rows.slice(0, 5));
+      const [line] = chart.add_indicator(price, "hma", { period: 4 });
+      const id = line.indicator_info().binding_id;
+      const read = () => line.data().map(row => row.value);
+      price.update(rows[5]);
+      const appended = read();
+      price.update({ ...rows[2], value: 10 });
+      const corrected = read();
+      chart.set_replay_clock_micros(rows[4].time * 1e6);
+      const replay = read();
+      chart.set_replay_clock_micros(null);
+      chart.update_indicator(id, { period: 2 });
+      const edited = read();
+      const state = chart.export_state();
+      const pane = line.pane_index();
+      chart.remove_indicator_binding(id);
+      chart.import_state(state);
+      const restored = chart.series_order().filter(series => series.indicator_info())[0]
+        .data().map(row => row.value);
+      return { appended, corrected, replay, edited, restored, pane,
+        catalog: chart.indicator_schema("hma").catalog };
+    } finally {
+      chart.remove();
+      host.remove();
+    }
+  });
+  const close = (actual, expected) => {
+    expect(actual.length).toBe(expected.length);
+    actual.forEach((value, i) => expect(value).toBeCloseTo(expected[i], 10));
+  };
+  expect(result.pane).toBe(0);
+  expect(result.catalog.plots.map(plot => plot.warm_up_bars)).toEqual([17]);
+  close(result.appended, [187 / 18, 277 / 18]);
+  close(result.corrected, [929 / 90, 1313 / 90]);
+  close(result.replay, [929 / 90]);
+  close(result.edited, [7 / 3, 38 / 3, 6, 37 / 3, 53 / 3]);
+  close(result.restored, result.edited);
+});
+
 test("E07.12 ADX appends, repairs, replays, edits and restores its three lines", async ({ page }) => {
   await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
   await wait_for_chart(page);

@@ -254,6 +254,17 @@ The mean of the first `period` values seeds the line, then each value moves it
 by `1 / period` of the difference. Whitespace emits no value and leaves the
 average untouched. Reference vectors use a tolerance of 1e-10 price units.
 
+Both builds provide the Hull moving average on the price pane.
+
+```ts
+const [hma] = chart.add_indicator(price, "hma", { period: 14 })
+```
+
+It is `WMA(2 x WMA(period / 2) - WMA(period), round(sqrt(period)))`, with the
+half period rounded down and at least 1. The first value needs
+`period + round(sqrt(period)) - 1` rows. Whitespace in any window leaves the row
+blank. Reference vectors use a tolerance of 1e-10 price units.
+
 ## React Example
 
 ```tsx
