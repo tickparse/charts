@@ -134,8 +134,8 @@ fn cci_window([high, low, close]: [&[f64]; 3], row: usize, period: usize) -> f64
     };
     let typical = |index: usize| (high[index] + low[index] + close[index]) / 3.0;
     // Offsets from the first price keep a small spread on a large price level.
-    let origin = typical(start);
-    let offset = |index: usize| typical(index) - origin;
+    let base = typical(start);
+    let offset = |index: usize| typical(index) - base;
     let mean = (start..=row).map(offset).sum::<f64>() / period as f64;
     let deviation = (start..=row)
         .map(|index| (offset(index) - mean).abs())
@@ -268,16 +268,16 @@ pub fn hma(values: &[f64], period: usize) -> Vec<Option<f64>> {
 // Center first to retain small spreads on a large price baseline. Recompute each
 // window in the same order on full history, tail replacement and repair.
 fn bollinger_window(window: &[f64], deviation: f64) -> [f64; 3] {
-    let origin = window[0];
+    let base = window[0];
     let n = window.len() as f64;
-    let offset = window.iter().map(|x| x - origin).sum::<f64>() / n;
+    let offset = window.iter().map(|x| x - base).sum::<f64>() / n;
     let variance = window
         .iter()
-        .map(|x| (x - origin - offset).powi(2))
+        .map(|x| (x - base - offset).powi(2))
         .sum::<f64>()
         / n;
     let width = deviation * variance.sqrt();
-    let middle = origin + offset;
+    let middle = base + offset;
     [middle + width, middle, middle - width]
 }
 
@@ -567,7 +567,7 @@ pub fn tema(values: &[f64], period: usize) -> Vec<Option<f64>> {
 /// Running volume-weighted mean and population variance for one anchor or session.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct VwapState {
-    origin: f64,
+    base: f64,
     weight: f64,
     mean_offset: f64,
     m2: f64,
@@ -580,16 +580,16 @@ impl VwapState {
             return None;
         }
         if self.weight == 0.0 {
-            self.origin = price;
+            self.base = price;
         }
         // Weighted Welford update relative to the first traded price. This avoids
         // subtracting two nearly equal squared prices when the spread is small.
-        let offset = price - self.origin;
+        let offset = price - self.base;
         let delta = offset - self.mean_offset;
         self.weight += volume;
         self.mean_offset += delta * (volume / self.weight);
         self.m2 += volume * delta * (offset - self.mean_offset);
-        let mean = self.origin + self.mean_offset;
+        let mean = self.base + self.mean_offset;
         let width = (self.m2 / self.weight).max(0.0).sqrt() * multiplier;
         Some([mean, mean + width, mean - width])
     }

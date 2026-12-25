@@ -2380,6 +2380,7 @@ bun run lint
 bun run build
 bun run typecheck
 bun run check:api
+bun run check:namespace
 bun run check:release-gates
 bun run test:build-variant
 bun run test:react-ssr

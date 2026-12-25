@@ -122,7 +122,7 @@ same limits to fixes, documentation, and work outside a plan.
 5. Recheck the staged diff, line count, and status. Commit once with a structured message recording
    the batch ID when applicable, outcome, changed-line total, review result, and verification evidence.
    Confirm the commit matches the reviewed tree before pushing. Push `main` without force to the
-   configured GitHub upstream (`origin` in this checkout). Verify the remote branch SHA matches
+   configured GitHub upstream remote of this checkout. Verify the remote branch SHA matches
    `HEAD` and inspect `git status`. A failed push or SHA mismatch blocks advancement.
 6. Advance only after verified delivery. For milestone closure, check every acceptance criterion
    and collect applicable themed and overflow screenshots, accessibility review, competitor
@@ -151,6 +151,7 @@ bun run lint
 bun run build
 bun run typecheck
 bun run check:api
+bun run check:namespace
 bun run check:release-gates
 bun run test:build-variant
 bun run test:react-ssr

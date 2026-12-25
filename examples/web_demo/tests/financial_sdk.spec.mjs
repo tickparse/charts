@@ -1425,14 +1425,20 @@ test.describe("financial backend workload", () => {
       expect(initial.status.requested_backend).toBe(mode === "canvas2d" ? "canvas2d" : "auto");
       if (mode === "fallback") expect(initial.status.reason).toBe("adapter_unavailable");
 
-      const cdp = await page.context().newCDPSession(page);
-      const touch = (type, x) => cdp.send("Input.dispatchTouchEvent", {
-        type, touchPoints: x === undefined ? [] : [{ x, y: 160 }],
+      // One task for the whole swipe: a slow runner must not let the long-press timer fire
+      // between the touch and its first move, which would track the crosshair instead.
+      await page.evaluate(() => {
+        const target = document.elementFromPoint(200, 160);
+        const send = (type, clientX) => {
+          const point = new Touch({ identifier: 1, target, clientX, clientY: 160 });
+          const touches = type === "touchend" ? [] : [point];
+          target.dispatchEvent(new TouchEvent(type,
+            { touches, targetTouches: touches, changedTouches: [point], bubbles: true, cancelable: true }));
+        };
+        send("touchstart", 200);
+        for (const x of [222, 254, 288, 320]) send("touchmove", x);
+        send("touchend", 320);
       });
-      await touch("touchStart", 200);
-      for (const x of [222, 254, 288, 320]) await touch("touchMove", x);
-      await touch("touchEnd");
-      await cdp.detach();
       await expect.poll(() => page.evaluate(() => window.workload.chart.time_scale().scroll_position()))
         .not.toBe(initial.scroll);
 
