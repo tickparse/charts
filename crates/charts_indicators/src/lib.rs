@@ -25,6 +25,29 @@ pub fn sma(values: &[f64], period: usize) -> Vec<Option<f64>> {
     out
 }
 
+/// Weights 1 to `n` from oldest to newest. Whitespace anywhere in the window yields NaN.
+fn wma_window(window: &[f64]) -> f64 {
+    let n = window.len() as f64;
+    let weighted: f64 = window
+        .iter()
+        .zip(1..)
+        .map(|(value, weight)| value * f64::from(weight))
+        .sum();
+    weighted / (n * (n + 1.0) / 2.0)
+}
+
+/// Linearly weighted moving average. A window holding whitespace is blank.
+pub fn wma(values: &[f64], period: usize) -> Vec<Option<f64>> {
+    let mut out = vec![None; values.len()];
+    if period > 0 {
+        for (start, window) in values.windows(period).enumerate() {
+            let value = wma_window(window);
+            out[start + period - 1] = value.is_finite().then_some(value);
+        }
+    }
+    out
+}
+
 // Center first to retain small spreads on a large price baseline. Recompute each
 // window in the same order on full history, tail replacement and repair.
 fn bollinger_window(window: &[f64], deviation: f64) -> [f64; 3] {
@@ -718,6 +741,9 @@ enum IncrementalKind {
     Sma {
         period: usize,
     },
+    Wma {
+        period: usize,
+    },
     /// `period`, `smooth` and `signal` rows.
     Stochastic {
         periods: [usize; 3],
@@ -762,6 +788,10 @@ impl IncrementalState {
 
     pub fn sma(period: usize) -> Self {
         Self::new(IncrementalKind::Sma { period }, 1)
+    }
+
+    pub fn wma(period: usize) -> Self {
+        Self::new(IncrementalKind::Wma { period }, 1)
     }
 
     /// See [`stochastic`] for the conventions.
@@ -894,6 +924,7 @@ impl IncrementalState {
     pub fn runtime_bytes(&self) -> usize {
         match &self.kind {
             IncrementalKind::Sma { .. }
+            | IncrementalKind::Wma { .. }
             | IncrementalKind::Bollinger { .. }
             | IncrementalKind::Stochastic { .. } => 0,
             IncrementalKind::Ema { state, .. } => state.bytes(),
@@ -972,6 +1003,13 @@ impl IncrementalState {
                 for row in start..n {
                     let sum = input.close[row + 1 - *period..=row].iter().sum::<f64>();
                     self.outputs[0].push(sum / *period as f64);
+                }
+            }
+            IncrementalKind::Wma { period } => {
+                let start = self.output_from[0];
+                self.last_work_rows = n - start;
+                for row in start..n {
+                    self.outputs[0].push(wma_window(&input.close[row + 1 - *period..=row]));
                 }
             }
             IncrementalKind::Ema { period, state } => {
@@ -1113,6 +1151,7 @@ impl IncrementalState {
 fn output_starts(kind: &IncrementalKind) -> [usize; MAX_OUTPUTS] {
     match kind {
         IncrementalKind::Sma { period }
+        | IncrementalKind::Wma { period }
         | IncrementalKind::Ema { period, .. }
         | IncrementalKind::Atr { period, .. } => [period.saturating_sub(1), 0, 0, 0, 0],
         IncrementalKind::Bollinger { period, .. } => {
@@ -1428,6 +1467,43 @@ mod tests {
                 for (value, expected) in state.output(slot).iter().zip(&line[start..]) {
                     assert_eq!(Some(value.to_bits()), expected.map(f64::to_bits));
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn wma_weights_the_newest_row_most_and_repairs_match_a_full_run() {
+        let values = [1., 2., 3., 5., f64::NAN, 6., 9.];
+        let out = wma(&values, 3);
+        // Weights 1, 2, 3 over a sum of 6.
+        assert_eq!(out[..4], [None, None, Some(14. / 6.), Some(23. / 6.)]);
+        assert_eq!(out[4..], [None; 3]);
+        assert_eq!(wma(&values, 2)[6], Some(8.));
+        assert!(wma(&values, 0).iter().all(Option::is_none));
+
+        let rows = 500;
+        let mut close = (0..rows)
+            .map(|row| 100. + (row % 23) as f64)
+            .collect::<Vec<_>>();
+        let times = (0..rows as i64).collect::<Vec<_>>();
+        let mut state = IncrementalState::wma(14);
+        for from in [0, rows - 1, 250] {
+            close[from] += 9.;
+            state.rebuild_from(
+                IndicatorInput {
+                    times: &times,
+                    open: &close,
+                    high: &close,
+                    low: &close,
+                    close: &close,
+                    volume: &[],
+                },
+                from,
+            );
+            let start = state.output_from(0);
+            assert_eq!(state.output(0).len(), rows - start);
+            for (value, expected) in state.output(0).iter().zip(&wma(&close, 14)[start..]) {
+                assert_eq!(Some(value.to_bits()), expected.map(f64::to_bits));
             }
         }
     }

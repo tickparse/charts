@@ -233,6 +233,16 @@ after `2 x period` bars. A zero denominator reads 0. `input_source` replaces the
 close only. Whitespace bars are skipped. Reference vectors use a tolerance of
 1e-10.
 
+Both builds provide the linearly weighted moving average on the price pane.
+
+```ts
+const [wma] = chart.add_indicator(price, "wma", { period: 14 })
+```
+
+The newest of `period` rows has weight `period` and the oldest has weight 1.
+Whitespace in the window leaves that row blank. Reference vectors use a
+tolerance of 1e-10 price units.
+
 ## React Example
 
 ```tsx

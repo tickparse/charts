@@ -2362,6 +2362,7 @@ const indicator_categories = [
       ["sma", "SMA · Simple moving average (20)", false, () => chart.add_sma(main, 20)],
       ["ema", "EMA · Exponential moving average (20)", false, () => chart.add_ema(main, 20)],
       ["mtf_ema_4h", "MTF EMA · 4H non-repainting stepped (20)", false, () => chart.add_mtf_indicator(main, 14400, "ema", 20)],
+      ["wma", "WMA · Linearly weighted moving average (14)", false, () => chart.add_indicator(main, "wma")],
     ],
   },
   {

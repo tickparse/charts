@@ -661,6 +661,7 @@ fn incremental_output_count(kind: &IndicatorKind) -> usize {
         IndicatorKind::Custom { output_count, .. } => *output_count,
         IndicatorKind::Sma { .. }
         | IndicatorKind::Ema { .. }
+        | IndicatorKind::Wma { .. }
         | IndicatorKind::Rsi { .. }
         | IndicatorKind::Atr { .. } => 1,
         IndicatorKind::Volume { .. } | IndicatorKind::Stochastic { .. } => 2,
