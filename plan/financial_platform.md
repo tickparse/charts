@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-25. Start at **E08.2** for timestamp alignment across instruments.
+Updated 2026-12-25. Start at **E08.3** for comparison anchors and baselines.
 
 ### Maintainer decisions recorded
 
@@ -268,7 +268,7 @@ Not checked: a real screen reader, WebGPU and GPUI study captures, and hardware-
 | Batch | Status | Deliverable and verification |
 | --- | --- | --- |
 | E08.1 | Complete | Three instruments keep their own precision and autoscale. Removing an overlay's series and scale leaves the others unchanged, and a moved series keeps its precision. Fixed a crash: a removed series still named its scale, so removing that scale trapped. |
-| E08.2 | Pending | Align timestamps using exact matches, gaps and optional carry-forward. Cover disjoint sessions and a weekend. |
+| E08.2 | Complete | Rows align by exact timestamp with no implicit fill. Carry-forward is opt-in through nearest `data_by_index`. Verified a 24/7 instrument against an equity across a weekend, a missing session, different first bars and disjoint sessions. Fixed nearest lookups and the comparison anchor stopping on a declared gap. |
 | E08.3 | Pending | Compare raw, percentage and indexed-to-100 values from a shared anchor. Change anchors and test missing and zero baselines. |
 | E08.4 | Pending | Verify nonpositive values on log scales and original readouts across scale changes. |
 

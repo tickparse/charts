@@ -173,6 +173,20 @@ impl<'a> PlotListView<'a> {
         self.values.is_whitespace_row(row)
     }
 
+    /// `search` for a data readout: an exact lookup may return a declared gap, while a nearest
+    /// lookup steps over gaps to a real row (the reference's plot list never holds them).
+    pub fn search_value(
+        self,
+        index: TimePointIndex,
+        direction: MismatchDirection,
+    ) -> Option<usize> {
+        match direction {
+            MismatchDirection::None => self.search(index, direction),
+            MismatchDirection::NearestLeft => self.last_non_whitespace_row(index),
+            MismatchDirection::NearestRight => self.first_non_whitespace_row(index),
+        }
+    }
+
     pub fn last_non_whitespace_row(self, index: TimePointIndex) -> Option<usize> {
         let row = self.search(index, MismatchDirection::NearestLeft)?;
         self.last_non_whitespace_row_before(row + 1)

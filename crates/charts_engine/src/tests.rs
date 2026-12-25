@@ -13731,3 +13731,40 @@ fn removing_an_emptied_overlay_scale_leaves_a_drawable_chart() {
     chart.remove_price_scale(0, second).unwrap();
     chart.build_frame();
 }
+
+#[test]
+fn nearest_lookups_and_the_comparison_anchor_carry_over_declared_gaps() {
+    let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+    install_bars(&mut chart, 5);
+    let sparse = chart.add_series(SeriesKind::Line);
+    let values = [f64::NAN, 50.0, f64::NAN, 51.0, f64::NAN];
+    chart
+        .set_series_data(
+            sparse,
+            &[1.0, 2.0, 3.0, 4.0, 5.0],
+            &values,
+            &values,
+            &values,
+            &values,
+        )
+        .unwrap();
+    let close = |index, direction| {
+        chart
+            .series_data_by_index(sparse, index, direction)
+            .map(|point| point.close)
+    };
+    assert_eq!(close(2, MismatchDirection::NearestLeft), Some(50.0));
+    assert_eq!(close(2, MismatchDirection::NearestRight), Some(51.0));
+    assert_eq!(close(0, MismatchDirection::NearestLeft), None);
+    assert_eq!(close(4, MismatchDirection::NearestRight), None);
+    assert!(close(2, MismatchDirection::None).is_some_and(f64::is_nan));
+
+    assert!(chart.set_comparison_anchor(Some(3.0)));
+    let entry = chart
+        .comparison_legend_snapshot()
+        .into_iter()
+        .find(|entry| entry.series_id == sparse)
+        .unwrap();
+    assert_eq!(entry.anchor_value, Some(50.0));
+    assert_eq!(entry.percent_change, Some(2.0));
+}

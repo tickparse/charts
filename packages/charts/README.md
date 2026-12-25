@@ -140,6 +140,19 @@ chart.remove_series(fx)
 chart.remove_price_scale("fx")
 ```
 
+All series share one time axis holding every timestamp of every series. Rows
+align by exact timestamp: nothing is filled, so a series has no value where it
+has no row, such as an equity over a weekend next to a 24/7 instrument. A
+`{ time }` row records a known missing value. Lines and areas connect across
+both kinds of slot.
+`value_snapshot` and `data_by_index` read exact matches. Carry-forward is opt-in:
+`data_by_index(index, -1)` returns the last value at or before the slot, and
+`data_by_index(index, 1)` the first at or after it, both skipping gaps.
+
+The comparison anchor resolves to the last axis time at or before the requested
+time. Each series takes its last value at or before that slot, and reports no
+anchor value if it has none yet.
+
 ### Simple and exponential moving averages
 
 `sma` and `ema` draw on the source price scale and default to 14 bars of the

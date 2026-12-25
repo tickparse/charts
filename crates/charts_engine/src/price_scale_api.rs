@@ -828,8 +828,7 @@ impl ChartEngine {
             .comparison_anchor
             .and_then(|time| self.axis_index_for_time(time))
             .map(|index| series.data_index(index as i64))
-            .and_then(|index| plot.search(index, MismatchDirection::NearestLeft))
-            .filter(|&row| !plot.is_whitespace_row(row))
+            .and_then(|index| plot.last_non_whitespace_row(index))
             .or_else(|| plot.first_non_whitespace_row(series.data_index(visible_from)))?;
         let value = self
             .heikin_ashi_row(id, row)
@@ -872,8 +871,9 @@ impl ChartEngine {
         self.comparison_anchor
     }
 
-    /// Resolve the bounded legend values for all live series using one shared anchor. Missing
-    /// anchor rows stay explicit as `None`; no neighboring series or host-owned cache is used.
+    /// Resolve the bounded legend values for all live series using one shared anchor. Each series
+    /// reads its last real value at or before the anchor, or `None` when it has none yet; no
+    /// neighboring series or host-owned cache is used.
     pub fn comparison_legend_snapshot(&self) -> Vec<crate::ComparisonLegendEntry> {
         let anchor_time = self.comparison_anchor;
         let anchor_index = anchor_time.and_then(|time| self.axis_index_for_time(time));
@@ -884,8 +884,7 @@ impl ChartEngine {
                 let plot = self.data.plot(series.id);
                 let anchor_value = anchor_index
                     .map(|index| series.data_index(index as i64))
-                    .and_then(|index| plot.search(index, MismatchDirection::NearestLeft))
-                    .filter(|&row| !plot.is_whitespace_row(row))
+                    .and_then(|index| plot.last_non_whitespace_row(index))
                     .map(|row| plot.value_at(row, PlotValueIndex::Close))
                     .filter(|value| value.is_finite());
                 let latest_row = plot.last_non_whitespace_row(i64::MAX)?;

@@ -1187,7 +1187,7 @@ impl ChartEngine {
         logical_index: i64,
         mismatch: MismatchDirection,
     ) -> Option<SeriesDataPoint> {
-        let row = self.data.plot(id).search(logical_index, mismatch)?;
+        let row = self.data.plot(id).search_value(logical_index, mismatch)?;
         self.series_point_at_row(id, row)
     }
 

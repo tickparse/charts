@@ -888,7 +888,7 @@ impl ChartEngine {
         mismatch: MismatchDirection,
     ) -> Option<FeatureDataPoint> {
         let feature = self.series_entry(id)?.feature.as_ref()?;
-        let row = self.data.plot(id).search(logical_index, mismatch)?;
+        let row = self.data.plot(id).search_value(logical_index, mismatch)?;
         let value = feature.rows.get(row)?;
         Some(FeatureDataPoint {
             time: value.time as f64,

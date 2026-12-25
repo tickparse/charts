@@ -1391,6 +1391,8 @@ Ordinary OHLC and scalar timestamps are UTC seconds. A row becomes visible in fu
 timestamp is at or before the host clock floored to seconds. The engine cannot infer intrabar
 prints from a supplied candle. Trade-backed bars instead accumulate eligible prints. Missing
 bars and closed sessions contribute no implicit rows. Explicit whitespace keeps its time slot.
+Exact lookups return it, while nearest `data_by_index` lookups and the comparison anchor step over
+it to a real row (`PlotListView::search_value`).
 `ChartEngine::series_data` and SDK `data()` / `data_by_index()` use the visible projection for
 ordinary time series. For history management, `series_raw_history` borrows the retained source
 columns without moving the clock. The WASM bridge copies those rows on demand for SDK
