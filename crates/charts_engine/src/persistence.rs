@@ -664,7 +664,8 @@ fn incremental_output_count(kind: &IndicatorKind) -> usize {
         | IndicatorKind::Rsi { .. }
         | IndicatorKind::Atr { .. } => 1,
         IndicatorKind::Volume { .. } | IndicatorKind::Stochastic { .. } => 2,
-        IndicatorKind::Macd { .. }
+        IndicatorKind::Adx { .. }
+        | IndicatorKind::Macd { .. }
         | IndicatorKind::Bollinger { .. }
         | IndicatorKind::SessionVwap { .. } => 3,
     }

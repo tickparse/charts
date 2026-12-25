@@ -1899,7 +1899,7 @@ export interface comparison_legend_entry {
 
 /** Scalar input accepted by a built-in indicator. The source series may itself be an indicator output. */
 export type indicator_input_source = "open" | "high" | "low" | "close" | "hl2" | "hlc3" | "ohlc4" | "hlcc4";
-export type indicator_kind = "sma" | "ema" | "volume" | "rsi" | "macd" | "bollinger" | "atr" | "session_vwap" | "stochastic";
+export type indicator_kind = "sma" | "ema" | "volume" | "rsi" | "macd" | "bollinger" | "atr" | "session_vwap" | "stochastic" | "adx";
 /** One customizable trading session or killzone window (minutes since midnight in the chosen IANA timezone). */
 export interface session_zone_definition {
   id: string;
@@ -2098,7 +2098,7 @@ export interface indicator_info {
    *  identical to output_name for custom studies, whose names are the host's own words. */
   output_label: string;
   /** Bollinger: 0 = upper, 1 = middle, 2 = lower. MACD: 0 = line, 1 = signal, 2 = histogram.
-   *  Stochastic: 0 = %K, 1 = %D.
+   *  Stochastic: 0 = %K, 1 = %D. ADX: 0 = ADX, 1 = +DI, 2 = -DI.
    *  Single-output indicators: 0. */
   output_index: number;
   output_count: number;

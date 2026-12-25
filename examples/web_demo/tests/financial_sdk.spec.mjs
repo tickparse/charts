@@ -665,6 +665,61 @@ test("E07.11 stochastic reads high and low, repairs, edits and restores", async 
   close(result.restored, result.edited);
 });
 
+test("E07.12 ADX appends, repairs, replays, edits and restores its three lines", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const host = document.createElement("div");
+    host.style.cssText = "width:600px;height:400px";
+    document.body.append(host);
+    const chart = await create_chart(host, { backend: "canvas2d" });
+    try {
+      const price = chart.add_series("candlestick");
+      const rows = [[10, 8, 9], [12, 9, 11], [11, 7, 8], [13, 10, 12], [14, 11, 13]]
+        .map(([high, low, close], i) => ({ time: 1_700_000_000 + i * 60, open: close, high, low, close }));
+      price.set_data(rows.slice(0, 4));
+      const outputs = chart.add_indicator(price, "adx", { period: 2 });
+      const id = outputs[0].indicator_info().binding_id;
+      const read = () => outputs.map(line => line.data().map(row => row.value));
+      price.update(rows[4]);
+      const appended = read();
+      price.update({ ...rows[2], low: 8 });
+      const corrected = read();
+      chart.set_replay_clock_micros(rows[3].time * 1e6);
+      const replay = read();
+      chart.set_replay_clock_micros(null);
+      chart.update_indicator(id, { period: 1 });
+      const edited = read();
+      const state = chart.export_state();
+      const pane = outputs[0].pane_index();
+      chart.remove_indicator_binding(id);
+      chart.import_state(state);
+      const restored = chart.series_order().filter(line => line.indicator_info())
+        .map(line => line.data().map(row => row.value));
+      return { appended, corrected, replay, edited, restored, pane,
+        catalog: chart.indicator_schema("adx").catalog };
+    } finally {
+      chart.remove();
+      host.remove();
+    }
+  });
+  const close = (actual, expected) => {
+    expect(actual.map(line => line.length)).toEqual(expected.map(line => line.length));
+    actual.flat().forEach((value, i) => expect(value).toBeCloseTo(expected.flat()[i], 10));
+  };
+  expect(result.pane).toBeGreaterThan(0);
+  expect(result.catalog.plots.map(plot => plot.warm_up_bars)).toEqual([28, 15, 15]);
+  // Outputs are ADX, +DI and -DI at period 2.
+  close(result.appended, [[25, 275 / 6], [200 / 7, 600 / 17, 1000 / 29], [200 / 7, 200 / 17, 200 / 29]]);
+  // Raising the third low shrinks its downward movement and true range.
+  close(result.corrected, [[1100 / 21, 15500 / 231], [100 / 3, 37.5, 250 / 7], [50 / 3, 6.25, 25 / 7]]);
+  close(result.replay, [[1100 / 21], [100 / 3, 37.5], [50 / 3, 6.25]]);
+  // Period 1 reads each bar's own movement over its true range.
+  close(result.edited, [[100, 100, 100, 100], [200 / 3, 0, 40, 100 / 3], [0, 100 / 3, 0, 0]]);
+  close(result.restored, result.edited);
+});
+
 test("E07.10b session VWAP follows host sessions, edits in place and restores", async ({ page }) => {
   await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
   await wait_for_chart(page);

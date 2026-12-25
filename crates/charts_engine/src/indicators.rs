@@ -147,6 +147,10 @@ const STOCHASTIC_REGION: SeriesThresholdRegion = SeriesThresholdRegion {
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum IndicatorKind {
+    /// Wilder ADX with its +DI and -DI directional lines, all from 0 to 100.
+    Adx {
+        period: usize,
+    },
     Atr {
         period: usize,
     },
@@ -211,6 +215,7 @@ impl IndicatorKind {
         "atr",
         "session_vwap",
         "stochastic",
+        "adx",
     ];
 
     /// Whether the study reads a parallel volume series.
@@ -245,6 +250,7 @@ impl IndicatorKind {
             | Self::Atr { period }
             | Self::Rsi { period }
             | Self::Volume { period, .. } => period > 0,
+            Self::Adx { period } => (1..=1_000_000).contains(&period),
             Self::Stochastic {
                 period,
                 smooth,
@@ -277,6 +283,7 @@ impl IndicatorKind {
             "bollinger" => Self::Bollinger { period, deviation },
             "sma" => Self::Sma { period },
             "ema" => Self::Ema { period },
+            "adx" => Self::Adx { period },
             "atr" => Self::Atr { period },
             "rsi" => Self::Rsi { period },
             "stochastic" => Self::Stochastic {
@@ -788,7 +795,9 @@ fn indicator_default_color(
         },
         IndicatorKind::Bollinger { .. } => Some(MA_PALETTE[usize::from(output_index == 1)]),
         IndicatorKind::SessionVwap { .. } => Some(MA_PALETTE[usize::from(output_index == 0)]),
-        IndicatorKind::Stochastic { .. } => Some(MA_PALETTE[output_index]),
+        IndicatorKind::Stochastic { .. } | IndicatorKind::Adx { .. } => {
+            Some(MA_PALETTE[output_index])
+        }
         IndicatorKind::Macd { .. } if output_index < 2 => Some(MA_PALETTE[output_index]),
         IndicatorKind::Atr { .. }
         | IndicatorKind::Macd { .. }
@@ -1220,6 +1229,7 @@ impl ChartEngine {
                         IndicatorKind::Sma { period }
                         | IndicatorKind::Ema { period }
                         | IndicatorKind::Atr { period }
+                        | IndicatorKind::Adx { period }
                         | IndicatorKind::Rsi { period } => (
                             indicator_kind_name(&binding.kind),
                             period,
@@ -1487,7 +1497,7 @@ impl ChartEngine {
                     );
                 }
             }
-            IndicatorKind::Atr { .. } => {
+            IndicatorKind::Atr { .. } | IndicatorKind::Adx { .. } => {
                 if !ids.is_empty() {
                     self.place_outputs_in_oscillator_pane(&ids);
                 }
@@ -1575,6 +1585,7 @@ impl ChartEngine {
             IndicatorKind::Sma { .. } if exponential.is_none() => IndicatorKind::Sma { period },
             IndicatorKind::Ema { .. } if exponential.is_none() => IndicatorKind::Ema { period },
             IndicatorKind::Atr { .. } if exponential.is_none() => IndicatorKind::Atr { period },
+            IndicatorKind::Adx { .. } if exponential.is_none() => IndicatorKind::Adx { period },
             IndicatorKind::Rsi { .. } if exponential.is_none() => IndicatorKind::Rsi { period },
             IndicatorKind::Stochastic { smooth, signal, .. } if exponential.is_none() => {
                 IndicatorKind::Stochastic {
@@ -1756,6 +1767,7 @@ impl ChartEngine {
             IndicatorKind::Sma { period }
             | IndicatorKind::Ema { period }
             | IndicatorKind::Atr { period }
+            | IndicatorKind::Adx { period }
             | IndicatorKind::Rsi { period } => parameters.push(integer("period", period)),
             IndicatorKind::Stochastic {
                 period,
@@ -1814,6 +1826,18 @@ impl ChartEngine {
             }
             IndicatorKind::Atr { period } => {
                 ("volatility", IndicatorPane::Separate, vec![line(period)])
+            }
+            IndicatorKind::Adx { period } => {
+                let directional = line(period.saturating_add(1));
+                (
+                    "trend",
+                    IndicatorPane::Separate,
+                    vec![
+                        line(period.saturating_mul(2)),
+                        directional.clone(),
+                        directional,
+                    ],
+                )
             }
             IndicatorKind::Rsi { period } => (
                 "momentum",
@@ -2734,6 +2758,7 @@ fn indicator_kind_name(kind: &IndicatorKind) -> &'static str {
     match kind {
         IndicatorKind::Sma { .. } => "sma",
         IndicatorKind::Ema { .. } => "ema",
+        IndicatorKind::Adx { .. } => "adx",
         IndicatorKind::Atr { .. } => "atr",
         IndicatorKind::Rsi { .. } => "rsi",
         IndicatorKind::Bollinger { .. } => "bollinger",
@@ -2760,6 +2785,7 @@ pub(crate) fn incremental_state(kind: &IndicatorKind) -> charts_indicators::Incr
         ),
         IndicatorKind::Sma { period } => charts_indicators::IncrementalState::sma(period),
         IndicatorKind::Ema { period } => charts_indicators::IncrementalState::ema(period),
+        IndicatorKind::Adx { period } => charts_indicators::IncrementalState::adx(period),
         IndicatorKind::Atr { period } => charts_indicators::IncrementalState::atr(period),
         IndicatorKind::Rsi { period } => charts_indicators::IncrementalState::rsi(period),
         IndicatorKind::Stochastic {
@@ -2870,6 +2896,7 @@ pub(crate) fn indicator_title(kind: &IndicatorKind, language: ChartLanguage) -> 
         IndicatorKind::Bollinger { period, deviation } => format!("BB {period} {deviation}"),
         IndicatorKind::Sma { period } => period_only(t::SMA, period),
         IndicatorKind::Ema { period } => period_only(t::EMA, period),
+        IndicatorKind::Adx { period } => format!("ADX {period}"),
         IndicatorKind::Atr { period } => format!("ATR {period}"),
         IndicatorKind::Rsi { period } => format!("RSI {period}"),
         IndicatorKind::SessionVwap { .. } => "VWAP".into(),
@@ -2925,7 +2952,11 @@ pub(crate) fn indicator_output_title(
             indicator_title(kind, language),
             indicator_output_name(kind, output_index)
         ),
-        IndicatorKind::Macd { .. } | IndicatorKind::Stochastic { .. } if output_index > 0 => {
+        IndicatorKind::Macd { .. }
+        | IndicatorKind::Stochastic { .. }
+        | IndicatorKind::Adx { .. }
+            if output_index > 0 =>
+        {
             indicator_output_name(kind, output_index).into()
         }
         _ => indicator_title(kind, language),
@@ -2988,6 +3019,7 @@ fn indicator_output_name(kind: &IndicatorKind, output_index: usize) -> &'static 
     match kind {
         IndicatorKind::Sma { .. } => "SMA",
         IndicatorKind::Ema { .. } => "EMA",
+        IndicatorKind::Adx { .. } => ["ADX", "+DI", "-DI"][output_index],
         IndicatorKind::Atr { .. } => "ATR",
         IndicatorKind::Rsi { .. } => "RSI",
         IndicatorKind::Bollinger { .. } => ["Upper", "Middle", "Lower"][output_index],
@@ -3182,6 +3214,7 @@ mod schema_mapping_tests {
         for (name, expected) in [
             ("sma", json!({"period":14})),
             ("ema", json!({"period":14})),
+            ("adx", json!({"period":14})),
             ("atr", json!({"period":14})),
             ("rsi", json!({"period":14})),
             ("bollinger", json!({"period":20,"deviation":2.0})),

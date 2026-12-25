@@ -409,6 +409,90 @@ pub fn atr(high: &[f64], low: &[f64], close: &[f64], period: usize) -> Vec<Optio
         .collect()
 }
 
+/// Wilder directional movement. A movement needs a previous bar, so the first bar only seeds it.
+#[derive(Clone, Copy, Debug, Default)]
+struct AdxState {
+    previous: Option<[f64; 3]>,
+    moves: usize,
+    /// Smoothed true range, +DM and -DM. Each accumulates its seed mean over the first period.
+    movement: [f64; 3],
+    adx: f64,
+}
+
+impl AdxState {
+    /// `[ADX, +DI, -DI]`, NaN while warming up. Missing bars leave the state untouched.
+    fn step(&mut self, high: f64, low: f64, close: f64, period: usize) -> [f64; 3] {
+        let mut out = [f64::NAN; 3];
+        if period == 0 || !high.is_finite() || !low.is_finite() || !close.is_finite() {
+            return out;
+        }
+        let Some([last_high, last_low, last_close]) = self.previous.replace([high, low, close])
+        else {
+            return out;
+        };
+        let (up, down) = (high - last_high, last_low - low);
+        let sample = [
+            (high - low)
+                .max((high - last_close).abs())
+                .max((low - last_close).abs()),
+            if up > down && up > 0.0 { up } else { 0.0 },
+            if down > up && down > 0.0 { down } else { 0.0 },
+        ];
+        self.moves += 1;
+        let length = period as f64;
+        for (average, value) in self.movement.iter_mut().zip(sample) {
+            if self.moves <= period {
+                *average += value / length;
+            } else {
+                *average += (value - *average) / length;
+            }
+        }
+        if self.moves < period {
+            return out;
+        }
+        let [range, plus, minus] = self.movement;
+        let share = |movement: f64| {
+            if range == 0.0 {
+                0.0
+            } else {
+                movement / range * 100.0
+            }
+        };
+        let (plus, minus) = (share(plus), share(minus));
+        let total = plus + minus;
+        let dx = if total == 0.0 {
+            0.0
+        } else {
+            (plus - minus).abs() / total * 100.0
+        };
+        let samples = self.moves - period + 1;
+        if samples <= period {
+            self.adx += dx / length;
+        } else {
+            self.adx += (dx - self.adx) / length;
+        }
+        if samples >= period {
+            out[0] = self.adx;
+        }
+        out[1] = plus;
+        out[2] = minus;
+        out
+    }
+}
+
+/// Wilder `[ADX, +DI, -DI]` through the shortest input column. A range or directional total of
+/// zero reads 0.
+pub fn adx(high: &[f64], low: &[f64], close: &[f64], period: usize) -> [Vec<Option<f64>>; 3] {
+    let mut state = AdxState::default();
+    let mut output: [Vec<Option<f64>>; 3] = Default::default();
+    for ((&high, &low), &close) in high.iter().zip(low).zip(close) {
+        for (line, value) in output.iter_mut().zip(state.step(high, low, close, period)) {
+            line.push(value.is_finite().then_some(value));
+        }
+    }
+    output
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 struct RsiState {
     previous: Option<f64>,
@@ -608,6 +692,10 @@ pub const MAX_OUTPUTS: usize = 5;
 
 #[derive(Clone, Debug)]
 enum IncrementalKind {
+    Adx {
+        period: usize,
+        state: RecursiveHistory<AdxState>,
+    },
     Atr {
         period: usize,
         state: RecursiveHistory<AtrState>,
@@ -724,6 +812,17 @@ impl IncrementalState {
         )
     }
 
+    /// See [`adx`] for the conventions.
+    pub fn adx(period: usize) -> Self {
+        Self::new(
+            IncrementalKind::Adx {
+                period,
+                state: RecursiveHistory::new(),
+            },
+            3,
+        )
+    }
+
     pub fn atr(period: usize) -> Self {
         Self::new(
             IncrementalKind::Atr {
@@ -798,6 +897,7 @@ impl IncrementalState {
             | IncrementalKind::Bollinger { .. }
             | IncrementalKind::Stochastic { .. } => 0,
             IncrementalKind::Ema { state, .. } => state.bytes(),
+            IncrementalKind::Adx { state, .. } => state.bytes(),
             IncrementalKind::Atr { state, .. } => state.bytes(),
             IncrementalKind::Rsi { state, .. } => state.bytes(),
             IncrementalKind::Macd { state, .. } => state.bytes(),
@@ -927,6 +1027,17 @@ impl IncrementalState {
                         }
                     });
             }
+            IncrementalKind::Adx { period, state } => {
+                self.last_work_rows =
+                    state.repair(&input.close[..n], requested, |s, row, close| {
+                        let values = s.step(input.high[row], input.low[row], close, *period);
+                        for (slot, value) in values.into_iter().enumerate() {
+                            if row >= self.output_from[slot] {
+                                self.outputs[slot].push(value);
+                            }
+                        }
+                    });
+            }
             IncrementalKind::Atr { period, state } => {
                 self.last_work_rows =
                     state.repair(&input.close[..n], requested, |s, row, close| {
@@ -1014,6 +1125,12 @@ fn output_starts(kind: &IncrementalKind) -> [usize; MAX_OUTPUTS] {
             [line, average, average, 0, 0]
         }
         IncrementalKind::Rsi { period, .. } => [*period, 0, 0, 0, 0],
+        IncrementalKind::Adx { period, .. } => {
+            let Some(last) = period.checked_sub(1) else {
+                return [usize::MAX, usize::MAX, usize::MAX, 0, 0];
+            };
+            [period.saturating_add(last), *period, *period, 0, 0]
+        }
         IncrementalKind::Stochastic {
             periods: [period, smooth, signal],
         } => {
@@ -1237,6 +1354,75 @@ mod tests {
             );
             let full = stochastic(&high, &low, &close, 14, 3, 3);
             for (slot, line) in full.iter().enumerate() {
+                let start = state.output_from(slot);
+                assert_eq!(state.output(slot).len(), rows - start);
+                for (value, expected) in state.output(slot).iter().zip(&line[start..]) {
+                    assert_eq!(Some(value.to_bits()), expected.map(f64::to_bits));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn adx_follows_wilder_seeding_and_repairs_match_a_full_run() {
+        let high = [10., 12., 11., 13., 14.];
+        let low = [8., 9., 7., 10., 11.];
+        let close = [9., 11., 8., 12., 13.];
+        let expected = [
+            [None, None, None, Some(25.), Some(275. / 6.)],
+            [
+                None,
+                None,
+                Some(200. / 7.),
+                Some(600. / 17.),
+                Some(1000. / 29.),
+            ],
+            [
+                None,
+                None,
+                Some(200. / 7.),
+                Some(200. / 17.),
+                Some(200. / 29.),
+            ],
+        ];
+        for (line, expected) in adx(&high, &low, &close, 2).iter().zip(expected) {
+            assert_eq!(line.len(), expected.len());
+            for (value, expected) in line.iter().zip(expected) {
+                assert_eq!(value.is_some(), expected.is_some());
+                assert!((value.unwrap_or(0.) - expected.unwrap_or(0.)).abs() < 1e-10);
+            }
+        }
+        // A flat market has no range or direction, and a zero period produces nothing.
+        assert_eq!(adx(&[5.; 3], &[5.; 3], &[5.; 3], 1)[0][2], Some(0.));
+        assert!(
+            adx(&high, &low, &close, 0)
+                .iter()
+                .flatten()
+                .all(Option::is_none)
+        );
+
+        let rows = 3_000;
+        let close = (0..rows)
+            .map(|row| 100. + (row % 23) as f64)
+            .collect::<Vec<_>>();
+        let mut high = close.iter().map(|value| value + 2.).collect::<Vec<_>>();
+        let low = close.iter().map(|value| value - 3.).collect::<Vec<_>>();
+        let times = (0..rows as i64).collect::<Vec<_>>();
+        let mut state = IncrementalState::adx(14);
+        for from in [0, rows - 1, 1_500] {
+            high[from] += 9.;
+            state.rebuild_from(
+                IndicatorInput {
+                    times: &times,
+                    open: &close,
+                    high: &high,
+                    low: &low,
+                    close: &close,
+                    volume: &[],
+                },
+                from,
+            );
+            for (slot, line) in adx(&high, &low, &close, 14).iter().enumerate() {
                 let start = state.output_from(slot);
                 assert_eq!(state.output(slot).len(), rows - start);
                 for (value, expected) in state.output(slot).iter().zip(&line[start..]) {

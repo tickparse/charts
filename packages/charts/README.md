@@ -219,6 +219,20 @@ replaces the close only. A flat range reads 50. Whitespace in any window leaves
 that row blank. Sessions and volume do not reset the windows. Reference vectors
 use a tolerance of 1e-10.
 
+Both builds provide ADX with its directional lines in a separate pane.
+
+```ts
+const [adx, plus_di, minus_di] = chart.add_indicator(price, "adx", { period: 14 })
+```
+
+Each bar's true range and directional movements use Wilder smoothing seeded with
+the mean of the first `period` movements. `+DI` and `-DI` are the smoothed
+movements as a percentage of the smoothed true range and start after `period + 1`
+bars. `ADX` smooths `100 x |+DI - -DI| / (+DI + -DI)` the same way and starts
+after `2 x period` bars. A zero denominator reads 0. `input_source` replaces the
+close only. Whitespace bars are skipped. Reference vectors use a tolerance of
+1e-10.
+
 ## React Example
 
 ```tsx
