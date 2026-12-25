@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-25. Start at **E07.24** for the Wave 2 Williams %R study.
+Updated 2026-12-25. Start at **E07.25** for the Wave 2 ROC study.
 
 ### Maintainer decisions recorded
 
@@ -221,7 +221,7 @@ Each study row delivers one working standard-build study, including its catalog 
 | E07.22 | Complete | Wave 2 · `mfi` (14) reads typical price and a live volume series in its own pane with 20/80 guides. Missing or negative volume counts as none; a window with a price gap or no money flow is blank. Hand vectors, append, price and volume corrections, replay, period edit and restore pass at 1e-10. Standard WASM Brotli is 1,315,472 bytes under the v8 ceiling. |
 | E07.22a | Complete | `indicator_schema("mfi")` reports the 20 and 80 guides that MFI draws. |
 | E07.23 | Complete | Wave 2 · `cci` (20) scales the typical price's distance from its window mean by 0.015 mean absolute deviations, in its own pane with ±100 guides. A flat window reads 0 and a gapped window is blank. Hand vectors, append, correction, replay, period edit and restore pass at 1e-10. Standard WASM is 5,332,053 raw and 1,316,109 Brotli bytes under the v8 ceiling. |
-| E07.24 | Pending | Wave 2 · Williams %R |
+| E07.24 | Complete | Wave 2 · `williams_r` (14) places the close in the window's high-low range, from -100 to 0, in its own pane with -80 and -20 guides. A flat window reads -50 and a gapped window is blank. Hand vectors, append, correction, replay, period edit and restore pass at 1e-10. Standard WASM Brotli is 1,316,204 bytes under the v8 ceiling. |
 | E07.25 | Pending | Wave 2 · ROC |
 | E07.26 | Pending | Wave 2 · Donchian channels |
 | E07.27 | Pending | Wave 2 · Keltner channels |

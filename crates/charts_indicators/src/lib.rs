@@ -159,6 +159,19 @@ pub fn cci(high: &[f64], low: &[f64], close: &[f64], period: usize) -> Vec<Optio
         .collect()
 }
 
+/// Williams %R through the shortest input column: where the close sits in the `period` rows'
+/// high-low range, from -100 at the low to 0 at the high. -50 in a flat window; blank before the
+/// window fills or with a missing price in it.
+pub fn williams_r(high: &[f64], low: &[f64], close: &[f64], period: usize) -> Vec<Option<f64>> {
+    let n = high.len().min(low.len()).min(close.len());
+    (0..n)
+        .map(|row| {
+            let value = raw_stochastic(high, low, close, row, period) - 100.0;
+            value.is_finite().then_some(value)
+        })
+        .collect()
+}
+
 /// Rows the Hull average smooths over, `round(sqrt(period))`.
 fn hma_smooth(period: usize) -> usize {
     (period as f64).sqrt().round() as usize
@@ -1138,6 +1151,9 @@ enum IncrementalKind {
     Cci {
         period: usize,
     },
+    WilliamsR {
+        period: usize,
+    },
     Hma {
         period: usize,
     },
@@ -1212,6 +1228,11 @@ impl IncrementalState {
     /// See [`cci`] for the conventions.
     pub fn cci(period: usize) -> Self {
         Self::new(IncrementalKind::Cci { period }, 1)
+    }
+
+    /// See [`williams_r`] for the conventions.
+    pub fn williams_r(period: usize) -> Self {
+        Self::new(IncrementalKind::WilliamsR { period }, 1)
     }
 
     /// See [`hma`] for the conventions.
@@ -1413,6 +1434,7 @@ impl IncrementalState {
             | IncrementalKind::Vwma { .. }
             | IncrementalKind::Mfi { .. }
             | IncrementalKind::Cci { .. }
+            | IncrementalKind::WilliamsR { .. }
             | IncrementalKind::Bollinger { .. }
             | IncrementalKind::Stochastic { .. }
             | IncrementalKind::Ichimoku { .. } => 0,
@@ -1549,6 +1571,14 @@ impl IncrementalState {
                 let columns = [&input.high[..n], &input.low[..n], &input.close[..n]];
                 for row in start..n {
                     self.outputs[0].push(cci_window(columns, row, *period));
+                }
+            }
+            IncrementalKind::WilliamsR { period } => {
+                let start = self.output_from[0];
+                self.last_work_rows = n - start;
+                let (high, low, close) = (&input.high[..n], &input.low[..n], &input.close[..n]);
+                for row in start..n {
+                    self.outputs[0].push(raw_stochastic(high, low, close, row, *period) - 100.0);
                 }
             }
             IncrementalKind::Hma { period } => {
@@ -1749,7 +1779,8 @@ fn output_starts(kind: &IncrementalKind) -> [usize; MAX_OUTPUTS] {
         | IncrementalKind::Vwma { period }
         | IncrementalKind::Ema { period, .. }
         | IncrementalKind::Atr { period, .. }
-        | IncrementalKind::Cci { period } => [period.saturating_sub(1), 0, 0, 0, 0],
+        | IncrementalKind::Cci { period }
+        | IncrementalKind::WilliamsR { period } => [period.saturating_sub(1), 0, 0, 0, 0],
         IncrementalKind::Obv { .. } => [0; MAX_OUTPUTS],
         // The first money flow needs the bar before it.
         IncrementalKind::Mfi { period } => [*period, 0, 0, 0, 0],
@@ -2410,6 +2441,51 @@ mod tests {
                 from,
             );
             let full = cci(&close, &close, &close, 20);
+            let start = state.output_from(0);
+            assert_eq!(state.output(0).len(), rows - start);
+            for (value, expected) in state.output(0).iter().zip(&full[start..]) {
+                assert_eq!(Some(value.to_bits()), expected.map(f64::to_bits));
+            }
+        }
+    }
+
+    #[test]
+    fn williams_r_places_the_close_in_its_range_and_repairs_match_a_full_run() {
+        let high = [10., 12., 11., 15., 7., 7., 7.];
+        let low = [8., 9., 7., 10., 7., 7., 7.];
+        let close = [9., 12., 8., 15., 7., 7., f64::NAN];
+        let values = williams_r(&high, &low, &close, 2);
+        assert_eq!(values[0], None);
+        for (row, expected) in [(1, 0.), (2, -80.), (3, 0.), (4, -100.), (5, -50.)] {
+            assert!((values[row].unwrap() - expected).abs() < 1e-10, "{row}");
+        }
+        assert_eq!(values[6], None);
+        assert!(
+            williams_r(&high, &low, &close, 0)
+                .iter()
+                .all(Option::is_none)
+        );
+
+        let rows = 300;
+        let mut close = (0..rows)
+            .map(|row| 100. + (row % 23) as f64)
+            .collect::<Vec<_>>();
+        let times = (0..rows as i64).collect::<Vec<_>>();
+        let mut state = IncrementalState::williams_r(14);
+        for from in [0, rows - 1, 150] {
+            close[from] += 9.;
+            state.rebuild_from(
+                IndicatorInput {
+                    times: &times,
+                    open: &close,
+                    high: &close,
+                    low: &close,
+                    close: &close,
+                    volume: &[],
+                },
+                from,
+            );
+            let full = williams_r(&close, &close, &close, 14);
             let start = state.output_from(0);
             assert_eq!(state.output(0).len(), rows - start);
             for (value, expected) in state.output(0).iter().zip(&full[start..]) {

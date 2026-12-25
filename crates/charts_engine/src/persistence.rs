@@ -670,6 +670,7 @@ fn incremental_output_count(kind: &IndicatorKind) -> usize {
         | IndicatorKind::Obv
         | IndicatorKind::Mfi { .. }
         | IndicatorKind::Cci { .. }
+        | IndicatorKind::WilliamsR { .. }
         | IndicatorKind::Supertrend { .. }
         | IndicatorKind::Rsi { .. }
         | IndicatorKind::Atr { .. } => 1,

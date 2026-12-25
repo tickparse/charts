@@ -365,6 +365,17 @@ distance from that window's mean. A flat window reads 0, and a window with a
 price gap is blank. The first value is at row `period - 1`. Reference vectors use
 a tolerance of 1e-10.
 
+Both builds provide Williams %R in its own pane with -80 and -20 guides.
+
+```ts
+const [percent_r] = chart.add_indicator(price, "williams_r", { period: 14 })
+```
+
+The value is `-100 x (highest high - close) / (highest high - lowest low)` over
+`period` rows, so 0 is a close at the top of the range and -100 at the bottom. A
+flat window reads -50, and a window with a price gap is blank. The first value is
+at row `period - 1`. Reference vectors use a tolerance of 1e-10.
+
 ## React Example
 
 ```tsx
