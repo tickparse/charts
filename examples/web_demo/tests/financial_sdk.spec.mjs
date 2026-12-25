@@ -1727,3 +1727,57 @@ test("E07.20 Ichimoku displaces its lines and follows corrections, replay, edits
   expect(result.edited[3]).toEqual([11, 13, 12]);
   expect(result.restored).toEqual(result.edited);
 });
+
+test("E07.21 OBV totals signed volume and follows corrections, replay and restore", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const host = document.createElement("div");
+    host.style.cssText = "width:600px;height:400px";
+    document.body.append(host);
+    const chart = await create_chart(host, { backend: "canvas2d" });
+    try {
+      const time = (i) => 1_700_000_000 + i * 60;
+      const closes = [10, 12, 11, 11, 15].map((value, i) => ({ time: time(i), value }));
+      const volumes = [100, 50, 30, 20, 40].map((value, i) => ({ time: time(i), value }));
+      const price = chart.add_series("line");
+      price.set_data(closes.slice(0, 4));
+      const volume = chart.add_series("histogram");
+      volume.set_data(volumes.slice(0, 4));
+      const [line] = chart.add_indicator(price, "obv", { volume_source: volume });
+      const id = line.indicator_info().binding_id;
+      const read = () => line.data().map(row => row.value);
+      price.update(closes[4]);
+      volume.update(volumes[4]);
+      const appended = read();
+      price.update({ ...closes[2], value: 13 });
+      const price_corrected = read();
+      price.update(closes[2]);
+      volume.update({ ...volumes[1], value: 500 });
+      const volume_corrected = read();
+      volume.update(volumes[1]);
+      chart.set_replay_clock_micros(time(3) * 1e6);
+      const replay = read();
+      chart.set_replay_clock_micros(null);
+      const state = chart.export_state();
+      const pane = line.pane_index();
+      chart.remove_indicator_binding(id);
+      chart.import_state(state);
+      const restored = chart.series_order().filter(series => series.indicator_info())[0]
+        .data().map(row => row.value);
+      return { appended, price_corrected, volume_corrected, replay, restored, pane,
+        catalog: chart.indicator_schema("obv").catalog };
+    } finally {
+      chart.remove();
+      host.remove();
+    }
+  });
+  expect(result.pane).toBeGreaterThan(0);
+  expect(result.catalog.requires_volume).toBe(true);
+  expect(result.appended).toEqual([0, 50, 20, 20, 60]);
+  expect(result.price_corrected).toEqual([0, 50, 80, 60, 100]);
+  expect(result.volume_corrected).toEqual([0, 500, 470, 470, 510]);
+  expect(result.replay).toEqual([0, 50, 20, 20]);
+  expect(result.restored).toEqual(result.appended);
+});

@@ -328,6 +328,18 @@ while the legend and crosshair read the value drawn under the cursor. A window
 with a missing price is blank. Multi-timeframe Ichimoku is not supported.
 Reference vectors use a tolerance of 1e-10 price units.
 
+Both builds provide on-balance volume in its own pane.
+
+```ts
+const [obv] = chart.add_indicator(price, "obv", { volume_source: volume })
+```
+
+It starts at zero on the first close, adds the bar's volume on a higher close and
+subtracts it on a lower one. Missing or negative volume counts as none. A missing
+close is blank, and the next bar compares against the last close before it. The
+total depends on where the loaded history starts. It has no parameters.
+Reference vectors use a tolerance of 1e-10 volume units.
+
 ## React Example
 
 ```tsx

@@ -686,6 +686,47 @@ pub fn ichimoku(
     output
 }
 
+/// Running on-balance volume: the last close with a finite value and the total up to it.
+#[derive(Clone, Copy, Debug, Default)]
+struct ObvState {
+    previous: Option<f64>,
+    total: f64,
+}
+
+impl ObvState {
+    fn step(&mut self, close: f64, volume: f64) -> Option<f64> {
+        if !close.is_finite() {
+            return None;
+        }
+        let volume = if volume.is_finite() {
+            volume.max(0.0)
+        } else {
+            0.0
+        };
+        if let Some(previous) = self.previous {
+            if close > previous {
+                self.total += volume;
+            } else if close < previous {
+                self.total -= volume;
+            }
+        }
+        self.previous = Some(close);
+        Some(self.total)
+    }
+}
+
+/// On-balance volume. It starts at zero on the first finite close, then adds the bar's volume on
+/// a higher close and subtracts it on a lower one. Missing or negative volume counts as none; a
+/// missing close is blank and the next one compares against the last finite close.
+pub fn obv(close: &[f64], volume: &[f64]) -> Vec<Option<f64>> {
+    let mut state = ObvState::default();
+    close
+        .iter()
+        .enumerate()
+        .map(|(row, &close)| state.step(close, volume.get(row).copied().unwrap_or(0.0)))
+        .collect()
+}
+
 /// Wilder directional movement. A movement needs a previous bar, so the first bar only seeds it.
 #[derive(Clone, Copy, Debug, Default)]
 struct AdxState {
@@ -995,6 +1036,9 @@ enum IncrementalKind {
     Sma {
         period: usize,
     },
+    Obv {
+        state: RecursiveHistory<ObvState>,
+    },
     /// `conversion`, `base` and `span` rows.
     Ichimoku {
         periods: [usize; 3],
@@ -1203,6 +1247,12 @@ impl IncrementalState {
         )
     }
 
+    /// See [`obv`] for the conventions.
+    pub fn obv() -> Self {
+        let state = RecursiveHistory::new();
+        Self::new(IncrementalKind::Obv { state }, 1)
+    }
+
     /// See [`ichimoku`] for the conventions.
     pub fn ichimoku(periods: [usize; 3]) -> Self {
         Self::new(IncrementalKind::Ichimoku { periods }, 5)
@@ -1274,6 +1324,7 @@ impl IncrementalState {
             IncrementalKind::Ema { state, .. } => state.bytes(),
             IncrementalKind::Layered { state, .. } => state.bytes(),
             IncrementalKind::Adx { state, .. } => state.bytes(),
+            IncrementalKind::Obv { state } => state.bytes(),
             IncrementalKind::Atr { state, .. } => state.bytes(),
             IncrementalKind::Supertrend { state, .. } => state.bytes(),
             IncrementalKind::Rsi { state, .. } => state.bytes(),
@@ -1463,6 +1514,16 @@ impl IncrementalState {
                         }
                     });
             }
+            IncrementalKind::Obv { state } => {
+                self.last_work_rows =
+                    state.repair(&input.close[..n], requested, |s, row, close| {
+                        let volume = input.volume.get(row).copied().unwrap_or(0.0);
+                        let value = s.step(close, volume);
+                        if row >= self.output_from[0] {
+                            self.outputs[0].push(value.unwrap_or(f64::NAN));
+                        }
+                    });
+            }
             IncrementalKind::Adx { period, state } => {
                 self.last_work_rows =
                     state.repair(&input.close[..n], requested, |s, row, close| {
@@ -1572,6 +1633,7 @@ fn output_starts(kind: &IncrementalKind) -> [usize; MAX_OUTPUTS] {
         | IncrementalKind::Vwma { period }
         | IncrementalKind::Ema { period, .. }
         | IncrementalKind::Atr { period, .. } => [period.saturating_sub(1), 0, 0, 0, 0],
+        IncrementalKind::Obv { .. } => [0; MAX_OUTPUTS],
         IncrementalKind::Ichimoku {
             periods: [conversion, base, span],
         } => {
@@ -2146,6 +2208,53 @@ mod tests {
             let start = state.output_from(0);
             assert_eq!(state.output(0).len(), rows - start);
             for (value, expected) in state.output(0).iter().zip(&rma(&close, 14)[start..]) {
+                assert_eq!(Some(value.to_bits()), expected.map(f64::to_bits));
+            }
+        }
+    }
+
+    #[test]
+    fn obv_accumulates_signed_volume_and_repairs_match_a_full_run() {
+        let close = [10., 12., f64::NAN, 11., 11., 15., 9.];
+        let volume = [100., 50., 70., 30., 40., -5., 20.];
+        // The first bar counts nothing; row 3 compares against 12, the last finite close.
+        assert_eq!(
+            obv(&close, &volume),
+            [
+                Some(0.),
+                Some(50.),
+                None,
+                Some(20.),
+                Some(20.),
+                Some(20.),
+                Some(0.)
+            ]
+        );
+
+        let rows = 3_000;
+        let mut close = (0..rows)
+            .map(|row| 100. + (row % 23) as f64)
+            .collect::<Vec<_>>();
+        let volume = (0..rows).map(|row| (row % 7) as f64).collect::<Vec<_>>();
+        let times = (0..rows as i64).collect::<Vec<_>>();
+        let mut state = IncrementalState::obv();
+        for from in [0, rows - 1, 1_500] {
+            close[from] += 9.;
+            state.rebuild_from(
+                IndicatorInput {
+                    times: &times,
+                    open: &close,
+                    high: &close,
+                    low: &close,
+                    close: &close,
+                    volume: &volume,
+                },
+                from,
+            );
+            let full = obv(&close, &volume);
+            let start = state.output_from(0);
+            assert_eq!(state.output(0).len(), rows - start);
+            for (value, expected) in state.output(0).iter().zip(&full[start..]) {
                 assert_eq!(Some(value.to_bits()), expected.map(f64::to_bits));
             }
         }

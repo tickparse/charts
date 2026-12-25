@@ -201,6 +201,8 @@ pub enum IndicatorKind {
     Vwma {
         period: usize,
     },
+    /// On-balance volume: a running total of volume signed by each close-to-close move.
+    Obv,
     /// ATR-banded trend line, colored by trend direction.
     Supertrend {
         period: usize,
@@ -264,13 +266,14 @@ impl IndicatorKind {
         "vwma",
         "supertrend",
         "ichimoku",
+        "obv",
     ];
 
     /// Whether the study reads a parallel volume series.
     pub(crate) fn requires_volume(&self) -> bool {
         matches!(
             self,
-            Self::Volume { .. } | Self::SessionVwap { .. } | Self::Vwma { .. }
+            Self::Volume { .. } | Self::SessionVwap { .. } | Self::Vwma { .. } | Self::Obv
         )
     }
 
@@ -341,6 +344,7 @@ impl IndicatorKind {
                     && (sessions.is_empty()
                         || crate::resampling::validate_resample_boundaries(sessions, false).is_ok())
             }
+            Self::Obv => true,
             Self::Custom { .. } => false,
         }
     }
@@ -364,6 +368,7 @@ impl IndicatorKind {
             "tema" => Self::Tema { period },
             "vwma" => Self::Vwma { period },
             "adx" => Self::Adx { period },
+            "obv" => Self::Obv,
             "supertrend" => Self::Supertrend {
                 period,
                 multiplier: 3.0,
@@ -925,6 +930,7 @@ fn indicator_default_color(
         IndicatorKind::Macd { .. } if output_index < 2 => Some(MA_PALETTE[output_index]),
         IndicatorKind::Atr { .. }
         | IndicatorKind::Macd { .. }
+        | IndicatorKind::Obv
         | IndicatorKind::Rsi { .. }
         | IndicatorKind::Custom { .. } => None,
     }
@@ -1424,6 +1430,7 @@ impl ChartEngine {
                                 ..IndicatorParameters::default()
                             },
                         ),
+                        IndicatorKind::Obv => ("obv", 0, IndicatorParameters::default()),
                         IndicatorKind::Volume {
                             period,
                             exponential,
@@ -1683,7 +1690,7 @@ impl ChartEngine {
                     );
                 }
             }
-            IndicatorKind::Atr { .. } | IndicatorKind::Adx { .. } => {
+            IndicatorKind::Atr { .. } | IndicatorKind::Adx { .. } | IndicatorKind::Obv => {
                 if !ids.is_empty() {
                     self.place_outputs_in_oscillator_pane(&ids);
                 }
@@ -1982,6 +1989,7 @@ impl ChartEngine {
                 parameters.push(integer("period", period));
                 parameters.push(volume_parameter());
             }
+            IndicatorKind::Obv => parameters.push(volume_parameter()),
             IndicatorKind::Supertrend { period, multiplier } => {
                 parameters.push(integer("period", period));
                 parameters.push(number("multiplier", multiplier));
@@ -2097,6 +2105,7 @@ impl ChartEngine {
             IndicatorKind::Atr { period } => {
                 ("volatility", IndicatorPane::Separate, vec![line(period)])
             }
+            IndicatorKind::Obv => ("volume", IndicatorPane::Separate, vec![line(1)]),
             IndicatorKind::Adx { period } => {
                 let directional = line(period.saturating_add(1));
                 (
@@ -2248,7 +2257,7 @@ impl ChartEngine {
         let output_count = runtime.output_count();
         // Volume columns and their average are quantities, formatted like the volume they read.
         let format_source = match kind {
-            IndicatorKind::Volume { .. } => volume_source.unwrap_or(source),
+            IndicatorKind::Volume { .. } | IndicatorKind::Obv => volume_source.unwrap_or(source),
             _ => source,
         };
         let source_price_format = self
@@ -3085,6 +3094,7 @@ fn indicator_kind_name(kind: &IndicatorKind) -> &'static str {
         IndicatorKind::Vwma { .. } => "vwma",
         IndicatorKind::Supertrend { .. } => "supertrend",
         IndicatorKind::Ichimoku { .. } => "ichimoku",
+        IndicatorKind::Obv => "obv",
         IndicatorKind::Adx { .. } => "adx",
         IndicatorKind::Atr { .. } => "atr",
         IndicatorKind::Rsi { .. } => "rsi",
@@ -3127,6 +3137,7 @@ pub(crate) fn incremental_state(kind: &IndicatorKind) -> charts_indicators::Incr
             span,
             ..
         } => charts_indicators::IncrementalState::ichimoku([conversion, base, span]),
+        IndicatorKind::Obv => charts_indicators::IncrementalState::obv(),
         IndicatorKind::Adx { period } => charts_indicators::IncrementalState::adx(period),
         IndicatorKind::Atr { period } => charts_indicators::IncrementalState::atr(period),
         IndicatorKind::Rsi { period } => charts_indicators::IncrementalState::rsi(period),
@@ -3253,6 +3264,7 @@ pub(crate) fn indicator_title(kind: &IndicatorKind, language: ChartLanguage) -> 
             span,
             displacement,
         } => format!("Ichimoku {conversion} {base} {span} {displacement}"),
+        IndicatorKind::Obv => "OBV".into(),
         IndicatorKind::Adx { period } => format!("ADX {period}"),
         IndicatorKind::Atr { period } => format!("ATR {period}"),
         IndicatorKind::Rsi { period } => format!("RSI {period}"),
@@ -3387,6 +3399,7 @@ fn indicator_output_name(kind: &IndicatorKind, output_index: usize) -> &'static 
         IndicatorKind::Ichimoku { .. } => {
             ["Span A", "Span B", "Conversion", "Base", "Lagging"][output_index]
         }
+        IndicatorKind::Obv => "OBV",
         IndicatorKind::Adx { .. } => ["ADX", "+DI", "-DI"][output_index],
         IndicatorKind::Atr { .. } => "ATR",
         IndicatorKind::Rsi { .. } => "RSI",
@@ -3594,6 +3607,7 @@ mod schema_mapping_tests {
                 "ichimoku",
                 json!({"conversion":9,"base":26,"span":52,"displacement":26}),
             ),
+            ("obv", json!({})),
             ("atr", json!({"period":14})),
             ("rsi", json!({"period":14})),
             ("bollinger", json!({"period":20,"deviation":2.0})),
