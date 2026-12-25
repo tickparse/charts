@@ -24153,3 +24153,66 @@ fn supertrend_paints_trend_colored_runs_without_bridging_the_flip() {
     );
     assert_eq!(projected[..], directions[..projected.len()]);
 }
+
+/// E10.1: HLC and high-low bars are OHLC bars with tick visibility off, so only the ticks change.
+#[test]
+fn hlc_and_high_low_bars_change_only_ticks_and_restore_from_appearance() {
+    let rects = |chart: &mut ChartEngine| {
+        chart.build_frame().panes[0]
+            .main
+            .iter()
+            .filter(|prim| matches!(prim, Prim::Rect { .. }))
+            .count()
+    };
+    let legend = |chart: &ChartEngine| {
+        chart.financial_legend(crate::FinancialLegendRequest {
+            logical_index: Some(2),
+            primary_title: "BTC",
+            show_primary_ohlc: true,
+            primary_values_series: None,
+            leading_series: &[],
+            trailing_series: &[],
+        })
+    };
+    let mut chart = ohlc_chart(SeriesKind::Bar, 4);
+    let full = rects(&mut chart);
+    let range = chart.price_scale_visible_range(0, false).unwrap();
+    let values = chart.value_snapshot(Some(2));
+    let rows = legend(&chart);
+    assert_eq!(rows[0].values.len(), 4);
+
+    assert!(chart.series_apply_options_json(0, r#"{"open_visible":false}"#));
+    assert_eq!(rects(&mut chart), full - 4, "HLC drops one tick per bar");
+    let hlc = chart.financial_appearance(0).unwrap();
+    assert!(chart.series_apply_options_json(0, r#"{"close_visible":false}"#));
+    assert_eq!(rects(&mut chart), full - 8, "high-low leaves only stems");
+    let high_low = chart.financial_appearance(0).unwrap();
+    // Scale and values still come from the OHLC data.
+    assert_eq!(chart.price_scale_visible_range(0, false), Some(range));
+    assert_eq!(chart.value_snapshot(Some(2)), values);
+    assert_eq!(legend(&chart), rows, "the legend still reads O, H, L and C");
+
+    chart.set_replay_clock_micros(Some(1_000_000)).unwrap();
+    assert_eq!(
+        rects(&mut chart),
+        2,
+        "replay draws one stem per revealed bar"
+    );
+    chart.set_replay_clock_micros(None).unwrap();
+
+    chart.convert_series_kind(0, SeriesKind::Candlestick);
+    chart.convert_series_kind(0, SeriesKind::Bar);
+    assert_eq!(
+        rects(&mut chart),
+        full - 8,
+        "a type change keeps the ticks off"
+    );
+
+    chart.reset_style_to_defaults();
+    assert_eq!(rects(&mut chart), full);
+    for (appearance, expected) in [(&high_low, full - 8), (&hlc, full - 4)] {
+        let mut restored = ohlc_chart(SeriesKind::Bar, 4);
+        assert!(restored.apply_financial_series_appearance(0, appearance));
+        assert_eq!(rects(&mut restored), expected);
+    }
+}

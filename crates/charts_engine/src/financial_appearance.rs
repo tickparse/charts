@@ -87,6 +87,7 @@ pub struct FinancialAppearance {
     pub wick_visible: bool,
     pub border_visible: bool,
     pub open_visible: bool,
+    pub close_visible: bool,
     pub thin_bars: bool,
     /// `Theme` follows the series kind's default stroke.
     pub line_color: AppearanceColor,
@@ -131,6 +132,7 @@ impl Default for FinancialAppearance {
             wick_visible: true,
             border_visible: true,
             open_visible: true,
+            close_visible: true,
             thin_bars: true,
             line_color: AppearanceColor::Theme,
             line_width: 2,
@@ -225,6 +227,7 @@ impl ChartEngine {
             wick_visible: series.wick_visible.unwrap_or(true),
             border_visible: series.border_visible.unwrap_or(true),
             open_visible: series.open_visible,
+            close_visible: series.close_visible,
             thin_bars: series.thin_bars,
             line_color: color_provenance(&series.line_color),
             line_width: bounded_width(series.line_width.unwrap_or(crate::frame::LINE_WIDTH)),
@@ -334,6 +337,7 @@ impl ChartEngine {
         series.wick_visible = Some(appearance.wick_visible);
         series.border_visible = Some(appearance.border_visible);
         series.open_visible = appearance.open_visible;
+        series.close_visible = appearance.close_visible;
         series.thin_bars = appearance.thin_bars;
         series.line_color = appearance.line_color.override_value();
         series.line_width = Some(f64::from(appearance.line_width.clamp(1, 4)));

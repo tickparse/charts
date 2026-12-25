@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-26. Start at **E10.1** for the HLC and high-low bar prototype.
+Updated 2026-12-26. Start at **E10.2** for the HLC area and histogram column prototype.
 
 ### Maintainer decisions recorded
 
@@ -348,7 +348,7 @@ Not checked: a real screen reader, WebGPU and GPUI drawing captures, and hardwar
 
 | Batch | Status | Deliverable and verification |
 | --- | --- | --- |
-| E10.1 | Pending | Prototype HLC and high-low bars using existing visibility options. Verify the presentation checks below. |
+| E10.1 | Complete | HLC and high-low bars need no new type: `open_visible` and `close_visible` cover both. Engine and Chromium fixtures show that only the ticks change: price scale, crosshair values, legend and replay stay on the OHLC data, and type changes and re-adding from `options()` keep the choice. Fixed one gap: the saved Rust `FinancialAppearance` dropped `close_visible`, so reapplying it restored close ticks. |
 | E10.2 | Pending | Prototype HLC area and histogram columns. Run the same checks before considering dedicated types. |
 | E10.3 | Pending | Verify hollow-candle fill and direction independently on first bars, dojis and gaps. |
 | E10.4 | Pending | Compare bar markers with host overlays. Document whether a separate time-axis lane is needed. |
