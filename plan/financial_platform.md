@@ -9,13 +9,16 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-25. Start at **E07.20a** to recover standard WASM size before the Ichimoku study.
+Updated 2026-12-25. Start at **E07.20** for the Wave 2 Ichimoku study.
 
 ### Maintainer decisions recorded
 
 - Wave 1 and Wave 2 native studies in E07 ship in the **standard** build,
   implemented compactly in `charts_indicators` / `charts_engine` so `@tickparse/charts` stays
   within the policy-v7 WASM package-size ceilings.
+- 2026-12-25: from E07.20 on, the standard WASM Brotli ceiling is the policy-v8 value in
+  [`benchmarks/budgets.json`](../benchmarks/budgets.json), 1,370,000 bytes, replacing v7's
+  1,317,000. Earlier rows keep their v7 figures. All IANA time zones stay.
 
 | Milestone | Priority | Scope | Status | Notes |
 | --- | --- | --- | --- | --- |
@@ -211,7 +214,7 @@ Each study row delivers one working standard-build study, including its catalog 
 | E07.18a | Complete | A second `wasm-opt -Oz` pass lowers standard WASM Brotli from 1,313,693 to 1,310,394 bytes (raw 5,300,945), leaving 6,606 under v7. 1M-bar load and pan benchmarks showed no regression against a single pass. |
 | E07.18 | Complete | Wave 2 · `vwma` weights each window by a live volume series on the price pane. Missing or negative volume weighs nothing; a window without traded volume or with a price gap is blank. Price and volume corrections, append, replay, edit and restore pass at 1e-10. Standard WASM is 5,304,022 raw and 1,309,502 Brotli bytes, leaving 7,498 Brotli bytes under v7. |
 | E07.19 | Complete | Wave 2 · `supertrend` (10, 3) draws one Wilder-ATR band line on the price pane, colored up or down and broken at each flip, including its hit area. Append, correction, replay, edit, restore, eviction-safe full replacement and MTF projection pass; reference vectors use 1e-10. Standard WASM is 5,304,631 raw and 1,313,588 Brotli bytes, leaving 3,412 Brotli bytes under v7. |
-| E07.20a | Pending | Recover standard WASM size before the remaining Wave 2 studies, with no behavior change and no load or interaction regression |
+| E07.20a | Complete | Size recovery is no longer required after the ceiling moved to v8. `--low-memory-unused` was rejected: it saved 4,411 Brotli bytes but raised pan CPU time in all 8 alternating benchmark pairs. |
 | E07.20 | Pending | Wave 2 · Ichimoku |
 | E07.21 | Pending | Wave 2 · OBV |
 | E07.22 | Pending | Wave 2 · MFI |
