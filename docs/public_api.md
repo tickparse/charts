@@ -230,6 +230,23 @@ the setting, which is off by default. While on, Escape and a secondary click can
 unfinished shape. `set_drawing_tool(null)` or turning the setting off disarms. It is view state
 that hosts persist themselves. A chart grid applies it to every cell.
 
+### Fibonacci retracement
+
+A new retracement draws colored levels with a translucent band between neighboring enabled ones, a
+grey dashed trend line, and `ratio (price)` labels outside the left end. While selected, the time
+axis highlights the span between its anchors. Extension and channel keep their previous look.
+
+- `levels` rows set each level's ratio (`value`), `visible`, `color` and `style`. A band takes the
+  switch (`fill_between`) and tint of its level farther from 0.
+- `level_trend_line`, `level_trend_line_color`, `level_trend_line_style` and
+  `level_trend_line_width` control the trend line. An empty color or a width of `0` follows the
+  drawing.
+- `level_label_align: "outside_left"` is specific to this tool. With `extend_left` on, those labels
+  sit on the line instead.
+- Setting `color` or `style` without `levels` applies it to every level.
+
+Saved drawings and drawing templates keep their stored appearance.
+
 ### Cursor style
 
 `apply_options({ crosshair: { cursorStyle: "dot" } })` chooses what a hovering mouse or pen shows

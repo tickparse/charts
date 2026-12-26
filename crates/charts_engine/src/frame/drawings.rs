@@ -391,10 +391,16 @@ impl ChartEngine {
         if drawing.level_show_prices
             && let Some(price) = price.filter(|price| price.is_finite())
         {
-            if !label.is_empty() {
+            let price = self.format_drawing_price(drawing, price);
+            // Outside the line's end the price follows the ratio in parentheses.
+            if label.is_empty() {
+                label = price;
+            } else if drawing.level_label_align == "outside_left" {
+                write!(label, " ({price})").expect("formatting a String cannot fail");
+            } else {
                 label.push_str(" · ");
+                label.push_str(&price);
             }
-            label.push_str(&self.format_drawing_price(drawing, price));
         }
         (!label.is_empty()).then_some(label)
     }
@@ -1554,64 +1560,80 @@ impl ChartEngine {
                     out.push(Prim::Polyline {
                         first_point,
                         point_count: 2,
-                        width: (drawing.width * vpr) as f32,
-                        style: LineStyle::Dashed,
+                        width: (drawing.level_trend_line_width.unwrap_or(drawing.width) * vpr)
+                            as f32,
+                        style: drawing.level_trend_line_style,
                         line_type: LineType::Simple,
-                        color,
-                    });
-                }
-                let mut previous: Option<((f64, f64), (f64, f64))> = None;
-                for level in &drawing.levels {
-                    if !level.visible {
-                        previous = None;
-                        continue;
-                    }
-                    let ((x0, y0), (x1, y1)) =
-                        self.drawing_fibonacci_level_segment(drawing, fib, level.value, vpr);
-                    let level_color = Color::parse_css(&level.color).unwrap_or(color);
-                    if drawing.fill_enabled
-                        && level.fill_between
-                        && let Some((prior_a, prior_b)) = previous
-                    {
-                        let fill = level
-                            .fill_color
+                        color: drawing
+                            .level_trend_line_color
                             .as_deref()
                             .and_then(Color::parse_css)
-                            .unwrap_or(Color::rgba(
-                                level_color.r(),
-                                level_color.g(),
-                                level_color.b(),
-                                35,
-                            ));
-                        if (y0 - y1).abs() <= f64::EPSILON {
-                            out.push(Prim::Rect {
-                                rect: IRect {
-                                    x: x0.min(x1).round() as i32,
-                                    y: y0.min(prior_a.1).round() as i32,
-                                    w: (x1 - x0).abs().round().max(1.0) as i32,
-                                    h: (y0 - prior_a.1).abs().round().max(1.0) as i32,
-                                },
-                                color: fill,
-                            });
-                        } else {
-                            let upper_first = points.len() as u32;
-                            points.extend([
-                                [prior_a.0 as f32, prior_a.1 as f32],
-                                [prior_b.0 as f32, prior_b.1 as f32],
-                            ]);
-                            let lower_first = points.len() as u32;
-                            points.extend([[x0 as f32, y0 as f32], [x1 as f32, y1 as f32]]);
-                            out.push(Prim::BandFill {
-                                upper_first,
-                                lower_first,
-                                point_count: 2,
-                                line_type: LineType::Simple,
-                                fill,
-                            });
-                        }
-                    }
-                    previous = Some(((x0, y0), (x1, y1)));
+                            .unwrap_or(color),
+                    });
                 }
+                // Bands join neighboring enabled levels in ratio order, so a disabled level or
+                // an edited ratio never leaves a hole.
+                let mut order = [0_usize; crate::MAX_DRAWING_LEVELS];
+                let mut enabled = 0;
+                for (index, level) in drawing.levels.iter().enumerate() {
+                    if level.visible && enabled < order.len() {
+                        order[enabled] = index;
+                        enabled += 1;
+                    }
+                }
+                let order = &mut order[..enabled];
+                order.sort_unstable_by(|&a, &b| {
+                    drawing.levels[a].value.total_cmp(&drawing.levels[b].value)
+                });
+                for pair in order.windows(2) {
+                    let (near, far) = (&drawing.levels[pair[0]], &drawing.levels[pair[1]]);
+                    // The level farther from 0 owns the band's switch and tint.
+                    let (near, far) = if near.value.abs() > far.value.abs() {
+                        (far, near)
+                    } else {
+                        (near, far)
+                    };
+                    if !drawing.fill_enabled || !far.fill_between {
+                        continue;
+                    }
+                    let (prior_a, prior_b) =
+                        self.drawing_fibonacci_level_segment(drawing, fib, near.value, vpr);
+                    let ((x0, y0), (x1, y1)) =
+                        self.drawing_fibonacci_level_segment(drawing, fib, far.value, vpr);
+                    let fill = Self::drawing_level_fill(far, color);
+                    if (y0 - y1).abs() <= f64::EPSILON {
+                        out.push(Prim::Rect {
+                            rect: IRect {
+                                x: x0.min(x1).round() as i32,
+                                y: y0.min(prior_a.1).round() as i32,
+                                w: (x1 - x0).abs().round().max(1.0) as i32,
+                                h: (y0 - prior_a.1).abs().round().max(1.0) as i32,
+                            },
+                            color: fill,
+                        });
+                    } else {
+                        let upper_first = points.len() as u32;
+                        points.extend([
+                            [prior_a.0 as f32, prior_a.1 as f32],
+                            [prior_b.0 as f32, prior_b.1 as f32],
+                        ]);
+                        let lower_first = points.len() as u32;
+                        points.extend([[x0 as f32, y0 as f32], [x1 as f32, y1 as f32]]);
+                        out.push(Prim::BandFill {
+                            upper_first,
+                            lower_first,
+                            point_count: 2,
+                            line_type: LineType::Simple,
+                            fill,
+                        });
+                    }
+                }
+                // An extended left end has no outside, so those labels stay on the line.
+                let (align_name, outside_left) = match drawing.level_label_align.as_str() {
+                    "outside_left" if drawing.extend_left => ("left", false),
+                    "outside_left" => ("outside_left", true),
+                    other => (other, false),
+                };
                 for level in &drawing.levels {
                     if !level.visible {
                         continue;
@@ -1635,7 +1657,7 @@ impl ChartEngine {
                         })
                         .flatten()
                         .map(|text| {
-                            let label_x = match drawing.level_label_align.as_str() {
+                            let label_x = match align_name {
                                 "left" => x0,
                                 "center" => (x0 + x1) / 2.0,
                                 _ => x1,
@@ -1656,12 +1678,25 @@ impl ChartEngine {
                                     y0 + (y1 - y0) * (x - x0) / (x1 - x0)
                                 }
                             };
-                            let (run_left, run_right) = match drawing.level_label_align.as_str() {
+                            let (run_left, run_right) = match align_name {
                                 "left" => (label_x, label_x + width),
                                 "center" => (label_x - width / 2.0, label_x + width / 2.0),
                                 _ => (label_x - width, label_x),
                             };
-                            let (label_x, label_y, align) = if horizontal {
+                            let (label_x, label_y, align) = if outside_left {
+                                let (end_x, end_y) = if x0 <= x1 { (x0, y0) } else { (x1, y1) };
+                                let clearance = POINT_LABEL_GAP_CSS * vpr + size * 0.6;
+                                let offset = match drawing.level_label_v_align {
+                                    crate::drawings::DrawingTextVAlign::Top => -clearance,
+                                    crate::drawings::DrawingTextVAlign::Middle => 0.0,
+                                    crate::drawings::DrawingTextVAlign::Bottom => clearance,
+                                };
+                                (
+                                    end_x - POINT_LABEL_GAP_CSS * vpr,
+                                    end_y + offset,
+                                    TextAlign::Right,
+                                )
+                            } else if horizontal {
                                 let clearance = POINT_LABEL_GAP_CSS * vpr + size * 0.6;
                                 let label_y = match drawing.level_label_v_align {
                                     crate::drawings::DrawingTextVAlign::Top => {
@@ -1672,7 +1707,12 @@ impl ChartEngine {
                                         line_y(run_left).max(line_y(run_right)) + clearance
                                     }
                                 };
-                                (label_x, label_y, Self::drawing_level_align(drawing))
+                                let align = match align_name {
+                                    "left" => TextAlign::Left,
+                                    "center" => TextAlign::Center,
+                                    _ => TextAlign::Right,
+                                };
+                                (label_x, label_y, align)
                             } else {
                                 // A sloped level (a channel's parallels) labels outside its own
                                 // end, beside it: every parallel stops at the same x extent, so a
@@ -1683,7 +1723,7 @@ impl ChartEngine {
                                 } else {
                                     ((x1, y1), (x0, y0))
                                 };
-                                match drawing.level_label_align.as_str() {
+                                match align_name {
                                     "left" => (left_end.0 - gap, left_end.1, TextAlign::Right),
                                     "center" => {
                                         let (x, y) = clear_label_center(
@@ -1706,6 +1746,7 @@ impl ChartEngine {
                         .as_ref()
                         .filter(|_| {
                             horizontal
+                                && !outside_left
                                 && drawing.level_label_v_align
                                     == crate::drawings::DrawingTextVAlign::Middle
                         })

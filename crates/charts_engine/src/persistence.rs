@@ -527,6 +527,12 @@ struct DrawingStyleV1 {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     level_trend_line: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    level_trend_line_color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    level_trend_line_style: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    level_trend_line_width: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     middle_point_visible: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     price_labels_visible: Option<bool>,
@@ -1026,9 +1032,11 @@ impl ChartEngine {
                             .then_some(drawing.stroke_end),
                         extend_left: drawing.extend_left.then_some(true),
                         extend_right: drawing.extend_right.then_some(true),
-                        fill_enabled: (drawing.fill_enabled
-                            != (drawing.kind == DrawingKind::Rectangle
-                                || drawing.kind.is_measure()))
+                        // A retracement's bands paint by default, so an off switch is kept.
+                        fill_enabled: (drawing.kind == DrawingKind::FibonacciRetracement
+                            || drawing.fill_enabled
+                                != (drawing.kind == DrawingKind::Rectangle
+                                    || drawing.kind.is_measure()))
                         .then_some(drawing.fill_enabled),
                         magnet: (drawing.magnet != crate::DrawingMagnetMode::Off)
                             .then_some(drawing.magnet),
@@ -1097,6 +1105,11 @@ impl ChartEngine {
                             .then(|| drawing.level_label_v_align.name().to_string()),
                         level_trend_line: (drawing.kind.has_levels() && drawing.level_trend_line)
                             .then_some(true),
+                        level_trend_line_color: drawing.level_trend_line_color.clone(),
+                        level_trend_line_style: (drawing.level_trend_line_style
+                            != LineStyle::Dashed)
+                            .then(|| line_style_name(drawing.level_trend_line_style).to_string()),
+                        level_trend_line_width: drawing.level_trend_line_width,
                         middle_point_visible: drawing.middle_point_visible.then_some(true),
                         price_labels_visible: drawing.price_labels_visible.then_some(true),
                         stats_position: (drawing.stats_position != DrawingTextHAlign::Right)
@@ -1871,7 +1884,7 @@ impl ChartEngine {
                     item.id, item.pane_id
                 ))
             })?;
-            let mut drawing = Drawing::new(item.id, kind, pane_index, item.anchors);
+            let mut drawing = Drawing::saved(item.id, kind, pane_index, item.anchors);
             let style = item.style;
             if kind == DrawingKind::Rectangle && style.border_visible.is_none() {
                 // Older documents omitted the then-visible default. Preserve their appearance.
@@ -2158,7 +2171,7 @@ impl ChartEngine {
                     || style
                         .level_label_align
                         .as_deref()
-                        .is_some_and(|align| !matches!(align, "left" | "center" | "right")))
+                        .is_some_and(|align| !drawing.kind.accepts_level_label_align(align)))
             {
                 return Err(invalid(format!(
                     "drawing {} has invalid level options",
@@ -2305,6 +2318,29 @@ impl ChartEngine {
                 if let Some(value) = style.level_trend_line {
                     drawing.level_trend_line = value;
                 }
+            }
+            if (style.level_trend_line_color.is_some()
+                || style.level_trend_line_style.is_some()
+                || style.level_trend_line_width.is_some())
+                && !drawing.kind.has_levels()
+            {
+                return Err(invalid(format!(
+                    "drawing {} has invalid level options",
+                    item.id
+                )));
+            }
+            if let Some(color) = style.level_trend_line_color {
+                validate_color(&color, "level_trend_line_color")?;
+                drawing.level_trend_line_color = (!color.is_empty()).then_some(color);
+            }
+            if let Some(value) = style.level_trend_line_style {
+                drawing.level_trend_line_style = parse_line_style(&value)
+                    .ok_or_else(|| invalid(format!("unknown line style {value:?}")))?;
+            }
+            if let Some(width) = style.level_trend_line_width {
+                validate_positive_number(width, "trend line width")?;
+                drawing.level_trend_line_width =
+                    Some(width.min(crate::drawings::MAX_DRAWING_WIDTH));
             }
             if let Some(value) = style.middle_point_visible {
                 drawing.middle_point_visible = value;

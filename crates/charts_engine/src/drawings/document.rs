@@ -276,7 +276,7 @@ impl ChartEngine {
                 pending_bars.insert(id, unresolved_bars);
             }
 
-            let mut drawing = Drawing::new(id, kind, item.pane_index, points);
+            let mut drawing = Drawing::saved(id, kind, item.pane_index, points);
             if kind == DrawingKind::AnchoredText
                 && let (Some(pane), Some(&point)) =
                     (self.panes.get(item.pane_index), drawing.points.first())

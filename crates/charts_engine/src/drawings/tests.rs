@@ -5951,7 +5951,7 @@ fn fibonacci_retracement_levels_render_hit_edit_and_persist() {
         DrawingKind::from_name("fibonacci_retracement"),
         Some(DrawingKind::FibonacciRetracement)
     );
-    assert_eq!(chart.drawing(id).unwrap().levels.len(), 7);
+    assert_eq!(chart.drawing(id).unwrap().levels.len(), 18);
     let schema: serde_json::Value =
         serde_json::from_str(&chart.drawing_property_schema_json(id).unwrap()).unwrap();
     assert!(
@@ -5960,17 +5960,29 @@ fn fibonacci_retracement_levels_render_hit_edit_and_persist() {
             .unwrap()
             .iter()
             .any(|property| {
-                property["name"] == "levels" && property["default"].as_array().unwrap().len() == 7
+                property["name"] == "levels" && property["default"].as_array().unwrap().len() == 18
             })
     );
+    // One line per enabled level, each in the level's own color.
+    let colors = chart
+        .drawing(id)
+        .unwrap()
+        .levels
+        .iter()
+        .map(|level| Color::parse_css(&level.color).unwrap())
+        .collect::<Vec<_>>();
     let frame = chart.build_frame();
+    // Starting at the left anchor excludes the series price line, which shares a level color.
+    let left = x_at(&chart, 2.0).round() as i32;
     assert_eq!(
         frame.panes[0]
             .main
             .iter()
-            .filter(|prim| matches!(prim, Prim::HLine { color, .. } if *color == primary()))
+            .filter(|prim| {
+                matches!(prim, Prim::HLine { x0, color, .. } if *x0 == left && colors.contains(color))
+            })
             .count(),
-        7
+        11
     );
     let x = (x_at(&chart, 2.0) + x_at(&chart, 7.0)) / 2.0;
     let y = y_at(&chart, 11.5);
@@ -8929,9 +8941,127 @@ fn custom_position_colors_and_fibonacci_trend_line_reach_the_frame() {
             })
             .count()
     };
+    // A new retracement has its trend line on.
     let before = dashed(&mut chart);
-    assert!(chart.drawing_apply_options(fib, r#"{"level_trend_line":true}"#));
-    assert_eq!(dashed(&mut chart), before + 1);
+    assert!(chart.drawing_apply_options(fib, r#"{"level_trend_line":false}"#));
+    assert_eq!(dashed(&mut chart), before - 1);
+}
+
+fn add_retracement(chart: &mut ChartEngine) -> DrawingId {
+    chart
+        .add_drawing(
+            DrawingKind::FibonacciRetracement,
+            0,
+            vec![
+                DrawingPoint {
+                    logical: 3.0,
+                    price: 10.0,
+                },
+                DrawingPoint {
+                    logical: 7.0,
+                    price: 11.0,
+                },
+            ],
+            None,
+        )
+        .unwrap()
+}
+
+#[test]
+fn retracement_bands_join_neighboring_enabled_levels() {
+    let mut chart = settled_chart();
+    let id = add_retracement(&mut chart);
+    let bands = |chart: &mut ChartEngine| {
+        chart.build_frame().panes[0]
+            .main
+            .iter()
+            .filter_map(|prim| match prim {
+                Prim::Rect { color, .. } if color.a() == 35 => Some((color.r(), color.g())),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let before = bands(&mut chart);
+    assert_eq!(before.len(), 10);
+    // Each band takes the tint of its level farther from 0.
+    assert_eq!(before[0], (0xf2, 0x36));
+
+    let mut levels = chart.drawing(id).unwrap().levels.clone();
+    levels[6].visible = false;
+    assert!(chart.drawing_apply_options(id, &serde_json::json!({"levels": levels}).to_string()));
+    let joined = bands(&mut chart);
+    assert_eq!(joined.len(), 9);
+    assert!(joined.contains(&(0x29, 0x62)), "0.786 now joins 1.618");
+
+    // Picking a drawing color recolors every level.
+    assert!(chart.drawing_apply_options(id, r##"{"color":"#ff0000"}"##));
+    assert!(bands(&mut chart).iter().all(|&tint| tint == (0xff, 0x00)));
+}
+
+#[test]
+fn retracement_labels_sit_outside_the_left_end_as_ratio_and_price() {
+    let mut chart = settled_chart();
+    add_retracement(&mut chart);
+    let left = x_at(&chart, 3.0) as f32;
+    let frame = chart.build_frame();
+    let label = frame.panes[0]
+        .main
+        .iter()
+        .find_map(|prim| match prim {
+            Prim::Text { x, text, align, .. } if text.starts_with("0.236 (") => {
+                Some((*x, text.clone(), *align))
+            }
+            _ => None,
+        })
+        .expect("the 0.236 label");
+    assert!(label.0 < left);
+    assert!(label.1.ends_with(')'));
+    assert_eq!(label.2, charts_render::draw_list::TextAlign::Right);
+}
+
+#[test]
+fn saved_retracements_keep_their_stored_look() {
+    let mut chart = settled_chart();
+    let id = add_retracement(&mut chart);
+    assert!(chart.drawing_apply_options(id, r#"{"fill_enabled":false}"#));
+    let state = chart.export_state_json().unwrap();
+    let mut restored = settled_chart();
+    restored.import_state_json(&state).unwrap();
+    assert!(!restored.drawing(id).unwrap().fill_enabled);
+
+    // A document from before the palette omits the fields that held the old values.
+    let mut old: serde_json::Value = serde_json::from_str(&state).unwrap();
+    old["drawings"][0]["style"] = serde_json::json!({});
+    let mut restored = settled_chart();
+    restored.import_state_json(&old.to_string()).unwrap();
+    let drawing = restored.drawing(id).unwrap();
+    assert_eq!(drawing.levels.len(), 7);
+    assert!(drawing.levels.iter().all(|level| level.color.is_empty()));
+    assert!(!drawing.level_trend_line);
+    assert_eq!(drawing.level_label_align, "right");
+}
+
+#[test]
+fn a_selected_retracement_tags_its_time_span() {
+    let mut chart = settled_chart();
+    let id = add_retracement(&mut chart);
+    let tags = |chart: &mut ChartEngine| {
+        let axis = chart.build_axis_frame(
+            80.0,
+            |text, _bold| text.len() as f64 * 7.0,
+            |text, _bold| text.len() as f64 * 6.0,
+        );
+        let tags = axis
+            .labels
+            .iter()
+            .filter(|label| label.background.is_some_and(|tag| tag.4 == primary()))
+            .count();
+        (axis.bands.len(), tags)
+    };
+    chart.set_selected_drawing(None);
+    let idle = tags(&mut chart);
+    chart.set_selected_drawing(Some(id));
+    assert_eq!(tags(&mut chart), (idle.0 + 1, idle.1 + 2));
 }
 
 #[test]

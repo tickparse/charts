@@ -900,6 +900,12 @@ impl DrawingKind {
         )
     }
 
+    /// `outside_left` (labels beyond the left end) is the retracement's own placement.
+    pub(crate) fn accepts_level_label_align(self, align: &str) -> bool {
+        matches!(align, "left" | "center" | "right")
+            || (align == "outside_left" && self == Self::FibonacciRetracement)
+    }
+
     pub(crate) const fn supports_log_levels(self) -> bool {
         matches!(
             self,
@@ -1150,8 +1156,13 @@ pub struct Drawing {
     /// Where a horizontal Fibonacci level label sits against its line: above (`Top`), centered
     /// on it, or below.
     pub level_label_v_align: DrawingTextVAlign,
-    /// Fibonacci retracement's dashed connector between its two anchors.
+    /// Fibonacci retracement's connector between its two anchors.
     pub level_trend_line: bool,
+    /// The connector's color; `None` follows the drawing color.
+    pub level_trend_line_color: Option<String>,
+    pub level_trend_line_style: LineStyle,
+    /// The connector's width; `None` follows the drawing width.
+    pub level_trend_line_width: Option<f64>,
     /// A dot at a straight line's midpoint.
     pub middle_point_visible: bool,
     /// The anchor prices printed beside a straight line's endpoints.
@@ -1301,8 +1312,64 @@ pub(crate) fn valid_gann_family(levels: &[crate::DrawingLevel], fan: bool) -> bo
         })
 }
 
+/// The colored retracement levels a new drawing starts with: ratio, color, enabled.
+const RETRACEMENT_LEVELS: [(f64, &str, bool); 18] = [
+    (0.0, "#808080", true),
+    (0.236, "#f23645", true),
+    (0.382, "#ff9800", true),
+    (0.5, "#4caf50", true),
+    (0.618, "#089981", true),
+    (0.786, "#00bcd4", true),
+    (1.0, "#808080", true),
+    (1.272, "#808080", false),
+    (1.414, "#808080", false),
+    (1.618, "#2962ff", true),
+    (2.0, "#808080", false),
+    (2.272, "#808080", false),
+    (2.414, "#808080", false),
+    (2.618, "#f23645", true),
+    (3.0, "#808080", false),
+    (3.272, "#808080", false),
+    (3.618, "#9c27b0", true),
+    (4.236, "#e91e63", true),
+];
+
 impl Drawing {
+    /// A newly created drawing.
     pub(crate) fn new(
+        id: DrawingId,
+        kind: DrawingKind,
+        pane_index: usize,
+        points: Vec<DrawingPoint>,
+    ) -> Self {
+        let mut drawing = Self::saved(id, kind, pane_index, points);
+        if kind == DrawingKind::FibonacciRetracement {
+            let style = style_name(kind.spec().default_style);
+            drawing.levels = RETRACEMENT_LEVELS
+                .iter()
+                .map(|&(value, color, visible)| crate::DrawingLevel {
+                    value,
+                    color: color.to_string(),
+                    visible,
+                    style: style.to_string(),
+                    fill_between: true,
+                    fill_color: None,
+                    label_visible: true,
+                })
+                .collect();
+            drawing.level_show_values = true;
+            drawing.level_show_percents = false;
+            drawing.level_label_align = "outside_left".to_string();
+            drawing.level_label_v_align = DrawingTextVAlign::Middle;
+            drawing.level_trend_line = true;
+            drawing.level_trend_line_color = Some("#808080".to_string());
+        }
+        drawing
+    }
+
+    /// The base a saved drawing is restored onto. A document omits fields that held these
+    /// values, so changing a new drawing's look belongs in [`Self::new`], never here.
+    pub(crate) fn saved(
         id: DrawingId,
         kind: DrawingKind,
         pane_index: usize,
@@ -1524,6 +1591,9 @@ impl Drawing {
             .to_string(),
             level_label_v_align: DrawingTextVAlign::Top,
             level_trend_line: false,
+            level_trend_line_color: None,
+            level_trend_line_style: LineStyle::Dashed,
+            level_trend_line_width: None,
             middle_point_visible: false,
             price_labels_visible: false,
             stats_position: DrawingTextHAlign::Right,
@@ -2177,6 +2247,13 @@ pub(crate) struct DrawingPatch {
     level_label_v_align: Option<String>,
     #[serde(alias = "levelTrendLine")]
     level_trend_line: Option<bool>,
+    #[serde(alias = "levelTrendLineColor")]
+    level_trend_line_color: Option<String>,
+    #[serde(alias = "levelTrendLineStyle")]
+    level_trend_line_style: Option<serde_json::Value>,
+    /// `0` follows the drawing width again.
+    #[serde(alias = "levelTrendLineWidth")]
+    level_trend_line_width: Option<f64>,
     #[serde(alias = "middlePointVisible")]
     middle_point_visible: Option<bool>,
     #[serde(alias = "priceLabelsVisible")]
@@ -2476,13 +2553,16 @@ impl Drawing {
             || patch.level_show_percents.is_some()
             || patch.level_label_align.is_some()
             || patch.level_label_v_align.is_some()
-            || patch.level_trend_line.is_some())
+            || patch.level_trend_line.is_some()
+            || patch.level_trend_line_color.is_some()
+            || patch.level_trend_line_style.is_some()
+            || patch.level_trend_line_width.is_some())
             && (!self.kind.has_levels()
                 || (patch.level_log_scale == Some(true) && !self.kind.supports_log_levels())
                 || patch
                     .level_label_align
                     .as_deref()
-                    .is_some_and(|align| !matches!(align, "left" | "center" | "right"))
+                    .is_some_and(|align| !self.kind.accepts_level_label_align(align))
                 || patch
                     .level_label_v_align
                     .as_deref()
@@ -2620,6 +2700,22 @@ impl Drawing {
         if let Some(value) = patch.level_trend_line {
             self.level_trend_line = value;
         }
+        if let Some(css) = patch.level_trend_line_color {
+            update_css_slot(&mut self.level_trend_line_color, css);
+        }
+        if let Some(style) = patch
+            .level_trend_line_style
+            .as_ref()
+            .and_then(parse_drawing_style)
+        {
+            self.level_trend_line_style = style;
+        }
+        if let Some(width) = patch.level_trend_line_width
+            && width.is_finite()
+            && width >= 0.0
+        {
+            self.level_trend_line_width = (width > 0.0).then(|| width.min(MAX_DRAWING_WIDTH));
+        }
         if let Some(value) = patch.middle_point_visible {
             self.middle_point_visible = value;
         }
@@ -2671,6 +2767,13 @@ impl Drawing {
             && Color::parse_css(&css).is_some()
         {
             self.color = css;
+            // Colored levels would hide a new drawing color, so picking one recolors them all.
+            // Levels sent in the same patch keep their own colors.
+            if self.kind == DrawingKind::FibonacciRetracement && !levels_patched {
+                for level in &mut self.levels {
+                    level.color.clear();
+                }
+            }
         }
         if let Some(width) = patch.width
             && width.is_finite()
@@ -2952,6 +3055,12 @@ impl Drawing {
             options["level_label_align"] = serde_json::json!(self.level_label_align);
             options["level_label_v_align"] = serde_json::json!(self.level_label_v_align.name());
             options["level_trend_line"] = serde_json::json!(self.level_trend_line);
+            options["level_trend_line_color"] =
+                serde_json::json!(self.level_trend_line_color.as_deref().unwrap_or(""));
+            options["level_trend_line_style"] =
+                serde_json::json!(style_name(self.level_trend_line_style));
+            options["level_trend_line_width"] =
+                serde_json::json!(self.level_trend_line_width.unwrap_or(0.0));
         }
         if matches!(
             self.kind,
@@ -5389,7 +5498,7 @@ impl ChartEngine {
                 return None;
             }
             let patch = DrawingPatch::from_value(&item.options).ok()?;
-            let mut drawing = Drawing::new(0, item.kind, pane_index, points);
+            let mut drawing = Drawing::saved(0, item.kind, pane_index, points);
             if !drawing.apply_patch(patch) {
                 return None;
             }
@@ -5845,7 +5954,7 @@ impl ChartEngine {
             if id == 0 || id == u32::MAX {
                 return false;
             }
-            let mut drawing = Drawing::new(id, item.kind, item.pane_index, item.points);
+            let mut drawing = Drawing::saved(id, item.kind, item.pane_index, item.points);
             let Ok(options) = serde_json::to_string(&item.options) else {
                 return false;
             };

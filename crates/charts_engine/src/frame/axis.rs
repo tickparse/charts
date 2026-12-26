@@ -867,6 +867,7 @@ impl ChartEngine {
         self.append_profile_drawing_axis_views(&mut out, &measure);
         self.append_position_drawing_axis_views(&mut out, &measure);
         self.append_measure_drawing_axis_views(&mut out, &measure);
+        self.append_retracement_time_views(&mut out, &measure);
         self.append_price_line_labels(&mut out.labels, &measure);
         self.append_drawing_line_labels(&mut out.labels, &measure);
         let mut last_value_labels = Vec::new();
@@ -1414,6 +1415,69 @@ impl ChartEngine {
             border: None,
             open_border_side: None,
         });
+    }
+
+    /// A selected Fibonacci retracement highlights the time span between its anchors and tags
+    /// each end with its date and time.
+    fn append_retracement_time_views<F>(&self, out: &mut AxisFrame, measure: &F)
+    where
+        F: Fn(&str, bool) -> f64,
+    {
+        if !self.time_axis_shown() {
+            return;
+        }
+        let text_color = self.axis_label_text_color(ACCENT);
+        for drawing in &self.drawings {
+            if drawing.kind != DrawingKind::FibonacciRetracement
+                || drawing.points.len() != 2
+                || !self.is_drawing_selected(drawing.id)
+                || !self.drawing_shown(drawing)
+            {
+                continue;
+            }
+            let ends = [0, 1].map(|index| {
+                let logical = drawing.points[index].logical.round() as i64;
+                (logical, self.time_scale.index_to_coordinate(logical))
+            });
+            let left = ends[0].1.min(ends[1].1).max(0.0);
+            let right = ends[0].1.max(ends[1].1).min(self.pane_w);
+            if right >= left {
+                out.bands.push(AxisBand {
+                    x: self.pane_left + left,
+                    y: self.pane_h,
+                    width: (right - left).max(1.0 / self.dpr),
+                    height: self.time_axis_height().min(15.0),
+                    color: Color::rgba(ACCENT.r(), ACCENT.g(), ACCENT.b(), 64),
+                });
+            }
+            for (logical, x) in ends {
+                if x < 0.0 || x > self.pane_w {
+                    continue;
+                }
+                let Some(time) = self.axis_time_key_at_logical(logical) else {
+                    continue;
+                };
+                let text = self.format_crosshair_ts(time);
+                let ([box_x, top, width, height], text_y) =
+                    self.time_axis_tag(self.pane_left + x, &text, |text| measure(text, false));
+                out.labels.push(AxisLabel {
+                    text,
+                    x: box_x + width / 2.0,
+                    y: text_y,
+                    color: text_color,
+                    align: AxisTextAlign::Center,
+                    midpoint: AxisTextMidpoint::StableTime,
+                    font_scale: AXIS_FONT_SCALE,
+                    bold: false,
+                    background: Some((box_x, top, width, height, ACCENT)),
+                    background_corners: AxisLabelCorners::ALL,
+                    measure_extra: 0.0,
+                    attach_group: None,
+                    border: None,
+                    open_border_side: None,
+                });
+            }
+        }
     }
 
     /// Measuring tools project their endpoints onto the axes while active (selected, being

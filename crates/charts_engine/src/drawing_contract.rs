@@ -784,6 +784,26 @@ pub fn drawing_property_schema(
     if kind.has_levels() {
         if kind == DrawingKind::FibonacciRetracement {
             s.add(Style, "level_trend_line", label::TREND_LINE, Boolean);
+            s.add(
+                Style,
+                "level_trend_line_color",
+                label::TREND_LINE_COLOR,
+                Color,
+            );
+            s.add(
+                Style,
+                "level_trend_line_style",
+                label::TREND_LINE_STYLE,
+                Enum,
+            )
+            .choices(LINE_STYLES);
+            s.add(
+                Style,
+                "level_trend_line_width",
+                label::TREND_LINE_WIDTH,
+                Number,
+            )
+            .bounded(0.0, crate::drawings::MAX_DRAWING_WIDTH);
         }
         s.add(Style, "levels", label::LEVELS, Levels);
         if matches!(kind, DrawingKind::GannSquare | DrawingKind::GannSquareFixed) {
@@ -798,7 +818,11 @@ pub fn drawing_property_schema(
             s.add(Style, "level_log_scale", label::FIB_LOG_SCALE, Boolean);
         }
         s.add(Style, "level_label_align", label::LABELS, Enum)
-            .choices(H_ALIGNS);
+            .choices(if kind == DrawingKind::FibonacciRetracement {
+                &["left", "center", "right", "outside_left"]
+            } else {
+                H_ALIGNS
+            });
         if matches!(
             kind,
             DrawingKind::FibonacciRetracement | DrawingKind::FibonacciExtension

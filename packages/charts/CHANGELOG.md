@@ -56,6 +56,8 @@ are now read at the slot where they are drawn.
 
 ### Changed
 
+- A new Fibonacci retracement comes out colored: more levels, filled bands, a trend line and
+  `ratio (price)` labels outside the left end. Saved drawings keep their stored appearance.
 - The bar countdown uses the axis text size and sits closer to the price. Daily and longer bars show
   hours and minutes instead of seconds.
 - Price-axis numbers stay visible under value tags, which paint over them, instead of disappearing.

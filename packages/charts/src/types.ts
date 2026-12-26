@@ -3359,7 +3359,7 @@ export type drawing_kind_options =
   | { kind: "arrow_marker"; icon_size: number }
   | { kind: "bars_pattern"; mirror_x: boolean; mirror_y: boolean; mode: "bars" | "line_open" | "line_high" | "line_low" | "line_close"; bar_count: number }
   | { kind: "position"; levels: drawing_level[]; account_size: number; risk_percent: number }
-  | { kind: "levels"; levels: drawing_level[]; reverse: boolean; log_scale: boolean; show_prices: boolean; show_values: boolean; show_percents: boolean; label_align: "left" | "center" | "right" }
+  | { kind: "levels"; levels: drawing_level[]; reverse: boolean; log_scale: boolean; show_prices: boolean; show_values: boolean; show_percents: boolean; label_align: "left" | "center" | "right" | "outside_left" }
   | { kind: "gann_square"; levels: drawing_level[]; fans: drawing_level[]; arcs: drawing_level[]; reverse: boolean; show_prices: boolean; show_values: boolean; show_percents: boolean; label_align: "left" | "center" | "right" }
   | { kind: "regression_trend"; source_id: number | null; deviations: number }
   | { kind: "elliott"; wave_degree: drawing_wave_degree }
@@ -3403,7 +3403,15 @@ export interface drawing_options {
   level_show_prices: boolean;
   level_show_values: boolean;
   level_show_percents: boolean;
-  level_label_align: "left" | "center" | "right";
+  /** `"outside_left"` (Fibonacci retracement only) reads `ratio (price)` beyond the left end. */
+  level_label_align: "left" | "center" | "right" | "outside_left";
+  /** Retracement line joining the two anchors. */
+  level_trend_line: boolean;
+  /** `""` follows the drawing color. */
+  level_trend_line_color: string;
+  level_trend_line_style: "solid" | "dotted" | "dashed" | "large_dashed" | "sparse_dotted";
+  /** `0` follows the drawing width. */
+  level_trend_line_width: number;
   /** Elliott wave degree used in the vertex labels (default `"minor"`). */
   wave_degree: drawing_wave_degree;
   /** Pane-relative screen position for anchored text, 0 to 1. */
@@ -3541,7 +3549,11 @@ export interface persisted_drawing_style_v1 {
   level_show_prices?: boolean;
   level_show_values?: boolean;
   level_show_percents?: boolean;
-  level_label_align?: "left" | "center" | "right";
+  level_label_align?: "left" | "center" | "right" | "outside_left";
+  level_trend_line?: boolean;
+  level_trend_line_color?: string;
+  level_trend_line_style?: "solid" | "dotted" | "dashed" | "large_dashed" | "sparse_dotted";
+  level_trend_line_width?: number;
   wave_degree?: drawing_wave_degree;
   screen_x?: number;
   screen_y?: number;

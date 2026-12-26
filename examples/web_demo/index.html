@@ -1933,7 +1933,47 @@ function render_drawing_settings() {
     drawing_settings_fields.append(heading);
     for (const property of properties) drawing_settings_fields.append(drawing_setting_field(drawing, property, options[property.name] ?? property.default));
   }
+  if (schema.properties.some((p) => p.name === "levels") && Array.isArray(options.levels)) {
+    const heading = document.createElement("h3");
+    heading.textContent = "Levels";
+    drawing_settings_fields.append(heading);
+    options.levels.forEach((level, index) => drawing_settings_fields.append(drawing_level_row(drawing, level, index, options.color)));
+  }
   drawing_settings.hidden = false;
+}
+// One level: on/off, ratio and color. The engine takes the whole list, so each edit resends it.
+function drawing_level_row(drawing, level, index, fallback_color) {
+  const row = document.createElement("label");
+  row.dataset.level = String(index);
+  const field = (type, name) => {
+    const input = document.createElement("input");
+    input.type = type;
+    input.setAttribute("aria-label", `level ${index + 1} ${name}`);
+    row.append(input);
+    return input;
+  };
+  const visible = field("checkbox", "visible");
+  visible.checked = level.visible;
+  const ratio = field("number", "ratio");
+  ratio.step = "any";
+  ratio.value = String(level.value);
+  const color = field("color", "color");
+  color.value = css_to_hex(level.color || fallback_color) ?? "#000000";
+  const apply = (patch) => {
+    try {
+      const levels = drawing.options().levels;
+      levels[index] = { ...levels[index], ...patch };
+      drawing.apply_options({ levels });
+      status.textContent = "Level updated";
+    } catch {
+      status.textContent = "Level: value rejected";
+    }
+    sync_drawing_inputs_from_selection();
+  };
+  visible.addEventListener("change", () => apply({ visible: visible.checked }));
+  ratio.addEventListener("change", () => { if (ratio.value !== "") apply({ value: Number(ratio.value) }); });
+  color.addEventListener("change", () => apply({ color: color.value }));
+  return row;
 }
 function drawing_setting_field(drawing, property, value) {
   const label = document.createElement("label");
