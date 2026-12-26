@@ -63,6 +63,10 @@ are now read at the slot where they are drawn.
 - Indicator axes show their own numbers: volume and OBV as K/M/B, RSI and other oscillators with two
   decimals, MACD and ATR with at least two, instead of copying the price format.
 - Selection anchors are smaller and sparser: 9 px across, about 120 px apart.
+- The time axis is 28 px high. The crosshair date tag is a rounded chip inside it, reads `29 Sep '97` by
+  default, and keeps its width while the crosshair moves.
+- Daily and longer bars no longer show a time of day, and sub-minute bars show seconds, unless
+  `time_visible` or `seconds_visible` is set.
 
 ### Added
 
@@ -82,6 +86,9 @@ are now read at the slot where they are drawn.
 - Removing an overlay price scale after removing its series no longer panics.
 - A last-value or bid/ask tag whose price is off its pane no longer appears on another pane's axis.
 - Date-only bars no longer show the previous day in time zones behind UTC.
+- Time labels are clipped to the pane instead of running over the price axis.
+- General-chart hit testing matches what is painted right after a layout pass, not only after the
+  next frame.
 
 ### Size
 

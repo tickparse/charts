@@ -142,6 +142,9 @@ test("panning a dense footprint reuses cached WebGPU text runs", async ({ page }
       await frames();
     }
   };
+  // Let late page-load work (web fonts, resize observers) finish before the first pan.
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(1500);
   const outbound = Array.from({ length: 12 }, (_, index) => -index * 2);
   await pan(outbound);
   const warmed = await cache();

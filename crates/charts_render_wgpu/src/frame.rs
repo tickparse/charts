@@ -12,7 +12,7 @@
 //! ([`DrawRun`]) — one draw call per maximal run of the same pipeline, so a candle block of
 //! thousands of quads still costs a single instanced draw.
 
-use charts_render::draw_list::{ImageSampling, Prim};
+use charts_render::draw_list::{IRect, ImageSampling, Prim};
 
 use crate::gpu_timer::{FrameTimestamps, GpuTimer};
 use crate::quad_executor::prim_to_instances;
@@ -129,6 +129,28 @@ fn needs_legacy_tex_fallback(group: &DrawGroup) -> bool {
         })
 }
 
+/// Trim a textured quad to `clip`, moving its atlas coordinates with the edges; `None` when
+/// nothing of it stays visible.
+fn clip_quad(mut quad: TexQuadInstance, clip: Option<&IRect>) -> Option<TexQuadInstance> {
+    let Some(clip) = clip else {
+        return Some(quad);
+    };
+    let bounds = [(clip.x, clip.w), (clip.y, clip.h)];
+    for (axis, (near, length)) in bounds.into_iter().enumerate() {
+        let (start, size) = (quad.rect[axis], quad.rect[axis + 2]);
+        let low = start.max(near as f32);
+        let high = (start + size).min((near + length) as f32);
+        if high <= low {
+            return None;
+        }
+        let (uv0, uv1) = (quad.uv[axis], quad.uv[axis + 2]);
+        let at = |edge: f32| uv0 + (uv1 - uv0) * (edge - start) / size;
+        (quad.uv[axis], quad.uv[axis + 2]) = (at(low), at(high));
+        (quad.rect[axis], quad.rect[axis + 2]) = (low, high - low);
+    }
+    Some(quad)
+}
+
 /// Append one layer's prims to the group in list order, exactly as the Canvas2D executor
 /// would paint them: each rect-family prim (`Rect`/`RectFrame`/`HLine`/`VLine`) extends the
 /// quad buffer, every other geometry prim extends the tri buffer, and each maximal
@@ -144,6 +166,7 @@ pub fn prims_to_group(
     resolve_text: &mut dyn FnMut(&Prim) -> Option<TexQuadInstance>,
     resolve_image: &mut dyn FnMut(&Prim) -> Option<TexQuadInstance>,
 ) {
+    let mut clips: Vec<IRect> = Vec::new();
     for prim in prims {
         match prim {
             Prim::Rect { .. }
@@ -160,7 +183,9 @@ pub fn prims_to_group(
                 );
             }
             Prim::Text { .. } => {
-                if let Some(instance) = resolve_text(prim) {
+                if let Some(instance) =
+                    resolve_text(prim).and_then(|quad| clip_quad(quad, clips.last()))
+                {
                     let first = group.tex_quads.len() as u32;
                     group.tex_quads.push(instance);
                     push_run(&mut group.runs, RunPipeline::TexQuad, first, 1);
@@ -184,7 +209,11 @@ pub fn prims_to_group(
                     push_run(&mut group.runs, pipeline, first, 1);
                 }
             }
-            Prim::PushClip { .. } | Prim::PopClip => {}
+            // Clips trim upright text only, which is all the engine clips.
+            Prim::PushClip { rect } => clips.push(*rect),
+            Prim::PopClip => {
+                clips.pop();
+            }
             _ => {
                 let first = group.tris.len() as u32;
                 geom_prim_to_tris(prim, points, &mut group.tris);
@@ -551,5 +580,26 @@ mod tests {
         assert_eq!(group.revision, revision);
         group.rebuild(7, 12);
         assert_ne!(group.revision, revision);
+    }
+
+    #[test]
+    fn a_clip_trims_text_quads_and_their_atlas_coordinates() {
+        let quad = TexQuadInstance {
+            rect: [90.0, 10.0, 20.0, 10.0],
+            uv: [0.0, 0.0, 1.0, 1.0],
+            color: [1.0; 4],
+        };
+        let clip = IRect {
+            x: 0,
+            y: 0,
+            w: 100,
+            h: 40,
+        };
+        let trimmed = clip_quad(quad, Some(&clip)).expect("half visible");
+        assert_eq!(trimmed.rect, [90.0, 10.0, 10.0, 10.0]);
+        assert_eq!(trimmed.uv, [0.0, 0.0, 0.5, 1.0]);
+        let outside = IRect { w: 90, ..clip };
+        assert!(clip_quad(quad, Some(&outside)).is_none());
+        assert_eq!(clip_quad(quad, None).map(|quad| quad.rect), Some(quad.rect));
     }
 }

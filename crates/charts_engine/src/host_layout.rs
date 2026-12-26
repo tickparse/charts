@@ -227,6 +227,8 @@ impl ChartEngine {
         // measured tick sets match what the frame will build.
         self.sync_axis_tick_fonts();
         let content_h = (self.css_height - self.time_axis_height()).max(1.0);
+        // The width negotiation below lays panes out from `pane_h`, so publish it first.
+        self.pane_h = content_h;
         self.layout_panes(content_h);
         let right_visible = self.options.get().right_price_scale.visible;
         let left_visible = self.options.get().left_price_scale.visible;
@@ -375,7 +377,6 @@ impl ChartEngine {
         self.pane_left = left_axis_w;
         self.left_axis_w = left_axis_w;
         self.pane_w = (self.css_width - left_axis_w - axis_w).max(1.0);
-        self.pane_h = content_h;
         self.axis_w = axis_w;
         self.time_scale.set_pixel_ratio(self.frame_pixel_ratios().0);
         self.frame_layout_prepared();

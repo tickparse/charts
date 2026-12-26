@@ -1024,8 +1024,12 @@ snapped coordinate. Countdown rows add 1 px above and below their text (14 px by
 under a price row the timer sits 1.5 px higher so it reads with the price. Intraday bars count
 seconds (`mm:ss`, then `hh:mm:ss`); daily and longer bars show `Xd Xh`, then `Xh 0Xm`.
 The price strip reserves a 1 px border slot, a 3 px tick, 4 px inner padding and 8 px outer padding.
-The time strip adds a 1 px border slot, 3 px tick and 3 px vertical padding per side, rounded
-up to an even height (22 px by default). Time tags use 6 px horizontal padding per side.
+The time strip is the text size plus 8 px above and below, rounded up to an even height (28 px by
+default), with labels centered in it. Time tags sit 3 px inside the strip (22 px high) with 8 px
+horizontal padding, and measure digits as zeros so their width holds while the crosshair moves.
+Tick labels are clipped to the pane width; Canvas2D, GPUI and native use their clip stack and
+WebGPU trims the text quads. Time labels include the time of day below daily bars and seconds below
+minute bars, from the median bar spacing, until the host sets `timeVisible` or `secondsVisible`.
 Axis chips share a 1 CSS px corner radius snapped to at least one whole device pixel. Tick density, collision spacing and drag bounds
 derive from the same metrics. Font, DPR, formatter and minimum-dimension changes invalidate
 measurements, retained labels and layout together.

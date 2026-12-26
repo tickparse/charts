@@ -915,6 +915,8 @@ pub struct AxisFrame {
     /// Time-axis tick x positions (media px, relative to the chart offset) for the
     /// `ticksVisible` stubs; empty while `timeScale.ticksVisible` is off.
     pub time_ticks: Vec<f64>,
+    /// The `labels` that are time-axis tick labels; they are clipped to the pane's width.
+    pub time_labels: std::ops::Range<usize>,
     /// Index (into `separators`) of the hovered pane separator, if any — the host paints the
     /// `layout.panes.separatorHoverColor` band over it (reference pane-separator.ts).
     pub separator_hover: Option<usize>,

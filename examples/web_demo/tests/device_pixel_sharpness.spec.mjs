@@ -136,7 +136,8 @@ test("candles stay one device pixel per bitmap pixel at real fractional device s
         return { left: rect.left, top: rect.top, pane_left: chart.wasm.pane_left() };
       });
       await settle(page);
-      const clip = { x: box.left + box.pane_left + 30, y: box.top + 30, width: 420, height: 220 };
+      // Ends above the attribution logo, which sits over the pane's bottom-left corner.
+      const clip = { x: box.left + box.pane_left + 30, y: box.top + 30, width: 420, height: 190 };
       results.push({ scale, case: "scrolled container", share: blended_ink_share(await composited(cdp, clip)) });
       if (scale < 1) {
         // With no wick or body ink, only the one-device-pixel outline can paint magenta.

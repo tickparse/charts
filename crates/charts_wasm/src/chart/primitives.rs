@@ -948,16 +948,9 @@ impl ChartInner {
             else {
                 continue;
             };
-            const BORDER: f64 = 1.0;
-            const TICK: f64 = 5.0;
-            const PADDING: f64 = 3.0;
-            let width = measure(&text) + 9.0 * 2.0;
-            let height = BORDER + TICK + PADDING + font_size + PADDING;
-            let x = self.pane_left + coordinate;
-            let box_x = (x - width / 2.0).clamp(
-                self.pane_left,
-                (self.pane_left + self.pane_w - width).max(self.pane_left),
-            );
+            let ([box_x, top, width, height], text_y) =
+                self.engine
+                    .time_axis_tag(self.pane_left + coordinate, &text, measure);
             let background = reflect_color(&label, "background_color")
                 .or_else(|| reflect_color(&label, "color"))
                 .unwrap_or(PRIMITIVE_LABEL_BG);
@@ -966,14 +959,14 @@ impl ChartInner {
             self.axis_frame.labels.push(AxisLabel {
                 text,
                 x: box_x + width / 2.0,
-                y: self.pane_h + BORDER + TICK + PADDING + font_size / 2.0,
+                y: text_y,
                 color: text_color,
                 align: AxisTextAlign::Center,
                 midpoint: AxisTextMidpoint::StableTime,
                 font_scale: 1.0,
                 bold: false,
-                background: Some((box_x, self.pane_h, width, height, background)),
-                background_corners: AxisLabelCorners::BOTTOM,
+                background: Some((box_x, top, width, height, background)),
+                background_corners: AxisLabelCorners::ALL,
                 measure_extra: 0.0,
                 attach_group: None,
                 border: None,

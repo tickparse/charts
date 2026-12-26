@@ -2840,7 +2840,7 @@ mod tests {
             .expect("vertical line must contribute its time-axis view");
         assert_eq!(label.color, label_text);
         assert_eq!(label.background.unwrap().4, label_background);
-        assert_eq!(label.background_corners, crate::AxisLabelCorners::BOTTOM);
+        assert_eq!(label.background_corners, crate::AxisLabelCorners::ALL);
     }
 
     #[test]

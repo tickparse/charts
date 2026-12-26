@@ -88,20 +88,28 @@ impl AxisMetrics {
         self.axis / 8.0
     }
 
-    /// Time-strip height: axis text plus the stable 1 px border slot, 3 px tick allowance, and 3 px
-    /// vertical padding on each side, snapped to an even CSS-pixel height (22 CSS px by default).
+    /// Time-strip height: axis text plus 8 px above and below, snapped to an even CSS-pixel
+    /// height (28 CSS px by default).
     pub fn time_strip_height(&self) -> f64 {
-        even_css_px(self.axis + 1.0 + 3.0 + 3.0 + 3.0)
+        even_css_px(self.axis + 16.0)
     }
 
-    /// Vertical center of time-strip text relative to the pane bottom edge: border, tick,
-    /// and padding below the strip's vertical middle.
+    /// Vertical center of time-strip text relative to the pane bottom edge: the middle of the
+    /// strip.
     pub fn time_text_dy(&self) -> f64 {
-        1.0 + 3.0 + 3.0 + self.axis / 2.0
+        self.time_strip_height() / 2.0
     }
 
-    /// Time-tag horizontal padding per side; tags fit the resolved time-strip height.
-    pub const TIME_TAG_PAD_X: f64 = 6.0;
+    /// Gap between a time tag and the pane above it, and below it at the natural strip height.
+    pub const TIME_TAG_INSET: f64 = 3.0;
+
+    /// Time-tag horizontal padding per side.
+    pub const TIME_TAG_PAD_X: f64 = 8.0;
+
+    /// Time-tag height inside the strip (22 CSS px by default).
+    pub fn time_tag_height(&self) -> f64 {
+        self.time_strip_height() - Self::TIME_TAG_INSET * 2.0
+    }
 
     /// Shared corner radius for axis-attached price, time, drawing, alert, and live-value chips.
     pub fn tag_radius_px(dpr: f64) -> f32 {
@@ -166,6 +174,36 @@ impl crate::ChartEngine {
         (self.axis_font_size() + 4.0) * 5.0 / 8.0 * f64::from(max_chars)
     }
 
+    /// Box `[x, y, width, height]` of a time-axis tag centered on `center_x` and kept inside
+    /// the pane, plus the vertical center of its text. Digits are measured as zeros so the box
+    /// does not change width while the crosshair moves between dates.
+    pub fn time_axis_tag(
+        &self,
+        center_x: f64,
+        text: &str,
+        measure: impl Fn(&str) -> f64,
+    ) -> ([f64; 4], f64) {
+        let metrics = self.axis_metrics();
+        let steady: String = text
+            .chars()
+            .map(|c| if c.is_ascii_digit() { '0' } else { c })
+            .collect();
+        let width = AxisMetrics::time_tag_width(measure(&steady));
+        let x = (center_x - width / 2.0).clamp(
+            self.pane_left,
+            (self.pane_left + self.pane_w - width).max(self.pane_left),
+        );
+        (
+            [
+                x,
+                self.pane_h + AxisMetrics::TIME_TAG_INSET,
+                width,
+                metrics.time_tag_height(),
+            ],
+            self.pane_h + metrics.time_text_dy(),
+        )
+    }
+
     /// Resolved countdown text size in CSS px (12 at the default). Hosts measure countdown
     /// strings at this size; countdown advances are never derived by shrinking axis-size
     /// measurements.
@@ -206,14 +244,15 @@ mod tests {
         assert_eq!(metrics.price_tag_height(), 17.0);
         assert_eq!(metrics.crosshair_price_tag_height(), 21.0);
         assert_eq!(metrics.countdown_row_height(), 14.0);
-        // Time strip: 12 + 1 + 3 + 3 + 3 = 22, even-snapped to 22.
-        assert_eq!(metrics.time_strip_height(), 22.0);
-        assert_eq!(metrics.time_text_dy(), 1.0 + 3.0 + 3.0 + 12.0 / 2.0);
+        // Time strip: 12 + 8 + 8, text centered, 22px tags inset 3px.
+        assert_eq!(metrics.time_strip_height(), 28.0);
+        assert_eq!(metrics.time_text_dy(), 14.0);
+        assert_eq!(metrics.time_tag_height(), 22.0);
         // Strip widths: chrome plus text, ceiled, minimum-floored, even-snapped.
         assert_eq!(AxisMetrics::price_strip_width(35.0, 0.0), 52.0);
         assert_eq!(AxisMetrics::price_strip_width(0.0, 64.0), 64.0);
         assert_eq!(AxisMetrics::price_tag_width(35.0), 51.0);
-        assert_eq!(AxisMetrics::time_tag_width(40.0), 52.0);
+        assert_eq!(AxisMetrics::time_tag_width(40.0), 56.0);
         assert_eq!(AxisMetrics::tag_radius_px(0.75), 1.0);
         assert_eq!(AxisMetrics::tag_radius_px(1.25), 1.0);
         assert_eq!(AxisMetrics::tag_radius_px(1.5), 2.0);
@@ -240,7 +279,7 @@ mod tests {
             let metrics = AxisMetrics::new(bad);
             assert_eq!(metrics.axis, 12.0);
             assert_eq!(metrics.countdown, 12.0);
-            assert_eq!(metrics.time_strip_height(), 22.0);
+            assert_eq!(metrics.time_strip_height(), 28.0);
         }
     }
 }

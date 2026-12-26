@@ -798,6 +798,7 @@ impl ChartEngine {
             }
             let disabled = self.time_scale.interaction_disabled();
             let options = self.time_scale.options();
+            out.time_labels.start = out.labels.len();
             let edge_bars = (max_label_width / spacing).round() as i64;
             let last = self.time_scale.points_len() as i64 - 1;
             for mark in visible {
@@ -857,6 +858,7 @@ impl ChartEngine {
                     open_border_side: None,
                 });
             }
+            out.time_labels.end = out.labels.len();
             self.append_native_vertical_line_labels(&mut out.labels, &measure);
             self.append_host_event_lane(&mut out, &measure, include_transient);
         }
@@ -1273,24 +1275,19 @@ impl ChartEngine {
                     &self.month_names,
                     self.axis_time_zone(),
                 );
-                let width = AxisMetrics::time_tag_width(measure(&text, false));
-                let height = metrics.time_strip_height();
-                let chart_x = self.pane_left + x;
-                let box_x = (chart_x - width / 2.0).clamp(
-                    self.pane_left,
-                    (self.pane_left + self.pane_w - width).max(self.pane_left),
-                );
+                let ([box_x, top, width, height], text_y) =
+                    self.time_axis_tag(self.pane_left + x, &text, |text| measure(text, false));
                 out.labels.push(AxisLabel {
                     text,
                     x: box_x + width / 2.0,
-                    y: self.pane_h + metrics.time_text_dy(),
+                    y: text_y,
                     color: drawing_label_text,
                     align: AxisTextAlign::Center,
                     midpoint: AxisTextMidpoint::None,
                     font_scale: AXIS_FONT_SCALE,
                     bold: false,
-                    background: Some((box_x, self.pane_h, width, height, drawing_label_background)),
-                    background_corners: AxisLabelCorners::BOTTOM,
+                    background: Some((box_x, top, width, height, drawing_label_background)),
+                    background_corners: AxisLabelCorners::ALL,
                     measure_extra: 0.0,
                     attach_group: None,
                     border: None,
@@ -1540,24 +1537,19 @@ impl ChartEngine {
                     continue;
                 };
                 let text = self.format_crosshair_ts(time);
-                let width = AxisMetrics::time_tag_width(measure(&text, false));
-                let height = metrics.time_strip_height();
-                let chart_x = self.pane_left + x;
-                let box_x = (chart_x - width / 2.0).clamp(
-                    self.pane_left,
-                    (self.pane_left + self.pane_w - width).max(self.pane_left),
-                );
+                let ([box_x, top, width, height], text_y) =
+                    self.time_axis_tag(self.pane_left + x, &text, |text| measure(text, false));
                 out.labels.push(AxisLabel {
                     text,
                     x: box_x + width / 2.0,
-                    y: self.pane_h + metrics.time_text_dy(),
+                    y: text_y,
                     color: text_color,
                     align: AxisTextAlign::Center,
                     midpoint: AxisTextMidpoint::StableTime,
                     font_scale: AXIS_FONT_SCALE,
                     bold: false,
-                    background: Some((box_x, self.pane_h, width, height, background)),
-                    background_corners: AxisLabelCorners::BOTTOM,
+                    background: Some((box_x, top, width, height, background)),
+                    background_corners: AxisLabelCorners::ALL,
                     measure_extra: 0.0,
                     attach_group: None,
                     border: None,
@@ -1692,7 +1684,6 @@ impl ChartEngine {
         if !self.time_axis_shown() {
             return;
         }
-        let metrics = self.axis_metrics();
         for series in &self.series {
             if !series.visible || series.removed {
                 continue;
@@ -1714,17 +1705,14 @@ impl ChartEngine {
                 if x < 0.0 || x > self.pane_w {
                     continue;
                 }
-                let width = AxisMetrics::time_tag_width(measure(&options.label_text, false));
-                let height = metrics.time_strip_height();
-                let x = self.pane_left + x;
-                let box_x = (x - width / 2.0).clamp(
-                    self.pane_left,
-                    (self.pane_left + self.pane_w - width).max(self.pane_left),
-                );
+                let ([box_x, top, width, height], text_y) =
+                    self.time_axis_tag(self.pane_left + x, &options.label_text, |text| {
+                        measure(text, false)
+                    });
                 labels.push(AxisLabel {
                     text: options.label_text.clone(),
                     x: box_x + width / 2.0,
-                    y: self.pane_h + metrics.time_text_dy(),
+                    y: text_y,
                     color: options.label_text_color.unwrap_or_else(|| {
                         self.axis_label_text_color(options.label_background_color)
                     }),
@@ -1732,14 +1720,8 @@ impl ChartEngine {
                     midpoint: AxisTextMidpoint::None,
                     font_scale: AXIS_FONT_SCALE,
                     bold: false,
-                    background: Some((
-                        box_x,
-                        self.pane_h,
-                        width,
-                        height,
-                        options.label_background_color,
-                    )),
-                    background_corners: AxisLabelCorners::BOTTOM,
+                    background: Some((box_x, top, width, height, options.label_background_color)),
+                    background_corners: AxisLabelCorners::ALL,
                     measure_extra: 0.0,
                     attach_group: None,
                     border: None,
@@ -3171,13 +3153,9 @@ impl ChartEngine {
             // empty area on either side of canonical data. Sequence axes still return `None`.
             if let Some(time) = self.axis_time_key_at_logical(index) {
                 let text = self.format_crosshair_ts(time);
-                let width = AxisMetrics::time_tag_width(measure(&text, false));
-                let height = metrics.time_strip_height();
                 let x = self.pane_left + self.time_scale.index_to_coordinate(index);
-                let box_x = (x - width / 2.0).clamp(
-                    self.pane_left,
-                    (self.pane_left + self.pane_w - width).max(self.pane_left),
-                );
+                let ([box_x, top, width, height], text_y) =
+                    self.time_axis_tag(x, &text, |text| measure(text, false));
                 let (label_bg, label_text) = if trim || reticle {
                     self.theme_primary_colors()
                 } else {
@@ -3188,14 +3166,14 @@ impl ChartEngine {
                 labels.push(AxisLabel {
                     text,
                     x: box_x + width / 2.0,
-                    y: self.pane_h + metrics.time_text_dy(),
+                    y: text_y,
                     color: label_text,
                     align: AxisTextAlign::Center,
                     midpoint: AxisTextMidpoint::StableTime,
                     font_scale: AXIS_FONT_SCALE,
                     bold: false,
-                    background: Some((box_x, self.pane_h, width, height, label_bg)),
-                    background_corners: AxisLabelCorners::BOTTOM,
+                    background: Some((box_x, top, width, height, label_bg)),
+                    background_corners: AxisLabelCorners::ALL,
                     measure_extra: 0.0,
                     attach_group: None,
                     border: None,

@@ -2422,8 +2422,11 @@ pub struct ChartEngine {
     trading_state: trading::TradingState,
     alert_state: alerts::AlertState,
     /// reference `timeScale.timeVisible` — label semantics only: whether axis/crosshair time labels
-    /// include the time of day. Strip reservation is [`Self::time_axis_visible`].
+    /// include the time of day. Strip reservation is [`Self::time_axis_visible`]. Follows the bar
+    /// spacing (hidden from daily bars up) until the host sets it.
     pub time_visible: bool,
+    time_visible_chosen: bool,
+    seconds_visible_chosen: bool,
     /// reference `timeScale.visible` (default true): reserve and paint the whole time-axis strip.
     /// When false the strip collapses to zero height and its labels/ticks/border vanish.
     pub time_axis_visible: bool,
@@ -2441,7 +2444,7 @@ pub struct ChartEngine {
     /// `separatorHoverColor` handle); `None` paints nothing. Mirrored into the axis frame.
     pub separator_hover: Option<usize>,
     /// reference `timeScale.secondsVisible` — include seconds in axis/crosshair time labels when
-    /// `time_visible` is set. Defaults to false (reference default).
+    /// `time_visible` is set. On for sub-minute bars until the host sets it.
     pub seconds_visible: bool,
     /// IANA display time zone. Canonical data and public timestamps remain UTC.
     time_zone: ChartTimeZone,
@@ -2527,7 +2530,7 @@ pub struct ChartEngine {
     synced_first_time: Option<i64>,
     /// Every bar sits at 00:00 UTC, so the axis holds calendar dates and ignores the display zone.
     date_only_axis: bool,
-    /// `localization.dateFormat` (default `ddd MMM dd, yyyy`): drives the crosshair time label.
+    /// `localization.dateFormat` (default `dd MMM 'yy`): drives the crosshair time label.
     pub date_format: String,
     /// Hour convention (`24-hours` or `12-hours`) for time-scale ticks, crosshair time readouts,
     /// tooltips, and host clocks.
@@ -2762,6 +2765,8 @@ impl ChartEngine {
             trading_state: trading::TradingState::default(),
             alert_state: alerts::AlertState::default(),
             time_visible: true,
+            time_visible_chosen: false,
+            seconds_visible_chosen: false,
             time_axis_visible: true,
             time_ticks_visible: false,
             time_axis_minimum_height: 0.0,
@@ -3838,7 +3843,7 @@ impl ChartEngine {
         &self.date_format
     }
 
-    /// `localization.dateFormat` (default `ddd MMM dd, yyyy`): the pattern driving the
+    /// `localization.dateFormat` (default `dd MMM 'yy`): the pattern driving the
     /// crosshair time label. Ignored while a host `timeFormatter` is installed.
     pub fn set_date_format(&mut self, pattern: &str) {
         if self.date_format == pattern {
@@ -7054,6 +7059,7 @@ impl ChartEngine {
     /// reference `timeScale.timeVisible`: show the time of day in axis/crosshair labels.
     pub fn set_time_visible(&mut self, visible: bool) {
         self.time_visible = visible;
+        self.time_visible_chosen = true;
         self.invalidate_frame_scene();
     }
 
@@ -7161,6 +7167,7 @@ impl ChartEngine {
     /// reference `timeScale.secondsVisible`: include seconds when `time_visible` is set.
     pub fn set_seconds_visible(&mut self, visible: bool) {
         self.seconds_visible = visible;
+        self.seconds_visible_chosen = true;
         self.invalidate_frame_scene();
     }
 
@@ -8291,6 +8298,22 @@ impl ChartEngine {
         }
     }
 
+    /// Labels carry the time of day below daily bars and seconds below minute bars, unless the
+    /// host chose either flag.
+    fn follow_bar_spacing_time_of_day(&mut self) {
+        let times = self.data.merged_times();
+        if times.is_empty() {
+            return;
+        }
+        let interval = frame::median_bar_interval(times);
+        if !self.time_visible_chosen {
+            self.time_visible = interval.map_or(!self.date_only_axis, |span| span < 86_400.0);
+        }
+        if !self.seconds_visible_chosen {
+            self.seconds_visible = interval.is_some_and(|span| span < 60.0);
+        }
+    }
+
     fn sync_time_points(&mut self) {
         // `coordinate_to_float_index(x)` returns the cell-boundary coordinate `logical - 0.5`
         // (so `.ceil()` maps `[L - 0.5, L + 0.5)` to bar `L`); adding 0.5 recovers the exact
@@ -8461,6 +8484,9 @@ impl ChartEngine {
             self.synced_past_time_projection_revision = self.past_time_projection_revision;
             self.synced_last_time = tick_times.last().copied();
             self.synced_first_time = tick_times.first().copied();
+        }
+        if time_points_changed && !has_sequence_axis {
+            self.follow_bar_spacing_time_of_day();
         }
         // Future projection points are labels only. Keeping the core point count at canonical data
         // length preserves fit-content, scrolling clamps, base-index semantics and whitespace data.

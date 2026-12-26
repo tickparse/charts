@@ -8,7 +8,7 @@ import { PNG } from "pngjs";
 
 const LABEL = [247, 82, 95]; // #f7525f — the deterministic final DOWN bar's label color
 const CHIP = LABEL; // the title chip shares the main label color by default
-const BORDER = [51, 51, 51]; // #333333 - dark axis border (`--border-primary`)
+const BORDER = [31, 30, 30]; // #1f1e1e - dark axis border
 const ROW = 17; // 12px axis text + 2.5px padding on each side
 const ROW_CD = 14; // 10px countdown text + 2*2 padding
 
@@ -404,23 +404,21 @@ test("crosshair price and time glyphs stay centered in their label boxes", async
   // shares the configured label fill. Isolate the price-text portion when checking centering.
   expect(price_label.left).toBeLessThan(price_text_left);
   const price_text_label = { ...price_label, left: price_text_left };
-  expect(time_label.top).toBe(Math.round(geometry.pane_h * geometry.dpr) + border_w);
+  // The time tag is a chip inset 3 CSS px below the pane, clear of the axis border.
+  const pane_bottom = Math.round(geometry.pane_h * geometry.dpr);
+  expect(Math.abs(time_label.top - (geometry.pane_h + 3) * geometry.dpr)).toBeLessThanOrEqual(1);
   expect(near(px(shot, price_text_left - border_w, price_label.top + 3), BORDER)).toBe(true);
-  expect(near(px(shot, Math.floor((time_label.left + time_label.right) / 2), time_label.top - border_w), BORDER)).toBe(true);
+  expect(near(px(shot, Math.floor((time_label.left + time_label.right) / 2), pane_bottom), BORDER)).toBe(true);
   expect_white_ink_centered(shot, price_text_label, 2);
-  // The compact time box includes border + 3px tick space above the text body. Its glyph is
-  // therefore deliberately below the full box center rather than incorrectly centered in it
-  // (1px border + 3px tick + 3px pad above vs 3px pad below the 12px body centers ink 2px low).
-  // Measure digit-only ink so the result does not depend on the hovered date: the trailing
-  // HH:MM run has no descenders, unlike month names such as "Sep". The digit-only price text
-  // in the same font is the reference, which cancels the font's cap-versus-em asymmetry.
+  // Both chips center their text. Measure digit-only ink so the result does not depend on the
+  // hovered date: the trailing HH:MM run has no descenders, unlike month names such as "Sep".
+  // The digit-only price text in the same font is the reference, which cancels the font's
+  // cap-versus-em asymmetry.
   const box_center = (box) => (box.top + box.bottom - 1) / 2;
   const time_digits = { ...time_label, left: time_label.right - Math.round((time_label.right - time_label.left) * 0.3) };
   const price_digit_offset = white_ink_center(shot, price_text_label) - box_center(price_label);
   const time_digit_offset = white_ink_center(shot, time_digits) - box_center(time_label);
-  const time_body_shift = time_digit_offset - price_digit_offset;
-  expect(time_body_shift).toBeGreaterThanOrEqual(1.5);
-  expect(time_body_shift).toBeLessThanOrEqual(4);
+  expect(Math.abs(time_digit_offset - price_digit_offset)).toBeLessThanOrEqual(1.5);
   await context.close();
 });
 

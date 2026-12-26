@@ -2302,7 +2302,7 @@ export interface localization_options {
    * Date formatting string. Can contain `yyyy`, `yy`, `qq` (quarter `Q1`–`Q4`), `MMMM`, `MMM`,
    * `MM`, `M`, `ddd` (localized short weekday name), `dd`, and `d` tokens (with `'…'` quoted
    * literals) which will be replaced with the corresponding date's value. Ignored when
-   * `time_formatter` is specified (default `'ddd MMM dd, yyyy'`).
+   * `time_formatter` is specified (default `"dd MMM 'yy"`).
    */
   date_format?: string;
   /** Format any non-percentage price label (axis ticks, last-value badge, crosshair, price lines). */

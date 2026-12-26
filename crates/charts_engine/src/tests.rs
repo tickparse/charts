@@ -4441,10 +4441,10 @@ fn date_format_drives_the_crosshair_time_label() {
         .unwrap();
     chart.time_scale.set_width(800.0);
     chart.fit_content();
-    // Engine default `ddd MMM dd, yyyy`
+    // Engine default `dd MMM 'yy`
     assert_eq!(
         crosshair_time_label(&mut chart, ts).as_deref(),
-        Some("Mon Jun 25, 2018")
+        Some("25 Jun '18")
     );
     chart.set_date_format("yyyy-MM-dd");
     assert_eq!(
@@ -4521,8 +4521,8 @@ fn day_of_week_quarter_and_twelve_hour_formats_drive_axis_crosshair_and_clock() 
 
     // Defaults remain unchanged.
     assert_eq!(chart.time_hours_format(), TimeHoursFormat::TwentyFourHours);
-    assert_eq!(chart.date_format(), "ddd MMM dd, yyyy");
-    assert_eq!(SUPPORTED_DATE_FORMATS.len(), 19);
+    assert_eq!(chart.date_format(), "dd MMM 'yy");
+    assert_eq!(SUPPORTED_DATE_FORMATS.len(), 20);
 
     // Built-in patterns include weekday (`ddd`) directly — no separate toggle needed.
     chart.set_date_format("ddd dd/MM/yy");
@@ -5976,16 +5976,16 @@ fn time_axis_options_height_floor_visibility_collapse_and_char_length() {
     let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
     install_bars(&mut chart, 200);
 
-    // reference chart-widget.ts `Math.max(optimalHeight(), minimumHeight)`: the auto 22px
-    // strip (axis 12 + 1 border + 3 tick + 3 + 3 padding, even-snapped) is floored at
-    // `minimumHeight`; `visible:false` collapses it to zero.
-    assert_eq!(chart.time_axis_height(), 22.0);
+    // reference chart-widget.ts `Math.max(optimalHeight(), minimumHeight)`: the auto 28px
+    // strip (axis 12 + 8 + 8, even-snapped) is floored at `minimumHeight`; `visible:false`
+    // collapses it to zero.
+    assert_eq!(chart.time_axis_height(), 28.0);
     chart.set_time_axis_minimum_height(40.0);
     assert_eq!(chart.time_axis_height(), 40.0);
     chart.set_time_axis_minimum_height(10.0);
     assert_eq!(
         chart.time_axis_height(),
-        22.0,
+        28.0,
         "floor never shrinks the auto height"
     );
     chart.set_time_axis_visible(false);
@@ -5995,15 +5995,15 @@ fn time_axis_options_height_floor_visibility_collapse_and_char_length() {
         "hidden strip reserves nothing"
     );
     chart.set_time_axis_visible(true);
-    assert_eq!(chart.time_axis_height(), 22.0);
+    assert_eq!(chart.time_axis_height(), 28.0);
     // Invalid heights are ignored (NaN / negative keep the current value).
     chart.set_time_axis_minimum_height(f64::NAN);
     chart.set_time_axis_minimum_height(-5.0);
-    assert_eq!(chart.time_axis_height(), 22.0);
+    assert_eq!(chart.time_axis_height(), 28.0);
 
     // `timeVisible` stays label semantics only: it never reserves the strip.
     chart.set_time_visible(false);
-    assert_eq!(chart.time_axis_height(), 22.0);
+    assert_eq!(chart.time_axis_height(), 28.0);
     chart.set_time_visible(true);
 
     // tickMarkMaxCharacterLength widens/narrows the mark spacing; 0 restores the
@@ -13875,9 +13875,112 @@ fn date_only_bars_keep_their_date_in_zones_behind_utc() {
     chart
         .set_series_data(0, &days, &values, &values, &values, &values)
         .unwrap();
-    assert!(chart.format_crosshair_ts(1_704_153_600).contains("Jan 02"));
+    assert!(chart.format_crosshair_ts(1_704_153_600).contains("02 Jan"));
 
     // An intraday bar makes the axis instants again, shown in the chart's zone.
     assert!(chart.update_series_bar(0, 1_704_330_000.0, [3.0; 4]));
-    assert!(chart.format_crosshair_ts(1_704_153_600).contains("Jan 01"));
+    assert!(chart.format_crosshair_ts(1_704_153_600).contains("01 Jan"));
+}
+
+#[test]
+fn time_axis_matches_the_reference_geometry() {
+    let day = 1_782_345_600.0; // 2026-06-25T00:00:00Z
+    let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+    let times = [day, day + 86_400.0, day + 172_800.0];
+    let values = [10.0; 3];
+    chart
+        .set_series_data(0, &times, &values, &values, &values, &values)
+        .unwrap();
+    chart.time_scale.set_width(800.0);
+    chart.fit_content();
+    assert_eq!(chart.time_axis_height(), 28.0);
+
+    let x = chart.time_to_coordinate(day).unwrap();
+    chart.crosshair = Some((x, 10.0));
+    let axis = chart.build_axis_frame(
+        80.0,
+        |text, _| text.len() as f64 * 7.0,
+        |text, _| text.len() as f64 * 6.0,
+    );
+    let tag = axis
+        .labels
+        .iter()
+        .find(|label| label.midpoint == AxisTextMidpoint::StableTime)
+        .expect("crosshair time tag");
+    // Daily bars carry no time of day, and the date reads `25 Jun '26`.
+    assert_eq!(tag.text, "25 Jun '26");
+    assert_eq!(tag.background_corners, AxisLabelCorners::ALL);
+    let (_, top, width, height, _) = tag.background.expect("boxed time tag");
+    assert_eq!(
+        (top, height, width),
+        (chart.pane_h + 3.0, 22.0, 10.0 * 7.0 + 16.0)
+    );
+    assert_eq!(tag.y, chart.pane_h + 14.0);
+}
+
+#[test]
+fn time_of_day_follows_the_bar_times_until_the_host_chooses() {
+    let day = 1_782_345_600.0; // 2026-06-25T00:00:00Z
+    let load = |offsets: [f64; 2]| {
+        let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+        let times = offsets.map(|offset| day + offset);
+        let values = [10.0; 2];
+        chart
+            .set_series_data(0, &times, &values, &values, &values, &values)
+            .unwrap();
+        chart
+    };
+    let second_bar =
+        |chart: &ChartEngine, offset: f64| chart.format_crosshair_ts((day + offset) as i64);
+    assert_eq!(second_bar(&load([0.0, 86_400.0]), 86_400.0), "26 Jun '26");
+    assert_eq!(
+        second_bar(&load([0.0, 3_600.0]), 3_600.0),
+        "25 Jun '26   01:00"
+    );
+    let mut seconds = load([0.0, 5.0]);
+    assert_eq!(second_bar(&seconds, 5.0), "25 Jun '26   00:00:05");
+    seconds.set_seconds_visible(false);
+    assert_eq!(second_bar(&seconds, 5.0), "25 Jun '26   00:00");
+}
+
+#[test]
+fn time_labels_are_clipped_to_the_pane_width() {
+    use charts_render::draw_list::Prim;
+
+    let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+    install_bars(&mut chart, 200);
+    let axis = chart.build_axis_frame(
+        80.0,
+        |text, _| text.len() as f64 * 7.0,
+        |text, _| text.len() as f64 * 6.0,
+    );
+    let mut prims = Vec::new();
+    chart.build_axis_primitives_into(&axis, &mut prims);
+    let push = prims
+        .iter()
+        .position(|prim| matches!(prim, Prim::PushClip { .. }))
+        .expect("clip before the time labels");
+    let pop = prims
+        .iter()
+        .position(|prim| matches!(prim, Prim::PopClip))
+        .expect("balanced clip");
+    let Prim::PushClip { rect } = &prims[push] else {
+        unreachable!()
+    };
+    assert_eq!(f64::from(rect.x), chart.pane_left);
+    assert_eq!(f64::from(rect.w), chart.pane_w.round());
+    assert_eq!(f64::from(rect.y), chart.pane_h.round());
+    let clipped: Vec<_> = prims[push + 1..pop]
+        .iter()
+        .filter_map(|prim| match prim {
+            Prim::Text { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    let expected: Vec<_> = axis.labels[axis.time_labels.clone()]
+        .iter()
+        .map(|label| label.text.as_str())
+        .collect();
+    assert!(!expected.is_empty());
+    assert_eq!(clipped, expected);
 }

@@ -19501,13 +19501,13 @@ fn boxed_axis_labels_select_the_axis_facing_corners() {
         .iter()
         .find(|l| l.midpoint == AxisTextMidpoint::StableTime)
         .expect("crosshair time label");
-    assert_eq!(time.background_corners, AxisLabelCorners::BOTTOM);
+    assert_eq!(time.background_corners, AxisLabelCorners::ALL);
     assert_eq!(time.color, Color::rgb(0, 0, 0));
     let (_, time_y, _, time_h, _) = time.background.expect("boxed time label");
-    assert_eq!(time_y, chart.pane_h);
-    // Shared time strip: axis 12 + 1 border + 3 tick + 3 + 3 padding = 22.
+    // A 22px tag inset 3px in the 28px time strip, text centered in the strip.
+    assert_eq!(time_y, chart.pane_h + 3.0);
     assert_eq!(time_h, 22.0);
-    assert_eq!(time.y, chart.pane_h + 1.0 + 3.0 + 3.0 + 12.0 / 2.0);
+    assert_eq!(time.y, chart.pane_h + 14.0);
     chart.crosshair = None;
 
     // Cluster: only the outer axis-facing corners round; internal boundaries stay sharp.
@@ -19646,12 +19646,12 @@ fn boxed_labels_begin_beyond_the_axis_border_at_every_dpr() {
             "price label must start after the border at dpr {dpr}"
         );
 
-        let time_border = (chart.pane_h * dpr).round() as i32;
+        let time_tag_top = ((chart.pane_h + 3.0) * dpr).round() as f32;
         assert!(
             primitives.iter().any(|primitive| matches!(
                 primitive,
                 Prim::RoundRect { y, fill, .. }
-                    if *y == (time_border + border_w) as f32 && *fill == CROSSHAIR_LABEL_BG
+                    if *y == time_tag_top && *fill == CROSSHAIR_LABEL_BG
             )),
             "time label must start below the border at dpr {dpr}"
         );
@@ -19879,7 +19879,7 @@ fn compact_axis_fixture_strips_and_tags_share_metrics_across_dpr() {
             |t, _bold| t.len() as f64 * 6.0,
         );
         chart.build_frame();
-        assert_eq!(chart.time_axis_height(), 22.0);
+        assert_eq!(chart.time_axis_height(), 28.0);
         assert_eq!(chart.axis_w % 2.0, 0.0, "price strip stays even-snapped");
         let labels = chart
             .build_axis_frame(
@@ -19930,15 +19930,15 @@ fn compact_axis_fixture_strips_and_tags_share_metrics_across_dpr() {
         .expect("countdown tag");
     let (_, _, _, countdown_h, _) = countdown.background.expect("boxed countdown");
     assert_eq!(countdown_h, 14.0);
-    // Time-side tags fit the 22px strip with 6px padding per side.
+    // Time-side tags are 22px boxes inset in the strip with 8px padding per side.
     for label in labels_dpr1.iter().filter(|l| {
         l.background.is_some()
             && (l.midpoint == AxisTextMidpoint::StableTime || l.midpoint == AxisTextMidpoint::None)
     }) {
         let (_, y, w, h, _) = label.background.expect("boxed time tag");
-        assert_eq!(y, chart_dpr1.pane_h);
+        assert_eq!(y, chart_dpr1.pane_h + 3.0);
         assert_eq!(h, 22.0);
-        assert_eq!(w, label.text.len() as f64 * 7.0 + 12.0);
+        assert_eq!(w, label.text.len() as f64 * 7.0 + 16.0);
     }
     // Crosshair price + time tags render together with live-price and countdown.
     assert!(labels_dpr1.iter().any(|l| l.text == "12.50"));

@@ -140,7 +140,7 @@ test("demo chrome and controls follow the chart theme", async ({ page }) => {
   const theme_state = () => page.evaluate(() => ({
     root: document.documentElement.dataset.theme,
     control: document.getElementById("theme_select").value,
-    surface: getComputedStyle(document.documentElement).getPropertyValue("--surface-primary").trim(),
+    surface: getComputedStyle(document.documentElement).getPropertyValue("--surface").trim(),
     header: getComputedStyle(document.getElementById("bar")).backgroundColor,
     chart: window.__chart.options().layout.background.color,
     axis_text: window.__chart.options().layout.textColor,
@@ -156,15 +156,15 @@ test("demo chrome and controls follow the chart theme", async ({ page }) => {
   expect(await theme_state()).toEqual({
     root: "dark",
     control: "dark",
-    surface: "#141414",
-    header: "rgb(20, 20, 20)",
-    chart: "#141414",
-    axis_text: "#eeeeee",
-    axis_border: "#333333",
-    grid: "#333333",
-    border_control: "#333333",
-    crosshair_control: "#444444",
-    crosshair_label_control: "#2e2e2e",
+    surface: "#111010",
+    header: "rgb(17, 16, 16)",
+    chart: "#111010",
+    axis_text: "#ffffff",
+    axis_border: "#1f1e1e",
+    grid: "#242323",
+    border_control: "#1f1e1e",
+    crosshair_control: "#292828",
+    crosshair_label_control: "#2e2d2d",
     bullish: "#089981",
     bearish: "#f7525f",
   });
@@ -175,15 +175,15 @@ test("demo chrome and controls follow the chart theme", async ({ page }) => {
   expect(await theme_state()).toEqual({
     root: "light",
     control: "light",
-    surface: "#ffffff",
-    header: "rgb(255, 255, 255)",
-    chart: "#ffffff",
-    axis_text: "#222222",
-    axis_border: "#c3c3c3",
-    grid: "#c3c3c3",
-    border_control: "#c3c3c3",
-    crosshair_control: "#9b9b9b",
-    crosshair_label_control: "#0b110d",
+    surface: "#fefefe",
+    header: "rgb(254, 254, 254)",
+    chart: "#fefefe",
+    axis_text: "#111010",
+    axis_border: "#f3f3f3",
+    grid: "#eaeaea",
+    border_control: "#f3f3f3",
+    crosshair_control: "#dbdbdb",
+    crosshair_label_control: "#111010",
     bullish: "#089981",
     bearish: "#f7525f",
   });
@@ -194,35 +194,25 @@ test("portable design tokens and disabled controls match the brand contract", as
   await wait_grid(page);
 
   const brand_tokens = [
-    "surface-primary", "surface-secondary", "page-background",
-    "border-width", "border-primary", "border-primary-hover", "border-secondary", "border-secondary-hover",
-    "text-primary", "text-secondary", "text-tertiary", "text-dim", "text-inverse",
-    "text-positive", "text-negative", "text-danger", "text-warning",
-    "hover-bg", "active-bg", "hover-bg-secondary", "active-bg-secondary", "disabled-bg",
-    "primary", "primary-hover", "primary-active", "primary-disabled", "primary-disabled-foreground", "primary-subtle",
-    "ring-primary", "danger", "danger-hover", "danger-disabled", "danger-disabled-foreground", "danger-ring",
-    "danger-foreground", "warning", "warning-hover", "warning-foreground", "warning-subtle",
-    "button-inverse-bg", "button-inverse-text", "button-inverse-hover",
-    "tone-stone", "tone-blue", "tone-gold", "tone-violet",
+    "surface", "surface-border", "surface-subtle", "surface-subtle-border",
+    "component-bg", "component-border",
+    "text-primary", "text-secondary", "text-muted", "text-subtle", "text-inverse",
+    "text-positive", "text-negative",
+    "border-subtle", "border-default", "border-strong", "border-stronger",
+    "btn-inverse-bg", "btn-inverse-fg", "btn-secondary-bg", "btn-secondary-fg",
+    "btn-outline-bg", "btn-outline-border",
+    "primary", "primary-hover", "primary-active", "primary-fg",
     "positive", "positive-subtle", "negative", "negative-subtle",
-    "radius-xs", "radius-sm", "radius-df", "radius-full",
-    "font-sans", "font-mono", "font-numeric",
+    "tooltip-bg", "tooltip-fg", "input-bg", "input-border", "menu-bg",
+    "radius-small", "radius-default", "radius-medium", "radius-large", "radius-full",
+    "sans", "mono",
   ];
-  // Legacy tokens that the design system explicitly forbids or retired.
+  // Names from the previous design system must not come back.
   const retired = [
-    "surface", "surface-backdrop", "surface-popover", "surface-control",
-    "border", "border-subtle", "border-divider", "border-divider-hover", "border-divider-strong",
-    "text-muted", "text-default",
-    "hover-bg-subtle",
-    "accent", "accent-hover", "accent-active", "accent-disabled", "accent-disabled-foreground", "accent-subtle",
-    "primary-foreground",
-    "buy", "sell", "buy-subtle", "sell-subtle", "book-bid-fill", "book-ask-fill", "book-fill-text",
-    "bullish", "bearish", "buy-bubble", "sell-bubble", "order-book-negative", "crosshair",
-    "radius-small", "radius-compact", "radius-default", "radius-medium", "radius-large",
-    "radius-md", "radius-lg", "radius-xl", "radius-2xl", "radius-circle",
-    "ring", "shadow-1", "shadow-dialog",
-    "font-weight-normal", "font-weight-emphasis", "font-weight-strong",
-    "font-feature-tabular-numerals",
+    "surface-primary", "surface-secondary", "page-background",
+    "border-primary", "border-primary-hover", "border-secondary", "border-secondary-hover",
+    "button-inverse-bg", "button-inverse-text", "button-inverse-hover",
+    "primary-foreground", "radius-df", "font-sans", "font-mono", "font-numeric",
   ];
   const tokens = () => page.evaluate((names) => {
     const style = getComputedStyle(document.documentElement);
@@ -232,36 +222,29 @@ test("portable design tokens and disabled controls match the brand contract", as
   const dark = await tokens();
   expect(Object.values(dark).every(Boolean)).toBe(true);
   expect(dark).toMatchObject({
-    "surface-primary": "#141414", "surface-secondary": "#2e2e2e", "page-background": "#0b0b0b",
-    "border-primary": "#333333", "border-primary-hover": "#444444", "border-secondary": "#555555", "border-secondary-hover": "#666666",
-    "hover-bg": "#272727", "active-bg": "#2e2e2e", "hover-bg-secondary": "#3b3b3b", "active-bg-secondary": "#444444",
-    "disabled-bg": "#1e1e1e", "border-width": "1px",
-    "text-primary": "#eeeeee", "text-secondary": "#b5b5b5", "text-tertiary": "#5c5c5c", "text-dim": "#8c8c8c",
-    "text-positive": "#089981", "text-negative": "#f7525f", "text-danger": "#f7525f", "text-warning": "#ffb86a",
-    primary: "#2563eb", "primary-active": "#0050b2", "ring-primary": "#2563eb",
-    positive: "#089981", negative: "#f7525f", "warning-hover": "#ff7b1f",
-    "button-inverse-bg": "#ffffff", "button-inverse-text": "#000000", "button-inverse-hover": "#eeeeee",
-    "tone-stone": "#858582", "tone-blue": "#68a5df", "tone-gold": "#d4a65a", "tone-violet": "#b48ae6",
-    "radius-df": "4px", "radius-full": "9999px",
+    surface: "#111010", "surface-subtle": "#1f1e1e",
+    "text-primary": "#ffffff", "text-inverse": "#111010",
+    "border-default": "rgba(255, 255, 255, 0.10)",
+    "btn-inverse-bg": "#eaeae6", "btn-inverse-fg": "#111010",
+    primary: "#2563eb", "primary-active": "#0050b2",
+    positive: "#089981", negative: "#f7525f",
+    "tooltip-bg": "#e8e8e8", "tooltip-fg": "#111010",
+    "radius-default": "6px", "radius-full": "99px",
   });
-  expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--highlight-border").trim().toLowerCase())).toBe("#000000");
 
   await page.click('#tool_rail [data-panel-target="appearance"]');
   await page.selectOption("#theme_select", "light");
   const light = await tokens();
   expect(Object.values(light).every(Boolean)).toBe(true);
   expect(light).toMatchObject({
-    "surface-primary": "#ffffff", "surface-secondary": "#f5f5f5", "page-background": "#f5f5f5",
-    "border-primary": "#c3c3c3", "border-primary-hover": "#9b9b9b", "border-secondary": "#c3c3c3", "border-secondary-hover": "#a3a3a3",
-    "hover-bg": "#f2f2f2", "active-bg": "#ebebeb", "hover-bg-secondary": "#e8e8e8", "active-bg-secondary": "#dedede",
-    "disabled-bg": "#f0f0f0", "border-width": "1px",
-    "text-primary": "#222222", "text-secondary": "#646465", "text-tertiary": "#b8b8b8", "text-dim": "#808080",
-    "text-positive": "#089981", "text-negative": "#f7525f", "text-danger": "#f7525f", "text-warning": "#ff6900",
-    primary: "#2563eb", "primary-active": "#0050b2", "ring-primary": "#2563eb",
-    positive: "#089981", negative: "#f7525f", "warning-hover": "#e05c00",
-    "button-inverse-bg": "#0b110d", "button-inverse-text": "#ffffff", "button-inverse-hover": "#252d2b",
-    "tone-stone": "#6b6b68", "tone-blue": "#1f6fc1", "tone-gold": "#9a6200", "tone-violet": "#7a3fc4",
-    "radius-df": "4px", "radius-full": "9999px",
+    surface: "#fefefe", "surface-subtle": "#f3f3f3",
+    "text-primary": "#111010", "text-inverse": "#fefefe",
+    "border-default": "#dbdbdb",
+    "btn-inverse-bg": "#111010", "btn-inverse-fg": "#ffffff",
+    primary: "#2563eb", "primary-active": "#0050b2",
+    positive: "#089981", negative: "#f7525f",
+    "tooltip-bg": "#3b3a3a", "tooltip-fg": "#ffffff",
+    "radius-default": "6px", "radius-full": "99px",
   });
   const stale = await page.evaluate((names) => {
     const style = getComputedStyle(document.documentElement);
@@ -272,7 +255,7 @@ test("portable design tokens and disabled controls match the brand contract", as
   await page.evaluate(() => {
     const button = document.createElement("button");
     button.id = "disabled_brand_button";
-    button.className = "button button-secondary";
+    button.className = "btn btn-secondary";
     button.disabled = true;
     button.textContent = "Disabled";
     document.body.append(button);
@@ -459,14 +442,14 @@ test("demo theme persists across reloads while runtime fixtures stay determinist
   await wait_grid(page);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await expect(page.locator("#theme_select")).toHaveValue("light");
-  expect(await page.evaluate(() => window.__chart.options().layout.background.color)).toBe("#ffffff");
+  expect(await page.evaluate(() => window.__chart.options().layout.background.color)).toBe("#fefefe");
 
   await page.click('#tool_rail [data-panel-target="appearance"]');
   await page.selectOption("#theme_select", "dark");
   await page.reload();
   await wait_grid(page);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  expect(await page.evaluate(() => window.__chart.options().layout.background.color)).toBe("#141414");
+  expect(await page.evaluate(() => window.__chart.options().layout.background.color)).toBe("#111010");
 
   await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d&forceFallbackAdapter=1");
   await page.waitForFunction(() => window.__chart?.backend?.() !== undefined);
@@ -600,7 +583,7 @@ test("split dividers follow the axis border token (theme and explicit changes)",
   await page.selectOption("#theme_select", "light");
   await wait_grid(page);
   const light_border = await border_hex();
-  expect(light_border.toLowerCase()).toBe("#c3c3c3");
+  expect(light_border.toLowerCase()).toBe("#f3f3f3");
   expect(await divider_rgb()).toBe(to_rgb(light_border));
 
   // An explicit axis border change re-resolves the divider too.

@@ -1,4 +1,4 @@
-//! Time-axis label formatting and crosshair date-time formatting (`ddd MMM dd, yyyy` default).
+//! Time-axis label formatting and crosshair date-time formatting (`dd MMM 'yy` default).
 //!
 //! The date-format pattern language is tokenized here (`localization.dateFormat`):
 //! `d`/`dd` day of month, `ddd` short weekday name, `M`/`MM`/`MMM`/`MMMM` month, `qq` quarter
@@ -256,11 +256,12 @@ pub const fn weekday_initials(language: ChartLanguage) -> [&'static str; 7] {
     }
 }
 
-/// The default `localization.dateFormat` (`Mon Sep 29, 1997`).
-pub const DEFAULT_DATE_FORMAT: &str = "ddd MMM dd, yyyy";
+/// The default `localization.dateFormat` (`29 Sep '97`).
+pub const DEFAULT_DATE_FORMAT: &str = "dd MMM 'yy";
 
 /// Built-in date-format patterns offered for time-scale crosshair and anchor labels.
 pub const SUPPORTED_DATE_FORMATS: &[&str] = &[
+    DEFAULT_DATE_FORMAT,
     "ddd qq 'yy",
     "ddd qq yyyy",
     "ddd dd MMM 'yy",
@@ -695,7 +696,7 @@ fn format_date_pattern_parts(
     out
 }
 
-/// Crosshair time label: the default `ddd MMM dd, yyyy` date format, plus `HH:MM` when the
+/// Crosshair time label: the default `dd MMM 'yy` date format, plus `HH:MM` when the
 /// time is visible.
 pub fn format_crosshair_time(ts: i64, time_visible: bool, seconds_visible: bool) -> String {
     format_crosshair_time_with(
@@ -847,14 +848,11 @@ mod tests {
 
     #[test]
     fn crosshair_format() {
-        assert_eq!(format_crosshair_time(TS, false, false), "Mon Jun 25, 2018");
-        assert_eq!(
-            format_crosshair_time(TS, true, false),
-            "Mon Jun 25, 2018   14:30"
-        );
+        assert_eq!(format_crosshair_time(TS, false, false), "25 Jun '18");
+        assert_eq!(format_crosshair_time(TS, true, false), "25 Jun '18   14:30");
         assert_eq!(
             format_crosshair_time(TS, true, true),
-            "Mon Jun 25, 2018   14:30:45"
+            "25 Jun '18   14:30:45"
         );
     }
 
@@ -965,6 +963,7 @@ mod tests {
             (1997, 9, 29)
         );
         let expected = [
+            ("dd MMM 'yy", "29 Sep '97"),
             ("ddd qq 'yy", "Mon Q3 '97"),
             ("ddd qq yyyy", "Mon Q3 1997"),
             ("ddd dd MMM 'yy", "Mon 29 Sep '97"),
@@ -995,7 +994,9 @@ mod tests {
                 expected_text,
                 "{pattern}"
             );
-            let without_weekday = pattern.strip_prefix("ddd ").unwrap();
+            let Some(without_weekday) = pattern.strip_prefix("ddd ") else {
+                continue;
+            };
             let expected_no_weekday = expected_text.strip_prefix("Mon ").unwrap();
             assert_eq!(
                 format_date_preset_sample(without_weekday, english_months(), english_weekdays()),

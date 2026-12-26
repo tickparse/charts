@@ -231,12 +231,23 @@ impl ChartEngine {
                 italic: false,
             });
         };
-        for label in axis_frame
-            .labels
-            .iter()
-            .filter(|label| label.background.is_none())
-        {
-            append_text(label, output);
+        let clip_top = (pane_h * dpr).round();
+        let time_clip = IRect {
+            x: (pane_left * dpr).round() as i32,
+            y: clip_top as i32,
+            w: (pane_w * dpr).round() as i32,
+            h: ((self.css_height * dpr).round() - clip_top).max(0.0) as i32,
+        };
+        for (index, label) in axis_frame.labels.iter().enumerate() {
+            if index == axis_frame.time_labels.start && !axis_frame.time_labels.is_empty() {
+                output.push(Prim::PushClip { rect: time_clip });
+            }
+            if label.background.is_none() {
+                append_text(label, output);
+            }
+            if index + 1 == axis_frame.time_labels.end && !axis_frame.time_labels.is_empty() {
+                output.push(Prim::PopClip);
+            }
         }
         for label in &axis_frame.rotated_labels {
             output.push(Prim::RotatedText {

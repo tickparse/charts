@@ -421,9 +421,8 @@ test("transparent rounded tooltip keeps its outlined interior clear", async ({ b
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const png = PNG.sync.read(await page.locator("#round-rect-host").screenshot());
     const pixel = (x, y) => Array.from(png.data.subarray((y * png.width + x) * 4, (y * png.width + x) * 4 + 3));
-    // Dark inner `--border-secondary` highlight edge (#555555) wrapped by the 1px `--highlight-border`
-    // (#000000) outer edge around the #2e2e2e tooltip fill.
-    const is_border = (x, y) => pixel(x, y).every((channel) => Math.abs(channel - 85) <= 3);
+    // The dark 1px secondary border (#3e3e3e) around the #1f1e1e tooltip fill.
+    const is_border = (x, y) => pixel(x, y).every((channel) => Math.abs(channel - 62) <= 3);
     let top = null;
     for (let y = 2; y < 150 && top === null; y += 1) {
       for (let x = 0; x < png.width - 50; x += 1) {
@@ -433,20 +432,13 @@ test("transparent rounded tooltip keeps its outlined interior clear", async ({ b
         }
       }
     }
-    expect(top, `${geometry.backend} must paint the tooltip inner highlight border`).not.toBe(null);
-    // Rows -2..-1 above the inner border are the 1px outer `#000000` highlight border at DPR 2.
-    for (const dy of [-2, -1]) {
-      for (let dx = 8; dx < 48; dx += 1) {
-        const [r, g, b] = pixel(top.x + dx, top.y + dy);
-        expect(Math.max(r, g, b), `${geometry.backend} missing outer highlight border at ${dx},${dy}`).toBeLessThanOrEqual(3);
-      }
-    }
-    // Rows 0..1 are the 1px inner `#555555` border at DPR 2. Rows 2..9 must be the plain `#2e2e2e`
-    // secondary surface so neither border leaks into the interior.
+    expect(top, `${geometry.backend} must paint the tooltip border`).not.toBe(null);
+    // Rows 0..1 are the 1px border at DPR 2. Rows 2..9 must be the plain `#1f1e1e` secondary
+    // surface so the border does not leak into the interior.
     for (let dy = 2; dy < 10; dy += 1) {
       for (let dx = 8; dx < 48; dx += 1) {
         const [r, g, b] = pixel(top.x + dx, top.y + dy);
-        expect(Math.max(Math.abs(r - 46), Math.abs(g - 46), Math.abs(b - 46)), `${geometry.backend} outline leaked into tooltip at ${dx},${dy}`).toBeLessThanOrEqual(3);
+        expect(Math.max(Math.abs(r - 31), Math.abs(g - 30), Math.abs(b - 30)), `${geometry.backend} outline leaked into tooltip at ${dx},${dy}`).toBeLessThanOrEqual(3);
       }
     }
   }
@@ -1119,7 +1111,7 @@ test("public time and price scale handles are engine-owned and reference-compati
   expect(result.series_queries.type).toBe(reference_series_queries.type);
   expect(result.percentage_range.from).toBeCloseTo(reference_modes.percentage.range.from, 9);
   expect(result.percentage_range.to).toBeCloseTo(reference_modes.percentage.range.to, 9);
-  // Pane heights differ by design (compact 22px time strip vs the reference's), so media
+  // Pane heights differ by design (compact time strip vs the reference's), so media
   // coordinates cannot match across libraries; per-side roundtrips prove each mode's math
   // instead (subject roundtrips are asserted with the subject result above).
   expect(reference_modes.percentage.roundtrip).toBeCloseTo(result.source_price, 9);
@@ -1186,7 +1178,7 @@ test("public time and price scale handles are engine-owned and reference-compati
   expect(subject_left.right_width).toBe(reference_left.right_width);
   expect(subject_left.pane_width).toBeGreaterThan(reference_left.pane_width);
   expect(subject_left.range).toEqual(reference_left.range);
-  // Media coordinates couple to pane height (compact 22px time strip vs the reference's),
+  // Media coordinates couple to pane height (compact time strip vs the reference's),
   // so each side proves its own mapping with a roundtrip instead.
   expect(reference_left.roundtrip).toBeCloseTo(subject_left.source_price, 9);
   expect(subject_left.logical_range.to).toBe(reference_left.logical_range.to);

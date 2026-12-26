@@ -1965,7 +1965,7 @@ impl ChartInner {
         self.engine.set_allow_bold_labels(allow);
     }
 
-    /// `localization.dateFormat` (default `ddd MMM dd, yyyy`): the crosshair time-label
+    /// `localization.dateFormat` (default `dd MMM 'yy`): the crosshair time-label
     /// pattern. Tokens `d`/`dd`/`ddd`, `M`/`MM`/`MMM`/`MMMM`, `qq`, `yy`/`yyyy` with `'…'` quoting.
     pub fn set_date_format(&mut self, pattern: &str) {
         self.engine.set_date_format(pattern);
