@@ -273,7 +273,7 @@ export async function create_chart_grid(
     const border = (
       first?.chart.options() as { rightPriceScale?: { borderColor?: string } } | undefined
     )?.rightPriceScale?.borderColor;
-    return border ?? theme_palette(default_theme_name).border_primary;
+    return border ?? theme_palette(default_theme_name).axis_border!;
   };
 
   const usage = (): grid_usage => {

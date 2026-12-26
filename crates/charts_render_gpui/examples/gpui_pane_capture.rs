@@ -90,7 +90,7 @@ impl Capture {
         if theme == "dark" {
             let surface = charts_core::style::DARK_SURFACE_PRIMARY_CSS;
             let text = charts_core::style::DARK_AXIS_TEXT_CSS;
-            let border = charts_core::style::DARK_BORDER_PRIMARY_CSS;
+            let border = charts_core::style::DARK_AXIS_BORDER_CSS;
             let options = format!(
                 r#"{{"layout":{{"background":{{"type":"solid","color":"{surface}"}},"textColor":"{text}"}},"grid":{{"vertLines":{{"color":"{border}"}},"horzLines":{{"color":"{border}"}}}}}}"#
             );

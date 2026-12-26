@@ -2243,11 +2243,11 @@ mod tests {
         assert_eq!(tooltip_boxes[0].0, popover.surface);
         assert_eq!(tooltip_boxes[0].1, 1.0);
         assert_eq!(tooltip_boxes[0].2, popover.border);
-        assert!(tooltip_boxes[0].3.iter().all(|radius| *radius == 4.0));
+        assert!(tooltip_boxes[0].3.iter().all(|radius| *radius == 6.0));
         assert_eq!(tooltip_boxes[1].0, Color::rgba(0, 0, 0, 0));
         assert_eq!(tooltip_boxes[1].1, 1.0);
         assert_eq!(Some(tooltip_boxes[1].2), popover.inner_border);
-        assert!(tooltip_boxes[1].3.iter().all(|radius| *radius == 3.0));
+        assert!(tooltip_boxes[1].3.iter().all(|radius| *radius == 5.0));
         assert!(
             matches!(
                 frame.panes[0].main.iter().rev().find(|primitive| matches!(
@@ -2399,7 +2399,7 @@ mod tests {
                 Prim::RoundRect { fill, border_color, radii, .. }
                     if *fill == popover.surface
                         && *border_color == popover.border
-                        && radii.iter().all(|radius| *radius == 4.0)
+                        && radii.iter().all(|radius| *radius == 6.0)
             )));
             assert_eq!(
                 frame.panes[0].main.iter().any(|primitive| matches!(
@@ -2407,7 +2407,7 @@ mod tests {
                     Prim::RoundRect { fill, border_color, radii, .. }
                         if *fill == Color::rgba(0, 0, 0, 0)
                             && Some(*border_color) == popover.inner_border
-                            && radii.iter().all(|radius| *radius == 3.0)
+                            && radii.iter().all(|radius| *radius == 5.0)
                 )),
                 popover.inner_border.is_some(),
                 "inner highlight border matches theme"

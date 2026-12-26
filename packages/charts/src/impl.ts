@@ -5436,7 +5436,7 @@ export class chart_impl implements chart_api {
     pill.style.setProperty("--charts-attr-border-hover", tokens.border_secondary_hover);
     pill.style.setProperty(
       "--charts-attr-shadow",
-      this.selected_theme === "dark" ? `0 0 0 1px ${style_tokens.dark_highlight_border}` : "none",
+      "none",
     );
     pill.style.setProperty("--charts-attr-text", tokens.text_primary);
     pill.style.setProperty("--charts-attr-ring", tokens.ring_primary);

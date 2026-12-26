@@ -3654,9 +3654,9 @@ fn crosshair_hline_y(chart: &mut ChartEngine) -> Option<i32> {
         Prim::HLine { y, color, .. }
             if *color
                 == Color::rgba(
-                    charts_core::style::DEFAULT_BORDER_PRIMARY_HOVER_RGB.0,
-                    charts_core::style::DEFAULT_BORDER_PRIMARY_HOVER_RGB.1,
-                    charts_core::style::DEFAULT_BORDER_PRIMARY_HOVER_RGB.2,
+                    charts_core::style::DEFAULT_CROSSHAIR_LINE_RGB.0,
+                    charts_core::style::DEFAULT_CROSSHAIR_LINE_RGB.1,
+                    charts_core::style::DEFAULT_CROSSHAIR_LINE_RGB.2,
                     0xff,
                 ) =>
         {
@@ -7802,13 +7802,13 @@ fn info_line_paints_one_popover_card_with_three_rows() {
         assert_eq!((surface.r(), surface.g(), surface.b()), secondary_surface);
         assert_eq!(
             card.style(),
-            ([4.0; 4], popover.surface, 1.0, popover.border),
+            ([6.0; 4], popover.surface, 1.0, popover.border),
             "{theme:?}: the card is the secondary-surface tooltip box"
         );
         if let Some(inner_border) = popover.inner_border {
             assert_eq!(
                 chrome[1].style(),
-                ([3.0; 4], Color::rgba(0, 0, 0, 0), 1.0, inner_border),
+                ([5.0; 4], Color::rgba(0, 0, 0, 0), 1.0, inner_border),
                 "{theme:?}: dark card carries the inset inner highlight border"
             );
         }

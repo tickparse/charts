@@ -24,9 +24,9 @@ use charts_core::model::price_range::PriceRange;
 use charts_core::scale::price_scale_core::{PriceScaleCore, PriceScaleMode};
 use charts_core::scale::time_tick_marks::TickMark;
 use charts_core::style::{
-    AREA_FILL_FAINT_ALPHA, AREA_FILL_STRONG_ALPHA, DEFAULT_BORDER_PRIMARY_HOVER_RGB,
-    DEFAULT_BORDER_PRIMARY_RGB, DEFAULT_CROSSHAIR_LABEL_RGB, DEFAULT_NEGATIVE_RGB,
-    DEFAULT_POSITIVE_RGB, DEFAULT_PRIMARY_RGB, MARKET_VOLUME_ALPHA,
+    AREA_FILL_FAINT_ALPHA, AREA_FILL_STRONG_ALPHA, DEFAULT_CROSSHAIR_LABEL_RGB,
+    DEFAULT_CROSSHAIR_LINE_RGB, DEFAULT_GRID_LINE_RGB, DEFAULT_NEGATIVE_RGB, DEFAULT_POSITIVE_RGB,
+    DEFAULT_PRIMARY_RGB, MARKET_VOLUME_ALPHA,
 };
 use charts_render::bars::{BarItem, BarsParams, build_bars};
 use charts_render::candles::{CandleItem, CandlesParams, build_candles};
@@ -57,7 +57,7 @@ mod series_geometry;
 #[cfg(test)]
 mod tests;
 mod tpo_geometry;
-mod trading_geometry;
+pub(crate) mod trading_geometry;
 
 pub(crate) use axis::median_bar_interval;
 #[cfg(test)]
@@ -98,9 +98,9 @@ pub(crate) const ACCENT: Color = Color::rgb(
 /// inheriting the drawing template's primary color.
 const POSITION_ENTRY: Color = Color::rgb(0x78, 0x7b, 0x86);
 const GRID: Color = Color::rgb(
-    DEFAULT_BORDER_PRIMARY_RGB.0,
-    DEFAULT_BORDER_PRIMARY_RGB.1,
-    DEFAULT_BORDER_PRIMARY_RGB.2,
+    DEFAULT_GRID_LINE_RGB.0,
+    DEFAULT_GRID_LINE_RGB.1,
+    DEFAULT_GRID_LINE_RGB.2,
 );
 const LINE: Color = Color::rgb(0x21, 0x96, 0xf3);
 #[cfg(test)]
@@ -177,9 +177,9 @@ impl MarketColors {
 /// engine default stroke for line, area, and baseline series (CSS px), matching indicator lines.
 pub(crate) const LINE_WIDTH: f64 = 2.0;
 const CROSSHAIR_COLOR: Color = Color::rgb(
-    DEFAULT_BORDER_PRIMARY_HOVER_RGB.0,
-    DEFAULT_BORDER_PRIMARY_HOVER_RGB.1,
-    DEFAULT_BORDER_PRIMARY_HOVER_RGB.2,
+    DEFAULT_CROSSHAIR_LINE_RGB.0,
+    DEFAULT_CROSSHAIR_LINE_RGB.1,
+    DEFAULT_CROSSHAIR_LINE_RGB.2,
 );
 const CROSSHAIR_LABEL_BG: Color = Color::rgb(
     DEFAULT_CROSSHAIR_LABEL_RGB.0,

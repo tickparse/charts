@@ -4214,9 +4214,9 @@ fn magnet_treats_whitespace_as_no_bar() {
             Prim::HLine { y, color, .. }
                 if *color
                     == Color::rgba(
-                        charts_core::style::DEFAULT_BORDER_PRIMARY_HOVER_RGB.0,
-                        charts_core::style::DEFAULT_BORDER_PRIMARY_HOVER_RGB.1,
-                        charts_core::style::DEFAULT_BORDER_PRIMARY_HOVER_RGB.2,
+                        charts_core::style::DEFAULT_CROSSHAIR_LINE_RGB.0,
+                        charts_core::style::DEFAULT_CROSSHAIR_LINE_RGB.1,
+                        charts_core::style::DEFAULT_CROSSHAIR_LINE_RGB.2,
                         0xff,
                     ) =>
             {
@@ -6308,15 +6308,15 @@ fn theme_switch_uses_style_tokens_without_replacing_market_data() {
     );
     assert_eq!(
         light.right_price_scale.border_color,
-        charts_core::style::LIGHT_BORDER_PRIMARY_CSS
+        charts_core::style::LIGHT_AXIS_BORDER_CSS
     );
     assert_eq!(
         light.crosshair.vert_line.color,
-        charts_core::style::LIGHT_BORDER_PRIMARY_HOVER_CSS
+        charts_core::style::LIGHT_CROSSHAIR_LINE_CSS
     );
     assert_eq!(
         light.crosshair.horz_line.color,
-        charts_core::style::LIGHT_BORDER_PRIMARY_HOVER_CSS
+        charts_core::style::LIGHT_CROSSHAIR_LINE_CSS
     );
     assert_eq!(
         light.crosshair.horz_line.label_background_color,
@@ -6340,15 +6340,15 @@ fn theme_switch_uses_style_tokens_without_replacing_market_data() {
     );
     assert_eq!(
         dark.right_price_scale.border_color,
-        charts_core::style::DARK_BORDER_PRIMARY_CSS
+        charts_core::style::DARK_AXIS_BORDER_CSS
     );
     assert_eq!(
         dark.crosshair.vert_line.color,
-        charts_core::style::DARK_BORDER_PRIMARY_HOVER_CSS
+        charts_core::style::DARK_CROSSHAIR_LINE_CSS
     );
     assert_eq!(
         dark.crosshair.horz_line.color,
-        charts_core::style::DARK_BORDER_PRIMARY_HOVER_CSS
+        charts_core::style::DARK_CROSSHAIR_LINE_CSS
     );
     assert_eq!(
         dark.crosshair.horz_line.label_background_color,
@@ -8017,7 +8017,7 @@ fn reset_style_to_defaults_preserves_runtime_view_and_semantic_state() {
     assert!(!options.grid.vert_lines.visible);
     assert_eq!(
         options.grid.vert_lines.color,
-        charts_core::style::LIGHT_BORDER_PRIMARY_CSS
+        charts_core::style::LIGHT_GRID_LINE_CSS
     );
     assert!(options.watermark.visible);
     assert_eq!(options.watermark.text, "KEEP");

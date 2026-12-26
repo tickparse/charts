@@ -265,7 +265,7 @@ test("trading lines use dedicated hits and render semantic colors through the sh
   });
   expect(count_near(PNG.sync.read(Buffer.from(overridden.split(",")[1], "base64")),
     [0x08, 0x16, 0x34], 4), "explicit subtle buy limit").toBeGreaterThan(100);
-  // Read the stop-loss `--negative` and take-profit `--positive` solid 1px partial rules on their
+  // Read the stop-loss `--negative` and take-profit `--primary` solid 1px partial rules on their
   // own rows from marker start to the right edge of the pane (no dashes).
   const pane_px = Math.round(probe.chart_width * probe.dpr);
   const start_px = Math.round(probe.order_start * probe.dpr);
@@ -287,11 +287,11 @@ test("trading lines use dedicated hits and render semantic colors through the sh
   expect(stop_line, "stop-loss solid partial rule + marker pixels").toBeGreaterThan((pane_px - start_px) * 0.7);
   const target_row = Math.floor(probe.target_y * probe.dpr);
   const target_line = Math.max(
-    row_color(target_row - 1, [8, 153, 129], start_px, pane_px),
-    row_color(target_row, [8, 153, 129], start_px, pane_px),
-    row_color(target_row + 1, [8, 153, 129], start_px, pane_px),
+    row_color(target_row - 1, [37, 99, 235], start_px, pane_px),
+    row_color(target_row, [37, 99, 235], start_px, pane_px),
+    row_color(target_row + 1, [37, 99, 235], start_px, pane_px),
   );
-  expect(target_line, "take-profit solid partial rule + marker pixels (--positive)").toBeGreaterThan((pane_px - start_px) * 0.7);
+  expect(target_line, "take-profit solid partial rule + marker pixels (--primary)").toBeGreaterThan((pane_px - start_px) * 0.7);
 });
 
 for (const [backend, theme] of [["canvas2d", "light"], ["webgpu", "dark"]]) {

@@ -1302,7 +1302,7 @@ class PaneAccessibility {
       row.style.cssText = "display:flex;gap:10px;align-items:baseline;margin-top:3px";
       const key = document.createElement("kbd");
       key.textContent = keys;
-      key.style.cssText = "flex:0 0 auto;border:1px solid currentColor;border-radius:var(--radius-df,3px);padding:0 5px;white-space:nowrap";
+      key.style.cssText = "flex:0 0 auto;border:1px solid currentColor;border-radius:var(--radius-default);padding:0 5px;white-space:nowrap";
       const text = document.createElement("span");
       text.textContent = action;
       row.append(key, text);
@@ -1311,13 +1311,15 @@ class PaneAccessibility {
   }
 
   private style_shortcuts(): void {
-    const base = "position:absolute;z-index:6;color:#fff;font-size:0.8125rem;line-height:1.45;pointer-events:none;";
-    const surface = this.high_contrast
-      ? "background:#000;border:2px solid #fff;"
-      // High contrast keeps its heavy outline on purpose; the default surface uses the brand border.
-      : "background:rgba(20,24,28,0.9);border:1px solid rgba(255,255,255,0.25);";
-    this.hint.style.cssText = `${base}${surface}left:8px;bottom:8px;padding:3px 8px;border-radius:4px;white-space:nowrap;${this.controller.options.show_shortcuts && this.focused && !this.shortcuts_open ? "" : "display:none"}`;
-    this.panel.style.cssText = `${base}${surface}left:8px;top:8px;max-width:calc(100% - 16px);padding:8px 11px;border-radius:6px;${this.high_contrast ? "" : "box-shadow:0 2px 10px rgba(0,0,0,0.45);"}${this.controller.options.show_shortcuts && this.shortcuts_open ? "" : "display:none"}`;
+    const base = "position:absolute;z-index:6;font-size:0.8125rem;line-height:1.45;pointer-events:none;";
+    // High contrast keeps its heavy outline on purpose. Otherwise the one-line hint is a tooltip
+    // and the panel is a flat card, both from the design-system tokens.
+    const contrast = "color:#fff;background:#000;border:2px solid #fff;";
+    const hint = this.high_contrast ? contrast : "color:var(--tooltip-fg,#111010);background:var(--tooltip-bg,#e8e8e8);border:0;";
+    const panel = this.high_contrast ? contrast
+      : "color:var(--text-primary,#fff);background:var(--component-bg,#1f1e1e);border:1px solid var(--component-border,rgba(255,255,255,0.14));";
+    this.hint.style.cssText = `${base}${hint}left:8px;bottom:8px;padding:5px 9px;border-radius:var(--radius-default,6px);white-space:nowrap;${this.controller.options.show_shortcuts && this.focused && !this.shortcuts_open ? "" : "display:none"}`;
+    this.panel.style.cssText = `${base}${panel}left:8px;top:8px;max-width:calc(100% - 16px);padding:8px 11px;border-radius:var(--radius-medium,8px);${this.controller.options.show_shortcuts && this.shortcuts_open ? "" : "display:none"}`;
   }
 }
 

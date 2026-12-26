@@ -7,14 +7,14 @@
   overflow: auto;
   overscroll-behavior: contain;
   padding: 24px;
-  background: var(--surface-primary);
+  background: var(--surface);
 }
 
 #general_workspace .general-runtime-badge {
   padding: 8px 10px;
-  border: var(--border-width) solid var(--border-secondary);
+  border: 1px solid var(--surface-subtle-border);
   border-radius: var(--radius-full);
-  background: var(--surface-secondary);
+  background: var(--surface-subtle);
   color: var(--text-primary);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
@@ -40,23 +40,23 @@
 #general_workspace .general-toolbar button {
   min-height: 36px;
   padding: 0 12px;
-  border: var(--border-width) solid var(--border-secondary);
-  border-radius: var(--radius-df);
-  background: var(--surface-secondary);
+  border: 1px solid var(--surface-subtle-border);
+  border-radius: var(--radius-default);
+  background: var(--surface-subtle);
   color: var(--text-primary);
   font-weight: 500;
   transition: color 150ms, background-color 150ms, border-color 150ms;
 }
 
 #general_workspace .general-toolbar button:hover:not(:disabled) {
-  border-color: var(--border-secondary-hover);
-  background: var(--hover-bg-secondary);
+  border-color: var(--border-stronger);
+  background: var(--btn-secondary-bg-hover);
 }
 
 #general_workspace .general-toolbar button[aria-pressed="true"] {
   color: var(--text-primary);
   border-color: var(--primary);
-  background: var(--primary-subtle);
+  background: color-mix(in srgb, var(--primary) 16%, var(--surface));
 }
 
 #general_workspace .general-chart-grid {
@@ -73,9 +73,9 @@
   overflow: hidden;
   contain: layout paint style;
   padding: 12px;
-  border: var(--border-width) solid var(--border-primary);
-  border-radius: var(--radius-df);
-  background: var(--surface-primary);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-default);
+  background: var(--surface);
 }
 
 #general_workspace .general-chart-card[hidden] { display: none; }
@@ -86,7 +86,7 @@
   height: 320px;
   min-width: 0;
   overflow: hidden;
-  background: var(--surface-primary);
+  background: var(--surface);
 }
 
 #general_workspace .general-error {
@@ -94,9 +94,9 @@
   margin: 0 0 16px;
   padding: 12px 14px;
   border: 0;
-  border-radius: var(--radius-df);
+  border-radius: var(--radius-default);
   background: var(--negative-subtle);
-  color: var(--text-danger);
+  color: var(--text-negative);
 }
 
 #general_workspace .general-error[data-visible="true"] { display: block; }

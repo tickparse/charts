@@ -26,10 +26,16 @@ export interface chart_theme {
   primary_active: string;
   hover_bg: string;
   active_bg: string;
-  /** Primary borders, pane separators, and grid hairlines (`--border-primary`). */
+  /** Default borders (`--border-default`, flattened on the surface). */
   border_primary: string;
-  /** Hover border and crosshair lines (`--border-primary-hover`). */
+  /** Hover border, including the pane separator hover. */
   border_primary_hover: string;
+  /** Price and time axis borders and pane separators (`--surface-subtle`). */
+  axis_border?: string;
+  /** Chart grid lines (`--border-subtle`). */
+  grid_line?: string;
+  /** Crosshair lines (`--border-default`). */
+  crosshair_line?: string;
   border_secondary: string;
   ring_primary: string;
   /** Crosshair label fill: `--button-inverse-bg` in light, `--active-bg` in dark. */
@@ -55,6 +61,9 @@ function palette_from(tokens: theme_tokens, crosshair_label: string): chart_them
     active_bg: tokens.active_bg,
     border_primary: tokens.border_primary,
     border_primary_hover: tokens.border_primary_hover,
+    axis_border: tokens.axis_border,
+    grid_line: tokens.grid_line,
+    crosshair_line: tokens.crosshair_line,
     border_secondary: tokens.border_secondary,
     ring_primary: tokens.ring_primary,
     crosshair_label,
@@ -113,6 +122,10 @@ export function popover_palette(name: theme_name): popover_palette {
  */
 export function theme_options(theme: theme_name | chart_theme): deep_partial<chart_options> {
   const palette = typeof theme === "string" ? theme_palette(theme) : theme;
+  // Explicit palettes may omit the chart roles; they then follow their border colors.
+  const axis_border = palette.axis_border ?? palette.border_primary;
+  const grid_line = palette.grid_line ?? palette.border_primary;
+  const crosshair_line = palette.crosshair_line ?? palette.border_primary_hover;
   return {
     ...(typeof theme === "string" ? { theme } : {}),
     layout: {
@@ -122,20 +135,20 @@ export function theme_options(theme: theme_name | chart_theme): deep_partial<cha
       bullishColor: palette.positive,
       bearishColor: palette.negative,
       panes: {
-        separatorColor: palette.border_primary,
+        separatorColor: axis_border,
         separatorHoverColor: palette.border_primary_hover,
       },
     },
-    leftPriceScale: { borderColor: palette.border_primary, textColor: palette.text_primary },
-    rightPriceScale: { borderColor: palette.border_primary, textColor: palette.text_primary },
-    timeScale: { borderColor: palette.border_primary },
+    leftPriceScale: { borderColor: axis_border, textColor: palette.text_primary },
+    rightPriceScale: { borderColor: axis_border, textColor: palette.text_primary },
+    timeScale: { borderColor: axis_border },
     grid: {
-      vertLines: { color: palette.border_primary },
-      horzLines: { color: palette.border_primary },
+      vertLines: { color: grid_line },
+      horzLines: { color: grid_line },
     },
     crosshair: {
-      vertLine: { color: palette.border_primary_hover, labelBackgroundColor: palette.crosshair_label },
-      horzLine: { color: palette.border_primary_hover, labelBackgroundColor: palette.crosshair_label },
+      vertLine: { color: crosshair_line, labelBackgroundColor: palette.crosshair_label },
+      horzLine: { color: crosshair_line, labelBackgroundColor: palette.crosshair_label },
     },
   };
 }

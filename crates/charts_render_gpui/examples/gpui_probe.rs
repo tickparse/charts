@@ -62,8 +62,8 @@ impl DemoTheme {
 
     fn crosshair(self) -> &'static str {
         match self {
-            Self::Light => charts_core::style::LIGHT_BORDER_PRIMARY_HOVER_CSS,
-            Self::Dark => charts_core::style::DARK_BORDER_PRIMARY_HOVER_CSS,
+            Self::Light => charts_core::style::LIGHT_CROSSHAIR_LINE_CSS,
+            Self::Dark => charts_core::style::DARK_CROSSHAIR_LINE_CSS,
         }
     }
 
@@ -130,7 +130,7 @@ impl DemoTheme {
 
 /// The probe's crosshair label surface, in both themes.
 fn crosshair_label_background() -> &'static str {
-    charts_core::style::DARK_BORDER_PRIMARY_CSS
+    charts_core::style::DARK_AXIS_BORDER_CSS
 }
 
 fn apply_package_theme(engine: &mut ChartEngine, theme: DemoTheme) {
@@ -186,8 +186,8 @@ impl StylePins {
 
 fn theme_border(theme: DemoTheme) -> &'static str {
     match theme {
-        DemoTheme::Light => charts_core::style::LIGHT_BORDER_PRIMARY_CSS,
-        DemoTheme::Dark => charts_core::style::DARK_BORDER_PRIMARY_CSS,
+        DemoTheme::Light => charts_core::style::LIGHT_AXIS_BORDER_CSS,
+        DemoTheme::Dark => charts_core::style::DARK_AXIS_BORDER_CSS,
     }
 }
 
@@ -2082,11 +2082,11 @@ impl InteractiveDemo {
             }),
             DemoAction::CrosshairColor => self.update_root(cx, |p| {
                 let current = &p.engine.options.get().crosshair.vert_line.color;
-                let color = if current == charts_core::style::DEFAULT_BORDER_PRIMARY_HOVER_CSS
+                let color = if current == charts_core::style::DEFAULT_CROSSHAIR_LINE_CSS
                 {
                     "#2962ff"
                 } else {
-                    charts_core::style::DEFAULT_BORDER_PRIMARY_HOVER_CSS
+                    charts_core::style::DEFAULT_CROSSHAIR_LINE_CSS
                 };
                 p.engine.options.apply_str(&format!(r#"{{"crosshair":{{"vertLine":{{"color":"{color}"}},"horzLine":{{"color":"{color}"}}}}}}"#)).unwrap();
             }),
@@ -3952,7 +3952,7 @@ mod semantic_regressions {
         probe.toggle_text_color_pin(DemoTheme::Dark);
         assert_eq!(
             probe.engine.options.get().time_scale.border_color,
-            charts_core::style::DARK_BORDER_PRIMARY_CSS
+            charts_core::style::DARK_AXIS_BORDER_CSS
         );
         assert_eq!(
             probe.engine.options.get().layout.text_color,
@@ -3961,7 +3961,7 @@ mod semantic_regressions {
         probe.apply_theme(DemoTheme::Light);
         assert_eq!(
             probe.engine.options.get().time_scale.border_color,
-            charts_core::style::LIGHT_BORDER_PRIMARY_CSS
+            charts_core::style::LIGHT_AXIS_BORDER_CSS
         );
         assert_eq!(
             probe.engine.options.get().layout.text_color,

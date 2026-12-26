@@ -441,7 +441,7 @@ impl Default for TradingStyle {
             sell_limit: None,
             profit: rgb(DEFAULT_POSITIVE_RGB),
             risk: rgb(DEFAULT_NEGATIVE_RGB),
-            take_profit: rgb(DEFAULT_POSITIVE_RGB),
+            take_profit: primary,
             stop_loss: negative,
             pending: warning,
             inactive: Color::rgb(
@@ -3549,7 +3549,7 @@ mod tests {
                 },
                 positions: vec![position(PositionSide::Long)],
                 orders: vec![
-                    order("tp-1", OrderRole::TakeProfit, 103.0),
+                    order("tp-1", OrderRole::TakeProfit, 104.0),
                     order("sl-1", OrderRole::StopLoss, 99.0),
                 ],
                 executions: vec![TradingExecution {
@@ -3603,7 +3603,7 @@ mod tests {
         );
         for (price, color) in [
             ("99.00", chart.trading_style().stop_loss),
-            ("103.00", chart.trading_style().take_profit),
+            ("104.00", chart.trading_style().take_profit),
         ] {
             assert!(axis.labels.iter().any(|label| {
                 label.text == price
@@ -4383,6 +4383,13 @@ mod tests {
 
         // A position and an order on one price: the position keeps the price and paints on top,
         // the order stacks beside it.
+        // TP and the long position share `--primary`; a distinct TP color tells their tags apart.
+        chart
+            .apply_trading_style(TradingStyleOptions {
+                take_profit: Some("#00ff00".to_string()),
+                ..TradingStyleOptions::default()
+            })
+            .unwrap();
         let mut held = position(PositionSide::Long);
         held.average_price = 100.0;
         chart
@@ -5012,10 +5019,10 @@ mod tests {
                 assert!(texts.contains(&text), "missing protection control {text:?}");
             }
             assert!(texts.iter().all(|text| *text != "×"));
-            // 12px text in a 20px control at the canonical 12px font.
+            // 12px text in a 16px control at the canonical 12px font.
             assert_eq!(chart.trading_marker_font_size(), 12.0);
             let expected_height = chart.trading_control_height() as f32;
-            assert_eq!(expected_height, 20.0);
+            assert_eq!(expected_height, 16.0);
             let round_rect_heights = trading
                 .iter()
                 .filter_map(|primitive| match primitive {
@@ -5426,52 +5433,27 @@ mod tests {
                 _ => None,
             })
             .expect("armed tooltip");
-        let (fill, border_color) = trading
-            .iter()
-            .find_map(|primitive| match primitive {
-                Prim::RoundRect {
-                    y,
-                    h,
-                    fill,
-                    border_width,
-                    border_color,
-                    ..
-                } if *border_width > 0.0 && *y <= tooltip_y && *y + *h >= tooltip_y => {
-                    Some((*fill, *border_color))
-                }
-                _ => None,
-            })
-            .expect("tooltip box");
-        // A floating layer, not the object's chrome: the box is the platform tooltip in the
-        // painted theme (`--surface-secondary` inside a `--border-secondary` edge), never the
-        // position's buy/sell color.
-        let position_color = chart.trading_position_color(PositionSide::Long);
-        assert_ne!(border_color, position_color);
-        assert_ne!(fill, position_color.solid());
-        let popover = crate::frame::PopoverTokens::for_theme(chart.surface_theme());
-        assert_eq!((fill, border_color), (popover.surface, popover.border));
-        let text_index = trading
-            .iter()
-            .position(|primitive| {
-                matches!(
-                    primitive,
-                    Prim::Text { text, color, .. }
-                        if text == "Close position" && *color == popover.foreground
-                )
-            })
-            .expect("tooltip text in the popover foreground");
-        // In dark mode the inner highlight edge paints after the text; light mode has none.
-        assert_eq!(
-            trading[text_index..].iter().any(|primitive| matches!(
-                primitive,
-                Prim::RoundRect { y, h, fill, border_color, .. }
-                    if *y <= tooltip_y
-                        && *y + *h >= tooltip_y
-                        && *fill == Color::rgba(0, 0, 0, 0)
-                        && Some(*border_color) == popover.inner_border
-            )),
-            popover.inner_border.is_some()
+        // A floating hint, not the object's chrome: the inverted design-system tooltip in the
+        // painted theme, borderless with a pointer, never the position's buy/sell color.
+        let (surface, foreground) =
+            crate::frame::trading_geometry::tooltip_colors(chart.surface_theme());
+        assert_ne!(
+            surface,
+            chart.trading_position_color(PositionSide::Long).solid()
         );
+        assert!(trading.iter().any(|primitive| matches!(
+            primitive,
+            Prim::RoundRect { y, h, fill, border_width, .. }
+                if *y <= tooltip_y && *y + *h >= tooltip_y
+                    && *fill == surface && *border_width == 0.0
+        )));
+        assert!(trading.iter().any(
+            |primitive| matches!(primitive, Prim::Triangle { color, .. } if *color == surface)
+        ));
+        assert!(trading.iter().any(|primitive| matches!(
+            primitive,
+            Prim::Text { text, color, .. } if text == "Close position" && *color == foreground
+        )));
 
         // Every outlined chip uses the canonical 1 CSS px border width, snapped like a browser
         // border: whole device pixels, never below one.
@@ -5826,7 +5808,7 @@ mod tests {
 
     #[test]
     fn resting_limits_use_solid_block_solid_lines_and_solid_axis_tags() {
-        use charts_core::style::{DEFAULT_POSITIVE_RGB, DEFAULT_PRIMARY_RGB};
+        use charts_core::style::DEFAULT_PRIMARY_RGB;
         let rgb = |c: (u8, u8, u8)| Color::rgb(c.0, c.1, c.2);
         let mut chart = chart_with_market();
         assert_eq!(
@@ -6037,7 +6019,7 @@ mod tests {
             marker(&mut chart, 99.25, "SELL", "Limit"),
             (style.sell, sell_ink, sell_ink, sell_ink)
         );
-        assert_eq!(style.take_profit, rgb(DEFAULT_POSITIVE_RGB));
+        assert_eq!(style.take_profit, rgb(DEFAULT_PRIMARY_RGB));
         assert_eq!(style.stop_loss, style.sell);
     }
 
@@ -6845,7 +6827,7 @@ mod tests {
     fn bordered_trading_chrome_and_tooltips_land_on_whole_device_pixels() {
         let mut chart = chart_with_market();
         let mut value = position(PositionSide::Long);
-        value.annotations = ["Q 12", "slipped 3", "w"]
+        value.annotations = ["Q 12", "slipped 3 ticks", "w"]
             .iter()
             .enumerate()
             .map(|(index, text)| TradingAnnotation {

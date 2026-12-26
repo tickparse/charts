@@ -11,6 +11,24 @@ struct TradingChipLayout {
     vpr: f64,
 }
 
+/// Tooltip geometry from the design system, in CSS px.
+const TOOLTIP_PAD_X: f64 = 9.0;
+const TOOLTIP_PAD_Y: f64 = 5.0;
+const TOOLTIP_GAP: f64 = 8.0;
+/// Half-width and height of the pointer: a 6 px square turned 45 degrees.
+const TOOLTIP_ARROW: f64 = 4.25;
+const TOOLTIP_WEIGHT: u16 = 500;
+
+/// `--tooltip-bg` and `--tooltip-fg` for the painted theme.
+pub(crate) fn tooltip_colors(theme: crate::ChartTheme) -> (Color, Color) {
+    use charts_core::style::*;
+    let ((r, g, b), (tr, tg, tb)) = match theme {
+        crate::ChartTheme::Light => (LIGHT_TOOLTIP_BG_RGB, LIGHT_TOOLTIP_FG_RGB),
+        crate::ChartTheme::Dark => (DARK_TOOLTIP_BG_RGB, DARK_TOOLTIP_FG_RGB),
+    };
+    (Color::rgb(r, g, b), Color::rgb(tr, tg, tb))
+}
+
 /// Design-unit envelope of one execution arrow (`size` CSS px is 70 units).
 const EXECUTION_ARROW_UNITS: f64 = 70.0;
 /// Design-unit pitch between the chevrons of a multi-fill mark.
@@ -117,21 +135,21 @@ impl<'a> TradingControlCluster<'a> {
     }
 }
 
-const CELL_PAD_X: f64 = 8.0;
+const CELL_PAD_X: f64 = 6.0;
 const MAX_QUANTITY_WIDTH: f64 = 180.0;
 /// The value cell holds PnL or the order type. Its floor keeps a ticking PnL from resizing the
 /// marker (and moving the close cell under the pointer) until the value outgrows it.
-const VALUE_MIN_WIDTH: f64 = 76.0;
+const VALUE_MIN_WIDTH: f64 = 72.0;
 const MAX_VALUE_WIDTH: f64 = 280.0;
-const PROTECTION_BUTTON_WIDTH: f64 = 28.0;
+const PROTECTION_BUTTON_WIDTH: f64 = 22.0;
 const PROTECTION_BUTTON_GAP: f64 = 3.0;
 /// Separation between independent annotation chips.
 const ANNOTATION_GAP: f64 = 5.0;
 const ORDER_MARKER_SPAN: f64 = 304.0;
 /// Corner radius of every marker control, in CSS px (`--radius-df`).
 const MARKER_RADIUS: f64 = RADIUS_DF;
-/// Vertical air around marker text: 12px text in a 20px control at the canonical 12px font.
-const CONTROL_PAD_Y: f64 = 8.0;
+/// Vertical air around marker text: 12px text in a 16px control at the canonical 12px font.
+const CONTROL_PAD_Y: f64 = 4.0;
 /// Strictly two CSS.md weights: Medium (`500`) for role labels & TP/SL buttons, Regular (`400`)
 /// for quantities and values.
 const MARKER_STRONG_WEIGHT: u16 = 500;
@@ -1378,9 +1396,9 @@ impl ChartEngine {
         });
     }
 
-    /// An action tooltip is a floating layer, not part of the object it describes: it uses the
-    /// painted theme's popover tokens rather than the order's buy/sell color, so it reads the same
-    /// on every line and in both themes.
+    /// An action tooltip is a floating hint, not part of the object it describes: it uses the
+    /// design system's inverted tooltip tokens rather than the order's buy/sell color, so it reads
+    /// the same on every line. It sits above its anchor and flips below at the pane top.
     fn push_trading_tooltip(
         &self,
         out: &mut Vec<Prim>,
@@ -1389,30 +1407,36 @@ impl ChartEngine {
         layout: TradingChipLayout,
     ) {
         let font_size = self.options.get().layout.font_size;
-        let above =
-            layout.y - (font_size + 5.0) / 2.0 - Self::trading_tooltip_height(font_size) - 5.0;
-        let y = if above >= pane.top + 2.0 {
+        let half_chip = (font_size + 5.0) / 2.0;
+        let above = layout.y - half_chip - TOOLTIP_GAP - Self::trading_tooltip_height(font_size);
+        let arrow_down = above >= pane.top + 2.0;
+        let y = if arrow_down {
             above
         } else {
-            layout.y + (font_size + 5.0) / 2.0 + 5.0
+            layout.y + half_chip + TOOLTIP_GAP
         };
-        self.push_trading_tooltip_box(out, text, layout.x, y, layout.hpr, layout.vpr);
+        self.push_trading_tooltip_box(out, text, TradingChipLayout { y, ..layout }, arrow_down);
     }
 
     fn trading_tooltip_height(font_size: f64) -> f64 {
-        font_size + 7.0
+        (font_size * 1.35).round() + TOOLTIP_PAD_Y * 2.0
     }
 
-    /// Tooltip chrome centered on `center_x` with its top edge at `y` (CSS px).
+    /// Tooltip chrome centered on `layout.x` with its top edge at `layout.y` (CSS px). The pointer
+    /// sits on the bottom edge when `arrow_down`, otherwise on the top edge.
     fn push_trading_tooltip_box(
         &self,
         out: &mut Vec<Prim>,
         text: &str,
-        center_x: f64,
-        y: f64,
-        hpr: f64,
-        vpr: f64,
+        layout: TradingChipLayout,
+        arrow_down: bool,
     ) {
+        let TradingChipLayout {
+            x: center_x,
+            y,
+            hpr,
+            vpr,
+        } = layout;
         let font_size = self.options.get().layout.font_size;
         let height = Self::trading_tooltip_height(font_size);
         let radius = (RADIUS_DF * hpr.min(vpr)) as f32;
@@ -1420,45 +1444,51 @@ impl ChartEngine {
             text,
             font_size,
             &self.options.get().layout.font_family,
-            400,
+            TOOLTIP_WEIGHT,
             false,
-        ) + 12.0;
+        ) + TOOLTIP_PAD_X * 2.0;
         let x = (center_x - width / 2.0).clamp(4.0, (self.pane_w - width - 4.0).max(4.0));
         let (top, bottom, text_y) = self.trading_text_box(y + height / 2.0, height, font_size, vpr);
         let left = (x * hpr).round();
         let right = ((x + width) * hpr).round().max(left + 1.0);
-        let popover = self.popover_tokens();
-        let rect = (
-            left as f32,
-            top as f32,
-            (right - left) as f32,
-            (bottom - top) as f32,
-        );
-        let border = Self::trading_border_width(vpr) as f32;
+        let (fill, foreground) = tooltip_colors(self.surface_theme());
         out.push(Prim::RoundRect {
-            x: rect.0,
-            y: rect.1,
-            w: rect.2,
-            h: rect.3,
+            x: left as f32,
+            y: top as f32,
+            w: (right - left) as f32,
+            h: (bottom - top) as f32,
             radii: [radius.round(); 4],
-            fill: popover.surface,
-            border_width: border,
-            border_color: popover.border,
+            fill,
+            border_width: 0.0,
+            border_color: fill,
+        });
+        let inset = RADIUS_DF + TOOLTIP_ARROW;
+        let tip_x = center_x.clamp(x + inset, (x + width - inset).max(x + inset));
+        let (edge, direction) = if arrow_down {
+            (bottom, 1.0)
+        } else {
+            (top, -1.0)
+        };
+        out.push(Prim::Triangle {
+            a: [((tip_x - TOOLTIP_ARROW) * hpr) as f32, edge as f32],
+            b: [((tip_x + TOOLTIP_ARROW) * hpr) as f32, edge as f32],
+            c: [
+                (tip_x * hpr) as f32,
+                (edge + direction * TOOLTIP_ARROW * vpr) as f32,
+            ],
+            color: fill,
         });
         out.push(Prim::Text {
             x: ((left + right) / 2.0) as f32,
             y: text_y as f32,
             text: text.to_string(),
-            color: popover.foreground,
+            color: foreground,
             size: (font_size * vpr) as f32,
             family: self.options.get().layout.font_family.clone(),
             align: TextAlign::Center,
-            weight: 400,
+            weight: TOOLTIP_WEIGHT,
             italic: false,
         });
-        if let Some(highlight) = popover.highlight_prim(rect, radius.round(), border) {
-            out.push(highlight);
-        }
     }
 
     /// One execution mark centered on `(x_device, mark.y)`, drawn as open strokes with
@@ -1677,8 +1707,8 @@ impl ChartEngine {
             )
         };
         let height = Self::trading_tooltip_height(self.options.get().layout.font_size);
-        let above = fills_top - 4.0 - height;
-        let below = fills_bottom + 4.0;
+        let above = fills_top - TOOLTIP_GAP - height;
+        let below = fills_bottom + TOOLTIP_GAP;
         let fits_above = above >= pane.top + 2.0;
         let fits_below = below + height <= pane.top + pane.height - 2.0;
         let y = match mark.side {
@@ -1687,7 +1717,13 @@ impl ChartEngine {
             OrderSide::Buy => above,
             OrderSide::Sell => below,
         };
-        self.push_trading_tooltip_box(out, &text, mark.x, y, hpr, vpr);
+        let layout = TradingChipLayout {
+            x: mark.x,
+            y,
+            hpr,
+            vpr,
+        };
+        self.push_trading_tooltip_box(out, &text, layout, y == above);
     }
 
     #[cfg(test)]

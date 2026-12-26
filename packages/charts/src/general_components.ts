@@ -62,7 +62,7 @@ export function create_general_brush_controls(
     element.textContent = label;
     // Focusing a nudge button reads the current range, not only the later live update.
     element.setAttribute("aria-describedby", status.id);
-    element.style.cssText = "min-height:28px;padding:2px 6px;border:1px solid currentColor;border-radius:4px;background:transparent;color:inherit;cursor:pointer";
+    element.style.cssText = "min-height:28px;padding:2px 6px;border:1px solid var(--border-default,currentColor);border-radius:var(--radius-default,6px);background:transparent;color:inherit;cursor:pointer";
     element.addEventListener("click", action);
     root.appendChild(element);
     return element;
@@ -303,7 +303,7 @@ export function create_general_tooltip(
   element.setAttribute("role", "tooltip");
   if (options.lang !== undefined) element.lang = options.lang;
   // The financial tooltip's layout inline, so the look holds without the optional stylesheet.
-  element.style.cssText = "position:absolute;z-index:5;display:none;pointer-events:none;box-sizing:border-box;min-width:min(156px,100%);max-width:min(280px,100%);max-height:100%;overflow:hidden;overflow-wrap:anywhere;border:var(--border-width,1px) solid var(--charts-tooltip-border);border-radius:var(--radius-df,4px);box-shadow:0 0 0 var(--border-width,1px) var(--charts-tooltip-highlight,transparent);background:var(--charts-tooltip-background,var(--charts-tooltip-surface));color:var(--charts-tooltip-color,var(--charts-tooltip-foreground));font-size:12px;line-height:16px;font-variant-numeric:tabular-nums";
+  element.style.cssText = "position:absolute;z-index:5;display:none;pointer-events:none;box-sizing:border-box;min-width:min(156px,100%);max-width:min(280px,100%);max-height:100%;overflow:hidden;overflow-wrap:anywhere;border:1px solid var(--charts-tooltip-border);border-radius:var(--radius-default);box-shadow:0 0 0 1px var(--charts-tooltip-highlight,transparent);background:var(--charts-tooltip-background,var(--charts-tooltip-surface));color:var(--charts-tooltip-color,var(--charts-tooltip-foreground));font-size:12px;line-height:16px;font-variant-numeric:tabular-nums";
   // The engine's own tooltip would duplicate this one until the last DOM tooltip detaches.
   chart.retain_dom_general_tooltip(true);
   // Resolved on every show so any theme change, including `reset_style_to_defaults`, is followed.

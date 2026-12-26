@@ -27,44 +27,47 @@ mod tests {
         assert_eq!(BORDER_WIDTH, 1.0);
         assert_eq!(
             [RADIUS_XS, RADIUS_SM, RADIUS_DF, RADIUS_FULL],
-            [1.0, 2.0, 4.0, 9999.0]
+            [1.0, 2.0, 6.0, 99.0]
         );
-        assert_eq!(DARK_HIGHLIGHT_BORDER_CSS, "#000000");
-        assert_eq!(DARK_HIGHLIGHT_BORDER_RGB, (0x00, 0x00, 0x00));
+        assert_eq!(DARK_HIGHLIGHT_BORDER_CSS, "#111010");
+        assert_eq!(DARK_HIGHLIGHT_BORDER_RGB, (0x11, 0x10, 0x10));
 
         let light = [
-            (LIGHT_SURFACE_PRIMARY_CSS, "#ffffff"),
-            (LIGHT_SURFACE_SECONDARY_CSS, "#f5f5f5"),
-            (LIGHT_PAGE_BACKGROUND_CSS, "#f5f5f5"),
-            (LIGHT_BORDER_PRIMARY_CSS, "#c3c3c3"),
-            (LIGHT_BORDER_PRIMARY_HOVER_CSS, "#9b9b9b"),
-            (LIGHT_BORDER_SECONDARY_CSS, "#c3c3c3"),
+            (LIGHT_SURFACE_PRIMARY_CSS, "#fefefe"),
+            (LIGHT_SURFACE_SECONDARY_CSS, "#f3f3f3"),
+            (LIGHT_PAGE_BACKGROUND_CSS, "#fefefe"),
+            (LIGHT_BORDER_PRIMARY_CSS, "#dbdbdb"),
+            (LIGHT_BORDER_PRIMARY_HOVER_CSS, "#cccccc"),
+            (LIGHT_BORDER_SECONDARY_CSS, "#cccccc"),
             (LIGHT_BORDER_SECONDARY_HOVER_CSS, "#a3a3a3"),
-            (LIGHT_TEXT_PRIMARY_CSS, "#222222"),
-            (LIGHT_TEXT_SECONDARY_CSS, "#646465"),
-            (LIGHT_TEXT_TERTIARY_CSS, "#b8b8b8"),
-            (LIGHT_TEXT_DIM_CSS, "#808080"),
+            (LIGHT_AXIS_BORDER_CSS, "#f3f3f3"),
+            (LIGHT_GRID_LINE_CSS, "#eaeaea"),
+            (LIGHT_CROSSHAIR_LINE_CSS, "#dbdbdb"),
+            (LIGHT_TEXT_PRIMARY_CSS, "#111010"),
+            (LIGHT_TEXT_SECONDARY_CSS, "#404040"),
+            (LIGHT_TEXT_TERTIARY_CSS, "#706f6f"),
+            (LIGHT_TEXT_DIM_CSS, "#666666"),
             (LIGHT_TEXT_INVERSE_CSS, "#ffffff"),
             (LIGHT_TEXT_POSITIVE_CSS, "#089981"),
             (LIGHT_TEXT_NEGATIVE_CSS, "#f7525f"),
             (LIGHT_TEXT_DANGER_CSS, "#f7525f"),
             (LIGHT_TEXT_WARNING_CSS, "#ff6900"),
-            (LIGHT_HOVER_BG_CSS, "#f2f2f2"),
-            (LIGHT_ACTIVE_BG_CSS, "#ebebeb"),
-            (LIGHT_HOVER_BG_SECONDARY_CSS, "#e8e8e8"),
-            (LIGHT_ACTIVE_BG_SECONDARY_CSS, "#dedede"),
-            (LIGHT_DISABLED_BG_CSS, "#f0f0f0"),
+            (LIGHT_HOVER_BG_CSS, "#ededed"),
+            (LIGHT_ACTIVE_BG_CSS, "#e4e4e4"),
+            (LIGHT_HOVER_BG_SECONDARY_CSS, "#e3e3e3"),
+            (LIGHT_ACTIVE_BG_SECONDARY_CSS, "#dadada"),
+            (LIGHT_DISABLED_BG_CSS, "#f3f3f3"),
             (LIGHT_PRIMARY_CSS, "#2563eb"),
             (LIGHT_PRIMARY_ACTIVE_CSS, "#0050b2"),
             (LIGHT_RING_PRIMARY_CSS, "#2563eb"),
             (LIGHT_DANGER_CSS, "#f7525f"),
-            (LIGHT_DANGER_FOREGROUND_CSS, "#ffffff"),
+            (LIGHT_DANGER_FOREGROUND_CSS, "#eaeae6"),
             (LIGHT_WARNING_CSS, "#ff6900"),
             (LIGHT_WARNING_HOVER_CSS, "#e05c00"),
             (LIGHT_WARNING_FOREGROUND_CSS, "#ffffff"),
-            (LIGHT_BUTTON_INVERSE_BG_CSS, "#0b110d"),
+            (LIGHT_BUTTON_INVERSE_BG_CSS, "#111010"),
             (LIGHT_BUTTON_INVERSE_TEXT_CSS, "#ffffff"),
-            (LIGHT_BUTTON_INVERSE_HOVER_CSS, "#252d2b"),
+            (LIGHT_BUTTON_INVERSE_HOVER_CSS, "#333232"),
             (LIGHT_TONE_STONE_CSS, "#6b6b68"),
             (LIGHT_TONE_BLUE_CSS, "#1f6fc1"),
             (LIGHT_TONE_GOLD_CSS, "#9a6200"),
@@ -73,38 +76,41 @@ mod tests {
             (LIGHT_NEGATIVE_CSS, "#f7525f"),
         ];
         let dark = [
-            (DARK_SURFACE_PRIMARY_CSS, "#141414"),
-            (DARK_SURFACE_SECONDARY_CSS, "#2e2e2e"),
-            (DARK_PAGE_BACKGROUND_CSS, "#0b0b0b"),
-            (DARK_BORDER_PRIMARY_CSS, "#333333"),
-            (DARK_BORDER_PRIMARY_HOVER_CSS, "#444444"),
-            (DARK_BORDER_SECONDARY_CSS, "#555555"),
-            (DARK_BORDER_SECONDARY_HOVER_CSS, "#666666"),
-            (DARK_TEXT_PRIMARY_CSS, "#eeeeee"),
-            (DARK_TEXT_SECONDARY_CSS, "#b5b5b5"),
-            (DARK_TEXT_TERTIARY_CSS, "#5c5c5c"),
-            (DARK_TEXT_DIM_CSS, "#8c8c8c"),
+            (DARK_SURFACE_PRIMARY_CSS, "#111010"),
+            (DARK_SURFACE_SECONDARY_CSS, "#1f1e1e"),
+            (DARK_PAGE_BACKGROUND_CSS, "#111010"),
+            (DARK_BORDER_PRIMARY_CSS, "#292828"),
+            (DARK_BORDER_PRIMARY_HOVER_CSS, "#3c3b3b"),
+            (DARK_BORDER_SECONDARY_CSS, "#3e3e3e"),
+            (DARK_BORDER_SECONDARY_HOVER_CSS, "#5d5d5d"),
+            (DARK_AXIS_BORDER_CSS, "#1f1e1e"),
+            (DARK_GRID_LINE_CSS, "#242323"),
+            (DARK_CROSSHAIR_LINE_CSS, "#292828"),
+            (DARK_TEXT_PRIMARY_CSS, "#ffffff"),
+            (DARK_TEXT_SECONDARY_CSS, "#cfcfcf"),
+            (DARK_TEXT_TERTIARY_CSS, "#838383"),
+            (DARK_TEXT_DIM_CSS, "#a9a9a9"),
             (DARK_TEXT_INVERSE_CSS, "#ffffff"),
             (DARK_TEXT_POSITIVE_CSS, "#089981"),
             (DARK_TEXT_NEGATIVE_CSS, "#f7525f"),
             (DARK_TEXT_DANGER_CSS, "#f7525f"),
             (DARK_TEXT_WARNING_CSS, "#ffb86a"),
-            (DARK_HOVER_BG_CSS, "#272727"),
-            (DARK_ACTIVE_BG_CSS, "#2e2e2e"),
-            (DARK_HOVER_BG_SECONDARY_CSS, "#3b3b3b"),
-            (DARK_ACTIVE_BG_SECONDARY_CSS, "#444444"),
-            (DARK_DISABLED_BG_CSS, "#1e1e1e"),
+            (DARK_HOVER_BG_CSS, "#242323"),
+            (DARK_ACTIVE_BG_CSS, "#2e2d2d"),
+            (DARK_HOVER_BG_SECONDARY_CSS, "#313030"),
+            (DARK_ACTIVE_BG_SECONDARY_CSS, "#3a3939"),
+            (DARK_DISABLED_BG_CSS, "#1f1e1e"),
             (DARK_PRIMARY_CSS, "#2563eb"),
             (DARK_PRIMARY_ACTIVE_CSS, "#0050b2"),
             (DARK_RING_PRIMARY_CSS, "#2563eb"),
             (DARK_DANGER_CSS, "#f7525f"),
-            (DARK_DANGER_FOREGROUND_CSS, "#ffffff"),
+            (DARK_DANGER_FOREGROUND_CSS, "#eaeae6"),
             (DARK_WARNING_CSS, "#ff6900"),
             (DARK_WARNING_HOVER_CSS, "#ff7b1f"),
             (DARK_WARNING_FOREGROUND_CSS, "#ffffff"),
-            (DARK_BUTTON_INVERSE_BG_CSS, "#ffffff"),
-            (DARK_BUTTON_INVERSE_TEXT_CSS, "#000000"),
-            (DARK_BUTTON_INVERSE_HOVER_CSS, "#eeeeee"),
+            (DARK_BUTTON_INVERSE_BG_CSS, "#eaeae6"),
+            (DARK_BUTTON_INVERSE_TEXT_CSS, "#111010"),
+            (DARK_BUTTON_INVERSE_HOVER_CSS, "#d9d9d4"),
             (DARK_TONE_STONE_CSS, "#858582"),
             (DARK_TONE_BLUE_CSS, "#68a5df"),
             (DARK_TONE_GOLD_CSS, "#d4a65a"),
@@ -196,7 +202,7 @@ mod tests {
         );
         assert_eq!(
             DARK_POSITIVE_SUBTLE_RGB,
-            mix(DARK_POSITIVE_RGB, DARK_SURFACE_PRIMARY_RGB, 0.20)
+            mix(DARK_POSITIVE_RGB, DARK_SURFACE_SECONDARY_RGB, 0.20)
         );
         assert_eq!(
             LIGHT_NEGATIVE_SUBTLE_RGB,
@@ -204,7 +210,7 @@ mod tests {
         );
         assert_eq!(
             DARK_NEGATIVE_SUBTLE_RGB,
-            mix(DARK_NEGATIVE_RGB, DARK_SURFACE_PRIMARY_RGB, 0.20)
+            mix(DARK_NEGATIVE_RGB, DARK_SURFACE_SECONDARY_RGB, 0.20)
         );
         // `--primary-hover` is `--primary` at 80%; order-book and footprint bars fill at 0.6.
         assert_eq!(PRIMARY_HOVER_ALPHA, 204);

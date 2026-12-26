@@ -17804,9 +17804,9 @@ fn canonical_style_reaches_the_backend_neutral_frame() {
     let mut axis_prims = Vec::new();
     chart.build_axis_primitives_into(&axis_frame, &mut axis_prims);
     let border = Color::rgb(
-        charts_core::style::DEFAULT_BORDER_PRIMARY_RGB.0,
-        charts_core::style::DEFAULT_BORDER_PRIMARY_RGB.1,
-        charts_core::style::DEFAULT_BORDER_PRIMARY_RGB.2,
+        charts_core::style::DEFAULT_AXIS_BORDER_RGB.0,
+        charts_core::style::DEFAULT_AXIS_BORDER_RGB.1,
+        charts_core::style::DEFAULT_AXIS_BORDER_RGB.2,
     );
     let axis_text = Color::rgb(
         charts_core::style::DEFAULT_AXIS_TEXT_RGB.0,
@@ -17840,7 +17840,7 @@ fn dark_theme_axis_tick_text_uses_the_primary_text_token() {
             .collect::<Vec<_>>()
     };
     let (red, green, blue) = charts_core::style::DARK_TEXT_PRIMARY_RGB;
-    assert_eq!(charts_core::style::DARK_TEXT_PRIMARY_CSS, "#eeeeee");
+    assert_eq!(charts_core::style::DARK_TEXT_PRIMARY_CSS, "#ffffff");
     let themed = Color::rgb(red, green, blue);
     let labels = unboxed(&mut chart);
     let time_row = chart.pane_h;
@@ -17865,9 +17865,9 @@ fn malformed_grid_and_axis_css_fall_back_to_canonical_style() {
         .unwrap();
 
     let border = Color::rgb(
-        charts_core::style::DEFAULT_BORDER_PRIMARY_RGB.0,
-        charts_core::style::DEFAULT_BORDER_PRIMARY_RGB.1,
-        charts_core::style::DEFAULT_BORDER_PRIMARY_RGB.2,
+        charts_core::style::DEFAULT_GRID_LINE_RGB.0,
+        charts_core::style::DEFAULT_GRID_LINE_RGB.1,
+        charts_core::style::DEFAULT_GRID_LINE_RGB.2,
     );
     let frame = chart.build_frame();
     assert!(frame.panes[0]

@@ -52,27 +52,18 @@ test("design tokens and chart theme projections match the supplied light/dark pa
         probe.remove();
         return color;
       };
-      const expected_disabled_mix = name === "dark" ? "35%" : "30%";
-      const expected_disabled_foreground = name === "dark" ? "white" : "var(--surface-primary)";
       const options = window.__chart.options();
       return {
         css: {
-          surface: token("--surface-primary"),
+          surface: token("--surface"),
           text_primary: token("--text-primary"),
           text_secondary: token("--text-secondary"),
-          text_tertiary: token("--text-tertiary"),
           primary: token("--primary"),
           primary_hover_matches: resolvedColor("var(--primary-hover)")
             === resolvedColor("color-mix(in srgb, var(--primary) 80%, transparent)"),
-          primary_disabled_matches: resolvedColor("var(--primary-disabled)")
-            === resolvedColor(`color-mix(in srgb, var(--primary) ${expected_disabled_mix}, var(--surface-primary))`),
-          primary_disabled_foreground_matches: resolvedColor("var(--primary-disabled-foreground)")
-            === resolvedColor(`color-mix(in srgb, var(--primary) 65%, ${expected_disabled_foreground})`),
-          primary_subtle_matches: resolvedColor("var(--primary-subtle)")
-            === resolvedColor(`color-mix(in srgb, var(--primary) ${name === "dark" ? "22%" : "12%"}, var(--surface-primary))`),
-          primary_foreground: token("--text-inverse"),
-          button_inverse_bg: token("--button-inverse-bg"),
-          grid: token("--border-primary"),
+          primary_foreground: token("--primary-fg"),
+          button_inverse_bg: token("--btn-inverse-bg"),
+          border: token("--border-default"),
         },
         palette: theme_palette(name),
         chart: {
@@ -92,78 +83,70 @@ test("design tokens and chart theme projections match the supplied light/dark pa
 
   const light = await read("light");
   expect(light.css).toEqual({
-    surface: "#ffffff",
-    text_primary: "#222222",
-    text_secondary: "#646465",
-    text_tertiary: "#b8b8b8",
+    surface: "#fefefe",
+    text_primary: "#111010",
+    text_secondary: "rgba(17, 16, 16, 0.80)",
     primary: "#2563eb",
     primary_hover_matches: true,
-    primary_disabled_matches: true,
-    primary_disabled_foreground_matches: true,
-    primary_subtle_matches: true,
-    primary_foreground: "#ffffff",
-    button_inverse_bg: "#0b110d",
-    grid: "#c3c3c3",
+    primary_foreground: "#eaeae6",
+    button_inverse_bg: "#111010",
+    border: "#dbdbdb",
   });
   expect(light.palette).toMatchObject({
-    surface_primary: "#ffffff",
-    text_primary: "#222222",
-    text_secondary: "#646465",
+    surface_primary: "#fefefe",
+    text_primary: "#111010",
+    text_secondary: "#404040",
     primary: "#2563eb",
     text_inverse: "#ffffff",
     primary_active: "#0050b2",
-    border_primary: "#c3c3c3",
-    border_primary_hover: "#9b9b9b",
+    border_primary: "#dbdbdb",
+    border_primary_hover: "#cccccc",
     positive: "#089981",
     negative: "#f7525f",
   });
   expect(light.chart).toEqual({
-    background: "#ffffff",
-    text: "#222222",
-    muted_text: "#646465",
-    border: "#c3c3c3",
-    grid: "#c3c3c3",
-    crosshair: "#9b9b9b",
-    crosshair_label: "#0b110d",
+    background: "#fefefe",
+    text: "#111010",
+    muted_text: "#404040",
+    border: "#f3f3f3",
+    grid: "#eaeaea",
+    crosshair: "#dbdbdb",
+    crosshair_label: "#111010",
     bullish: "#089981",
     bearish: "#f7525f",
   });
 
   const dark = await read("dark");
   expect(dark.css).toEqual({
-    surface: "#141414",
-    text_primary: "#eeeeee",
-    text_secondary: "#b5b5b5",
-    text_tertiary: "#5c5c5c",
+    surface: "#111010",
+    text_primary: "#ffffff",
+    text_secondary: "rgba(255, 255, 255, 0.80)",
     primary: "#2563eb",
     primary_hover_matches: true,
-    primary_disabled_matches: true,
-    primary_disabled_foreground_matches: true,
-    primary_subtle_matches: true,
-    primary_foreground: "#ffffff",
-    button_inverse_bg: "#ffffff",
-    grid: "#333333",
+    primary_foreground: "#eaeae6",
+    button_inverse_bg: "#eaeae6",
+    border: "rgba(255, 255, 255, 0.10)",
   });
   expect(dark.palette).toMatchObject({
-    surface_primary: "#141414",
-    text_primary: "#eeeeee",
-    text_secondary: "#b5b5b5",
+    surface_primary: "#111010",
+    text_primary: "#ffffff",
+    text_secondary: "#cfcfcf",
     primary: "#2563eb",
     text_inverse: "#ffffff",
     primary_active: "#0050b2",
-    border_primary: "#333333",
-    border_primary_hover: "#444444",
+    border_primary: "#292828",
+    border_primary_hover: "#3c3b3b",
     positive: "#089981",
     negative: "#f7525f",
   });
   expect(dark.chart).toEqual({
-    background: "#141414",
-    text: "#eeeeee",
-    muted_text: "#b5b5b5",
-    border: "#333333",
-    grid: "#333333",
-    crosshair: "#444444",
-    crosshair_label: "#2e2e2e",
+    background: "#111010",
+    text: "#ffffff",
+    muted_text: "#cfcfcf",
+    border: "#1f1e1e",
+    grid: "#242323",
+    crosshair: "#292828",
+    crosshair_label: "#2e2d2d",
     bullish: "#089981",
     bearish: "#f7525f",
   });
@@ -197,8 +180,8 @@ test("style reset follows a live theme switch and restores semantic series defau
   expect(state.chart.layout.background.color).toBe(state.palette.surface_primary);
   expect(state.chart.layout.textColor).toBe(state.palette.text_primary);
   expect(state.chart.layout.fontSize).toBe(12);
-  expect(state.chart.grid.vertLines).toMatchObject({ color: state.palette.border_primary, visible: false, style: 2 });
-  expect(state.chart.rightPriceScale.borderColor).toBe(state.palette.border_primary);
+  expect(state.chart.grid.vertLines).toMatchObject({ color: state.palette.grid_line, visible: false, style: 2 });
+  expect(state.chart.rightPriceScale.borderColor).toBe(state.palette.axis_border);
   expect(state.chart.rightPriceScale.textColor).toBeNull();
   expect(state.series.up_color).toBe("");
   expect(state.series.down_color).toBe("");
@@ -240,9 +223,11 @@ test("demo controls have readable headings and usable desktop and phone targets"
       const rect = element.getBoundingClientRect();
       return { width: rect.width, height: rect.height };
     }));
+    // Padding sizes controls; segmented tabs are shorter, still above the WCAG 2.5.8 minimum.
+    const minimum = selector === "#feature_filters button" ? 24 : 32;
     for (const size of sizes) {
-      expect(size.width).toBeGreaterThanOrEqual(40);
-      expect(size.height).toBeGreaterThanOrEqual(40);
+      expect(size.width).toBeGreaterThanOrEqual(minimum);
+      expect(size.height).toBeGreaterThanOrEqual(minimum);
     }
   }
   await page.setViewportSize({ width: 360, height: 780 });
