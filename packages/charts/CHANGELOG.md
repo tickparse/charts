@@ -76,6 +76,7 @@ are now read at the slot where they are drawn.
 - A finger tap on a series marker reports the same marker id as a mouse click.
 - Log scales print raw prices, and last-value tags stay in value order.
 - Removing an overlay price scale after removing its series no longer panics.
+- A last-value or bid/ask tag whose price is off its pane no longer appears on another pane's axis.
 
 ### Size
 

@@ -2028,6 +2028,12 @@ pub(crate) struct ScalePriceFormat {
 }
 
 impl Pane {
+    /// Whether chart-content `y` lies inside this pane, so a value there may be labelled on its
+    /// axis.
+    pub(crate) fn contains_y(&self, y: f64) -> bool {
+        y >= self.top && y <= self.top + self.height
+    }
+
     pub(crate) fn explicit_price_format(
         &self,
         target: PriceScaleTarget,

@@ -2448,7 +2448,7 @@ impl ChartEngine {
                         return None;
                     }
                     let y = scale.price_to_coordinate(close, base_value);
-                    if y < 0.0 || y > self.pane_h {
+                    if !pane.contains_y(y) {
                         return None;
                     }
                     let baseline = if series.kind == SeriesKind::Baseline {
@@ -2477,7 +2477,7 @@ impl ChartEngine {
                         continue;
                     };
                     let y = scale.price_to_coordinate(last.value, base_value);
-                    let value = (y >= 0.0 && y <= self.pane_h).then(|| {
+                    let value = pane.contains_y(y).then(|| {
                         (
                             y,
                             self.effective_series_live_color(series, last.color),
@@ -2627,7 +2627,7 @@ impl ChartEngine {
                             continue;
                         };
                         let quote_y = scale.price_to_coordinate(quote, base_value);
-                        if quote_y < 0.0 || quote_y > self.pane_h {
+                        if !pane.contains_y(quote_y) {
                             continue;
                         }
                         let quote_text = self.format_series_value(

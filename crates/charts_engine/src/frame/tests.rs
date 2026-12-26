@@ -24640,3 +24640,31 @@ fn price_ticks_keep_their_text_under_a_tag_that_paints_over_them() {
     );
     assert_eq!(ticks(&mut chart), bare);
 }
+
+#[test]
+fn an_off_screen_value_never_tags_another_panes_axis() {
+    let mut chart = countdown_chart();
+    let line = chart.add_series(SeriesKind::Line);
+    let times = [0.0, 60.0, 120.0, 180.0, 240.0];
+    let values = [1.0, 2.0, 3.0, 2.0, 2.5];
+    chart
+        .set_series_data(line, &times, &values, &values, &values, &values)
+        .unwrap();
+    assert!(chart.try_set_series_pane(line, 1, None));
+    chart.series[line as usize].last_value_visible = false;
+    chart.series_apply_options_json(0, r##"{"bid_ask_visible": true}"##);
+    chart.set_bid_ask(0, Some(12.4), Some(12.6));
+    chart.layout_panes(500.0);
+    chart.fit_content();
+    chart.build_frame();
+    assert!(!boxed_labels(&mut chart).is_empty());
+
+    // The last value and both quotes now sit below the main pane, over the second pane.
+    chart.set_price_scale_visible_range_for(0, PriceScaleTarget::Right, 15.0, 25.0);
+    chart.build_frame();
+    let tags: Vec<_> = boxed_labels(&mut chart)
+        .into_iter()
+        .map(|label| label.text)
+        .collect();
+    assert!(tags.is_empty(), "{tags:?}");
+}
