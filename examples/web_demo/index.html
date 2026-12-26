@@ -803,6 +803,15 @@
           <option value="2">hidden</option>
         </select>
       </label>
+      <label title="What a hovering mouse or pen shows over the pane">cursor
+        <select id="cross_cursor_style">
+          <option value="cross" selected>cross</option>
+          <option value="dot">dot</option>
+          <option value="arrow">arrow</option>
+        </select>
+      </label>
+      <label><input type="checkbox" id="cross_vert_visible" checked> vertical line</label>
+      <label><input type="checkbox" id="cross_horz_visible" checked> horizontal line</label>
       <label title="Magnet modes and drawing magnets also snap to indicator lines and volume bars"><input type="checkbox" id="snap_to_indicators"> snap to indicators</label>
       <label>color <input type="color" id="cross_color" value="#141414"></label>
       <label>w <input type="range" id="cross_width" min="1" max="4" step="1" value="1"><span id="cross_width_val">1</span></label>
@@ -2749,6 +2758,15 @@ document.querySelectorAll('input[name="series"]').forEach((el) => {
 document.getElementById("cross_mode").addEventListener("change", (e) => {
   chart.apply_options({ crosshair: { mode: Number(e.target.value) } });
 });
+document.getElementById("cross_cursor_style").addEventListener("change", (e) => {
+  chart.apply_options({ crosshair: { cursorStyle: e.target.value } });
+});
+document.getElementById("cross_vert_visible").addEventListener("change", (e) => {
+  chart.apply_options({ crosshair: { vertLine: { visible: e.target.checked } } });
+});
+document.getElementById("cross_horz_visible").addEventListener("change", (e) => {
+  chart.apply_options({ crosshair: { horzLine: { visible: e.target.checked } } });
+});
 document.getElementById("snap_to_indicators").addEventListener("change", (e) => {
   chart.apply_options({ crosshair: { snapToIndicators: e.target.checked } });
 });
@@ -2922,6 +2940,9 @@ function sync_chart_controls_from_engine() {
   document.getElementById("grid_color").value = hex(options.grid.vertLines.color, "#252525");
   document.getElementById("grid_style").value = String(options.grid.vertLines.style);
   document.getElementById("cross_mode").value = String(options.crosshair.mode);
+  document.getElementById("cross_cursor_style").value = options.crosshair.cursorStyle;
+  document.getElementById("cross_vert_visible").checked = options.crosshair.vertLine.visible !== false;
+  document.getElementById("cross_horz_visible").checked = options.crosshair.horzLine.visible !== false;
   document.getElementById("cross_color").value = hex(options.crosshair.vertLine.color, "#252525");
   document.getElementById("cross_width").value = String(options.crosshair.vertLine.width);
   document.getElementById("cross_width_val").textContent = String(options.crosshair.vertLine.width);

@@ -230,6 +230,16 @@ the setting, which is off by default. While on, Escape and a secondary click can
 unfinished shape. `set_drawing_tool(null)` or turning the setting off disarms. It is view state
 that hosts persist themselves. A chart grid applies it to every cell.
 
+### Cursor style
+
+`apply_options({ crosshair: { cursorStyle: "dot" } })` chooses what a hovering mouse or pen shows
+over a financial pane: `"cross"` (default) draws the crosshair lines with a crosshair pointer,
+`"dot"` hides the pointer and paints a small dot under it, and `"arrow"` shows the plain pointer.
+Both `"dot"` and `"arrow"` drop the crosshair lines and keep its axis labels. Drawing, measuring,
+dragging and resizing cursors take priority, and touch keeps the crosshair. The option is
+independent of `mode`. GPUI cannot hide the platform pointer, so `"dot"` shows the arrow with its
+tip on the dot there.
+
 ### Snap to indicators
 
 `apply_options({ crosshair: { snapToIndicators: true } })` lets the magnet also snap to indicator

@@ -80,6 +80,7 @@ are now read at the slot where they are drawn.
 - A keep-drawing mode (`set_keep_drawing_mode`) that leaves the drawing tool armed after each shape.
 - A `crosshair.snapToIndicators` option that lets the magnet snap to indicator lines, studies and
   overlaid volume.
+- A `crosshair.cursorStyle` option: `"cross"` (default), `"dot"` or `"arrow"`.
 
 ### Fixed
 

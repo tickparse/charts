@@ -15,6 +15,7 @@ use super::*;
 #[cfg(feature = "complete")]
 use crate::general_layout::NetworkDragPhase;
 use crate::general_series::GeneralBrushSelection;
+use charts_core::options::cursor_style;
 
 /// Manhattan distance before a press becomes a drag (reference CancelClickManhattanDistance).
 /// Hosts that arbitrate page scrolling before the engine sees a gesture wait for this distance.
@@ -147,6 +148,9 @@ pub enum ChartCursor {
     /// Bar replay start selection. The engine paints the trim line and the scissors on it at the
     /// pointer, so hosts hide the platform cursor where they can.
     Trim,
+    /// The `dot` cursor style. The engine paints the dot, so hosts hide the platform cursor
+    /// where they can.
+    Dot,
 }
 
 impl ChartCursor {
@@ -3750,13 +3754,55 @@ impl ChartEngine {
     }
 
     pub(crate) fn refresh_input_cursor(&mut self) {
-        self.input.cursor = self.resolve_input_cursor();
+        let cursor = self.resolve_input_cursor();
+        // The dot is painted, so gaining or losing it needs a frame even without pointer motion.
+        if cursor != self.input.cursor
+            && (cursor == ChartCursor::Dot || self.input.cursor == ChartCursor::Dot)
+        {
+            self.input.frame_dirty = true;
+            self.invalidate_frame_overlay();
+        }
+        self.input.cursor = cursor;
+    }
+
+    /// Where the `dot` cursor style paints its dot: the hovering pointer, while the hidden
+    /// platform cursor leaves the dot as the only pointer.
+    pub(crate) fn dot_cursor_position(&self) -> Option<(f64, f64)> {
+        (self.input.cursor == ChartCursor::Dot && self.free_pane_cursor() == ChartCursor::Dot)
+            .then_some(self.input.pointer)
+            .flatten()
+    }
+
+    /// The cursor over empty financial-pane space, which `crosshair.cursorStyle` chooses.
+    /// Touch has no pointer to restyle, and placing or measuring needs the crosshair.
+    fn free_pane_cursor(&self) -> ChartCursor {
+        if self.input.device == InputDevice::Touch
+            || self.measure_active()
+            || self.active_drawing_tool().is_some()
+            || self.pending_drawing().is_some()
+            || self.brush_capture().is_some()
+        {
+            return ChartCursor::Crosshair;
+        }
+        match self.options.get().crosshair.cursor_style.as_str() {
+            cursor_style::DOT => ChartCursor::Dot,
+            cursor_style::ARROW => ChartCursor::Default,
+            _ => ChartCursor::Crosshair,
+        }
+    }
+
+    /// Whether the crosshair paints its lines. The `dot` and `arrow` styles replace them for
+    /// this chart's own pointer. A linked or host-placed crosshair has only its lines.
+    pub(crate) fn crosshair_lines_shown(&self) -> bool {
+        self.crosshair_is_linked()
+            || self.input.pointer.is_none()
+            || self.free_pane_cursor() == ChartCursor::Crosshair
     }
 
     fn resolve_input_cursor(&self) -> ChartCursor {
         let Some((x, y)) = self.input.pointer else {
             return if self.pane_horizontal_domain(0) == Some(HorizontalDomain::FinancialTime) {
-                ChartCursor::Crosshair
+                self.free_pane_cursor()
             } else {
                 ChartCursor::Default
             };
@@ -3885,7 +3931,7 @@ impl ChartEngine {
             .and_then(|pane| self.pane_horizontal_domain(pane))
             == Some(HorizontalDomain::FinancialTime)
         {
-            ChartCursor::Crosshair
+            self.free_pane_cursor()
         } else {
             ChartCursor::Default
         }
@@ -3988,6 +4034,91 @@ mod tests {
                 .filter(|primitive| matches!(primitive, Prim::HLine { .. }))
                 .count(),
         )
+    }
+
+    fn set_cursor_style(chart: &mut ChartEngine, style: &str) {
+        chart
+            .apply_options(&format!(r#"{{"crosshair":{{"cursorStyle":"{style}"}}}}"#))
+            .unwrap();
+    }
+
+    fn dot_at(chart: &mut ChartEngine, x: f64, y: f64) -> bool {
+        chart.build_frame().panes[0].main.iter().any(|primitive| {
+            matches!(primitive, Prim::Circle { cx, cy, .. }
+                if (f64::from(*cx) - x).abs() < 0.5 && (f64::from(*cy) - y).abs() < 0.5)
+        })
+    }
+
+    #[test]
+    fn each_cursor_style_chooses_the_pointer_and_what_the_crosshair_paints() {
+        let mut chart = chart();
+        let (x, y) = empty_pane_point(&chart);
+        let without_crosshair = line_counts(&mut chart);
+        let with_crosshair = (without_crosshair.0 + 1, without_crosshair.1 + 1);
+        chart.input_pointer_move(at(x, y), false);
+        assert_eq!(chart.input_cursor(), ChartCursor::Crosshair);
+        assert_eq!(line_counts(&mut chart), with_crosshair);
+        assert!(!dot_at(&mut chart, x, y));
+
+        for (style, cursor, dot) in [
+            ("dot", ChartCursor::Dot, true),
+            ("arrow", ChartCursor::Default, false),
+            ("unknown", ChartCursor::Crosshair, false),
+        ] {
+            set_cursor_style(&mut chart, style);
+            assert_eq!(chart.input_cursor(), cursor, "{style}");
+            let lines = if cursor == ChartCursor::Crosshair {
+                with_crosshair
+            } else {
+                without_crosshair
+            };
+            assert_eq!(line_counts(&mut chart), lines, "{style}");
+            assert_eq!(dot_at(&mut chart, x, y), dot, "{style}");
+        }
+
+        // The hidden magnet mode removes the lines but must not remove the only pointer.
+        set_cursor_style(&mut chart, "dot");
+        chart.apply_options(r#"{"crosshair":{"mode":2}}"#).unwrap();
+        assert!(dot_at(&mut chart, x, y));
+        chart.input_pointer_leave();
+        assert!(!dot_at(&mut chart, x, y));
+    }
+
+    #[test]
+    fn drawing_drag_axis_and_touch_cursors_take_priority_over_the_cursor_style() {
+        let mut chart = chart();
+        set_cursor_style(&mut chart, "dot");
+        let (x, y) = empty_pane_point(&chart);
+        let without_crosshair = line_counts(&mut chart);
+
+        chart.input_pointer_down(at(x, y), 1);
+        chart.input_pointer_move(at(x - 40.0, y), true);
+        assert_eq!(chart.input_cursor(), ChartCursor::Grabbing);
+        assert!(!dot_at(&mut chart, x - 40.0, y));
+        chart.input_pointer_up(at(x - 40.0, y));
+        assert_eq!(chart.input_cursor(), ChartCursor::Dot);
+
+        chart.input_pointer_move(at(chart.pane_w + 10.0, y), false);
+        assert_eq!(chart.input_cursor(), ChartCursor::ResizeVertical);
+
+        chart.set_drawing_tool(Some(DrawingKind::TrendLine), None, None);
+        chart.input_pointer_move(at(x, y), false);
+        assert_eq!(chart.input_cursor(), ChartCursor::Crosshair);
+        assert_eq!(
+            line_counts(&mut chart),
+            (without_crosshair.0 + 1, without_crosshair.1 + 1)
+        );
+        assert!(!dot_at(&mut chart, x, y));
+        chart.set_drawing_tool(None, None, None);
+
+        chart.input_pointer_move(
+            PointerInput {
+                device: InputDevice::Touch,
+                ..at(x, y)
+            },
+            false,
+        );
+        assert_eq!(chart.input_cursor(), ChartCursor::Crosshair);
     }
 
     #[test]

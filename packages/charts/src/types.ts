@@ -2458,6 +2458,13 @@ export interface chart_options {
      * value on screen wins.
      */
     snapToIndicators: boolean;
+    /**
+     * What a hovering mouse or pen shows over a financial pane (default `"cross"`): crosshair
+     * lines, a small `"dot"` in place of the pointer, or the plain `"arrow"` pointer. Drawing,
+     * dragging and resizing cursors take priority, and touch keeps the crosshair. Independent of
+     * `mode`.
+     */
+    cursorStyle: "cross" | "dot" | "arrow";
   };
   leftPriceScale: chart_price_scale_options;
   rightPriceScale: chart_price_scale_options;

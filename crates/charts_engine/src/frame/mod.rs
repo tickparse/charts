@@ -2523,6 +2523,7 @@ impl ChartEngine {
                     &mut cache.overlay.prims,
                     &mut cache.overlay.points,
                 );
+                self.build_dot_cursor_frame(pi, hpr, vpr, &mut cache.overlay.prims);
                 self.build_native_delta_tooltip_frame(pi, hpr, vpr, &mut cache.overlay.prims);
                 if let Some((from, _)) = visible {
                     self.build_selection_anchors_frame(

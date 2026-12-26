@@ -308,7 +308,8 @@ pub fn chart_keystrokes() -> Vec<Keystroke> {
 /// vertical-resize cursor instead of looking inert.
 ///
 /// GPUI cannot hide the platform cursor, so the bar replay trim cursor uses the I-beam, which
-/// sits on the engine-painted trim line instead of adding a horizontal stroke.
+/// sits on the engine-painted trim line instead of adding a horizontal stroke. For the same
+/// reason the `dot` cursor style keeps the arrow, whose tip rests on the engine-painted dot.
 pub fn cursor_style(cursor: ChartCursor) -> CursorStyle {
     match cursor {
         ChartCursor::Crosshair => CursorStyle::Crosshair,
@@ -329,6 +330,7 @@ pub fn cursor_style(cursor: ChartCursor) -> CursorStyle {
         ChartCursor::ResizeRow => CursorStyle::ResizeRow,
         ChartCursor::HostPrimitive => CursorStyle::Crosshair,
         ChartCursor::Trim => CursorStyle::IBeam,
+        ChartCursor::Dot => CursorStyle::Arrow,
     }
 }
 

@@ -14,6 +14,8 @@ const REPLAY_TRIM_ICON_SIZE: f64 = 20.0;
 /// CSS px radius of the touch drawing reticle's center dot, and of the canvas ring around it.
 const TOUCH_RETICLE_DOT_RADIUS: f64 = 4.0;
 const TOUCH_RETICLE_RING_WIDTH: f64 = 1.5;
+/// CSS px radius of the `dot` cursor style.
+const DOT_CURSOR_RADIUS: f64 = 3.0;
 
 impl ChartEngine {
     /// Interactive chart objects own pointer feedback while they are hovered or manipulated.
@@ -38,6 +40,32 @@ impl ChartEngine {
                 crate::trading::TradingInteractionState::Hovering { .. }
                     | crate::trading::TradingInteractionState::DraggingOrder { .. }
             )
+    }
+
+    /// The `dot` cursor style's pointer. It follows the pointer itself, not the magnet snap,
+    /// and paints in every crosshair mode because the platform cursor is hidden under it.
+    pub(super) fn build_dot_cursor_frame(
+        &self,
+        pane_index: usize,
+        hpr: f64,
+        vpr: f64,
+        out: &mut Vec<Prim>,
+    ) {
+        let Some((x, y)) = self.dot_cursor_position() else {
+            return;
+        };
+        if self.pane_at_y(y) != Some(pane_index) {
+            return;
+        }
+        let color = self.theme_primary_colors().0;
+        out.push(Prim::Circle {
+            cx: (x * hpr) as f32,
+            cy: (y * vpr) as f32,
+            radius: (DOT_CURSOR_RADIUS * vpr) as f32,
+            fill: color,
+            stroke_width: 0.0,
+            stroke: color,
+        });
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -108,7 +136,8 @@ impl ChartEngine {
         };
         let index = self.snapped_crosshair_index(x_css);
         let snapped_x = self.time_scale.index_to_coordinate(index);
-        if ch.vert_line.visible {
+        let lines = self.crosshair_lines_shown();
+        if lines && ch.vert_line.visible {
             out.push(Prim::VLine {
                 x: (snapped_x * hpr).round() as i32,
                 y0: (pane.top * vpr).round() as i32,
@@ -122,7 +151,7 @@ impl ChartEngine {
             return;
         }
         let snap_y = self.crosshair_snap(pane_index, x_css, y_css, from, to).1;
-        if ch.horz_line.visible {
+        if lines && ch.horz_line.visible {
             out.push(Prim::HLine {
                 y: (snap_y * vpr).round() as i32,
                 x0: 0,

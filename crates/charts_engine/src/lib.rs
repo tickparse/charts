@@ -7800,6 +7800,7 @@ impl ChartEngine {
         self.route_price_scale_patch(&patch);
         self.route_localization_patch(&patch);
         self.invalidate_frame_all();
+        self.refresh_input_cursor();
         Ok(())
     }
 

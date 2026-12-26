@@ -55,8 +55,8 @@ export function install_gestures(chart: chart_impl): { detach: () => void; sync:
     "crosshair", "default", "pointer", "text", "move", "grabbing", "grab", "grabbing",
     "ns-resize", "ew-resize", "nwse-resize", "nesw-resize", "row-resize",
     // 13 defers to the host primitive's cursor. 14 is the replay trim cursor, which the engine
-    // paints as its line with the scissors on it.
-    "crosshair", "none",
+    // paints as its line with the scissors on it. 15 is the dot cursor style, also engine-painted.
+    "crosshair", "none", "none",
   ] as const;
   const HOST_PRIMITIVE_CURSOR = 13;
 

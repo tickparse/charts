@@ -143,6 +143,16 @@ pub mod crosshair_mode {
     pub const MAGNET_OHLC: u8 = 3;
 }
 
+/// `crosshair.cursorStyle` wire values.
+pub mod cursor_style {
+    /// Crosshair lines with a crosshair pointer.
+    pub const CROSS: &str = "cross";
+    /// No lines; the engine paints a dot and hosts hide the platform pointer.
+    pub const DOT: &str = "dot";
+    /// No lines; the platform arrow pointer.
+    pub const ARROW: &str = "arrow";
+}
+
 fn surface_color() -> String {
     DEFAULT_SURFACE_PRIMARY_CSS.into()
 }
@@ -347,6 +357,10 @@ pub struct CrosshairOptions {
     /// such as overlaid volume (default false).
     #[serde(rename = "snapToIndicators")]
     pub snap_to_indicators: bool,
+    /// What a hovering mouse or pen shows over a financial pane: a [`cursor_style`] value.
+    /// An unknown value behaves as `"cross"`.
+    #[serde(rename = "cursorStyle")]
+    pub cursor_style: String,
 }
 
 /// Chart-level options of a pane price-axis strip: visibility plus the reference border cosmetics
@@ -431,6 +445,7 @@ impl Default for CrosshairOptions {
             mode: crosshair_mode::NORMAL, // deliberate divergence from the reference's Magnet default
             do_not_snap_to_hidden_series_indices: false,
             snap_to_indicators: false,
+            cursor_style: cursor_style::CROSS.into(),
         }
     }
 }
