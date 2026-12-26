@@ -3326,6 +3326,65 @@ fn drawing_magnet_ignores_derived_indicator_lines() {
 }
 
 #[test]
+fn snap_to_indicators_adds_indicator_overlay_and_study_values_to_the_magnet() {
+    let mut chart = settled_chart();
+    let sma = chart.add_sma(0, 2).expect("SMA output");
+    let times = (0..10).map(|i| (i * 3600) as f64).collect::<Vec<_>>();
+    let volumes = [50.0, 80.0, 60.0, 90.0, 40.0, 70.0, 30.0, 20.0, 100.0, 10.0];
+    let volume = chart.add_series(SeriesKind::Histogram);
+    chart
+        .set_series_data(volume, &times, &volumes, &volumes, &volumes, &volumes)
+        .unwrap();
+    chart.set_series_price_scale(volume, crate::PriceScaleTarget::Overlay);
+    let timestamps = (0..10)
+        .map(|i| i * 3600 * 1_000_000_000_i64)
+        .collect::<Vec<_>>();
+    chart
+        .install_external_study_output(
+            7,
+            0,
+            crate::ExternalStudyOutputDescriptor {
+                title: "study",
+                legend_label: None,
+                plot: crate::ExternalStudyPlotKind::Line,
+                pane: crate::ExternalStudyPaneTarget::Dedicated { group: 0 },
+                scale: crate::ExternalStudyScaleTarget::Primary,
+                settings_available: false,
+                threshold_region: None,
+                point_style: crate::ExternalStudyPointStyle::Uniform,
+                input_requirements: crate::ExternalStudyInputRequirements::BARS,
+            },
+            1,
+            &timestamps,
+            &[Some(5.0); 10],
+        )
+        .unwrap();
+    let study = chart.external_study_output_info(7, 0).unwrap().series_id;
+    chart.fit_content();
+    chart.build_frame();
+
+    let x = x_at(&chart, 3.0);
+    let targets = [(sma, 10.5), (volume, 90.0), (study, 5.0)];
+    let snapped = |chart: &ChartEngine, id, value| {
+        let (pane, _) = chart.series_price_scale(id).unwrap();
+        let y = chart.series_price_to_coordinate(id, value).unwrap();
+        chart
+            .magnet_snap_coordinate(pane, x, y, true)
+            .is_some_and(|(_, nearest)| (nearest - y).abs() < 1e-9)
+    };
+    for (id, value) in targets {
+        assert!(!snapped(&chart, id, value), "off by default: {value}");
+    }
+    chart
+        .apply_options(r#"{"crosshair":{"snapToIndicators":true}}"#)
+        .unwrap();
+    chart.build_frame();
+    for (id, value) in targets {
+        assert!(snapped(&chart, id, value), "on: {value}");
+    }
+}
+
+#[test]
 fn drawing_magnet_mode_snaps_without_the_modifier_by_strength() {
     // Bar 2 reads {o 12, h 13, l 11, c 11}: 12.4 is far (in px) from every field, while 4 px
     // above 12 is inside the weak radius.

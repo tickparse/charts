@@ -452,8 +452,8 @@ impl ChartEngine {
 
     /// Resolve the rendered source-series candidate nearest `(x_css, y_css)` in pixel space.
     /// Drawings and the crosshair share this path so they choose the same bar, visible series, and
-    /// field. Derived indicator and external-study outputs remain inspectable but never attract
-    /// the magnet.
+    /// field. Indicator outputs, external studies, and overlay-scale series attract the magnet
+    /// only with `crosshair.snapToIndicators`.
     /// OHLC mode exposes all four prices only for series that paint them; scalar-rendered series
     /// expose their close/value so hidden input columns cannot attract the magnet.
     pub(crate) fn magnet_snap_coordinate(
@@ -469,14 +469,17 @@ impl ChartEngine {
         let (from, _) = self.visible_range_for_frame()?;
         let index = self.snapped_crosshair_index(x_css);
         let pane = self.panes.get(pane_index)?;
-        let mut candidates = Vec::new();
+        let snap_to_indicators = self.options.get().crosshair.snap_to_indicators;
+        // A running nearest keeps pointer moves free of allocation at any series count.
+        let mut nearest: Option<f64> = None;
         for series in &self.series {
             if !series.visible
                 || series.removed
-                || self.indicator_binding_id(series.id).is_some()
-                || self.external_study_for_series(series.id).is_some()
-                || series.price_scale_target == PriceScaleTarget::Overlay
                 || series.pane_index != pane_index
+                || (!snap_to_indicators
+                    && (series.price_scale_target == PriceScaleTarget::Overlay
+                        || self.indicator_binding_id(series.id).is_some()
+                        || self.external_study_for_series(series.id).is_some()))
             {
                 continue;
             }
@@ -511,21 +514,25 @@ impl ChartEngine {
             } else {
                 &[PlotValueIndex::Close]
             };
-            candidates.extend(keys.iter().filter_map(|&key| {
+            for &key in keys {
                 let value = plot.value_at(row, key);
-                value
-                    .is_finite()
-                    .then(|| scale.price_to_coordinate(value, base_value))
-                    .filter(|coordinate| coordinate.is_finite())
-            }));
+                if !value.is_finite() {
+                    continue;
+                }
+                let coordinate = scale.price_to_coordinate(value, base_value);
+                if coordinate.is_finite() {
+                    let best = nearest.unwrap_or(coordinate);
+                    nearest = magnet_snap_coordinate(y_css, &[best, coordinate]);
+                }
+            }
         }
-        magnet_snap_coordinate(y_css, &candidates).map(|coordinate| (index, coordinate))
+        nearest.map(|coordinate| (index, coordinate))
     }
 
     /// Port of reference `Magnet.align` (model/magnet.ts:30-86): in Magnet modes the horizontal
     /// line snaps to the rendered-price candidate gathered from every visible, non-overlay source
-    /// series on the pane with a bar exactly at the snapped index. Derived indicator outputs do not
-    /// participate. OHLC-rendered series contribute all requested fields; scalar-rendered source
+    /// series on the pane with a bar exactly at the snapped index. `snapToIndicators` widens the
+    /// set (see [`Self::magnet_snap_coordinate`]). OHLC-rendered series contribute all requested fields; scalar-rendered source
     /// series contribute only their close/value. The nearest candidate wins in *pixel* space
     /// (after conversion on its own series scale), then converts back to a price on the pane's
     /// default scale. Normal/Hidden mode, or no candidates, keeps the raw cursor price.

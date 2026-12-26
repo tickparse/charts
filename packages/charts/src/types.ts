@@ -2448,7 +2448,17 @@ export interface chart_options {
     };
   };
   grid: { vertLines: grid_line_options; horzLines: grid_line_options };
-  crosshair: { vertLine: crosshair_line_options; horzLine: crosshair_line_options; mode: number };
+  crosshair: {
+    vertLine: crosshair_line_options;
+    horzLine: crosshair_line_options;
+    mode: number;
+    /**
+     * Let the magnet (crosshair and drawing anchors) also snap to indicator outputs, external
+     * studies and overlay-scale series such as overlaid volume (default `false`). The nearest
+     * value on screen wins.
+     */
+    snapToIndicators: boolean;
+  };
   leftPriceScale: chart_price_scale_options;
   rightPriceScale: chart_price_scale_options;
   /** Time-axis strip cosmetics (reference `timeScale.borderVisible`/`borderColor`). */

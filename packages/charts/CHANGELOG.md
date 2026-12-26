@@ -78,6 +78,8 @@ are now read at the slot where they are drawn.
 - Retained replay history through `raw_history()`, and `financial_capabilities()`.
 - Drawing change events, a host event lane, hollow and previous-close candle colors.
 - A keep-drawing mode (`set_keep_drawing_mode`) that leaves the drawing tool armed after each shape.
+- A `crosshair.snapToIndicators` option that lets the magnet snap to indicator lines, studies and
+  overlaid volume.
 
 ### Fixed
 

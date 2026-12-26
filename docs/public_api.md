@@ -230,6 +230,13 @@ the setting, which is off by default. While on, Escape and a secondary click can
 unfinished shape. `set_drawing_tool(null)` or turning the setting off disarms. It is view state
 that hosts persist themselves. A chart grid applies it to every cell.
 
+### Snap to indicators
+
+`apply_options({ crosshair: { snapToIndicators: true } })` lets the magnet also snap to indicator
+outputs, external studies and overlay-scale series such as overlaid volume. It is off by default.
+It applies to the magnet crosshair modes and to drawing magnets, and the value nearest the pointer
+on screen wins.
+
 ### Drawing text
 
 Drawing text (the `text` option of standalone Text, notes, comments, callouts, signposts, price

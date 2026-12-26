@@ -803,6 +803,7 @@
           <option value="2">hidden</option>
         </select>
       </label>
+      <label title="Magnet modes and drawing magnets also snap to indicator lines and volume bars"><input type="checkbox" id="snap_to_indicators"> snap to indicators</label>
       <label>color <input type="color" id="cross_color" value="#141414"></label>
       <label>w <input type="range" id="cross_width" min="1" max="4" step="1" value="1"><span id="cross_width_val">1</span></label>
       <label>style
@@ -2747,6 +2748,9 @@ document.querySelectorAll('input[name="series"]').forEach((el) => {
 });
 document.getElementById("cross_mode").addEventListener("change", (e) => {
   chart.apply_options({ crosshair: { mode: Number(e.target.value) } });
+});
+document.getElementById("snap_to_indicators").addEventListener("change", (e) => {
+  chart.apply_options({ crosshair: { snapToIndicators: e.target.checked } });
 });
 
 // Crosshair cosmetics drive both lines at once; the engine stores them per line (reference parity).

@@ -343,6 +343,10 @@ pub struct CrosshairOptions {
     /// bar index moves to the nearest index that has a bar in any visible series.
     #[serde(rename = "doNotSnapToHiddenSeriesIndices")]
     pub do_not_snap_to_hidden_series_indices: bool,
+    /// Let the magnet also snap to indicator outputs, external studies, and overlay-scale series
+    /// such as overlaid volume (default false).
+    #[serde(rename = "snapToIndicators")]
+    pub snap_to_indicators: bool,
 }
 
 /// Chart-level options of a pane price-axis strip: visibility plus the reference border cosmetics
@@ -426,6 +430,7 @@ impl Default for CrosshairOptions {
             horz_line: CrosshairLineOptions::default(),
             mode: crosshair_mode::NORMAL, // deliberate divergence from the reference's Magnet default
             do_not_snap_to_hidden_series_indices: false,
+            snap_to_indicators: false,
         }
     }
 }
