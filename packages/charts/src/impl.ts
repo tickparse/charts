@@ -55,7 +55,7 @@ import type {
   time_and_sales_options, time_and_sales_row, time_scale_api, time_scale_options, tracking_mode_options, trading_api, trading_execution, trading_hit,
   chart_sync_event, crosshair_sync_position,
   trading_intent, trading_intent_handler, trading_position, trading_preview, trading_snapshot,
-  trading_style_options, instrument_metadata, working_order, host_overlay_snapshot, host_event_hit,
+  trading_style_options, instrument_metadata, working_order, host_overlay_snapshot, host_event_hit, host_event_cluster,
   visible_logical_range_handler, visible_time_range_handler,
   volume_profile_indicator_api, volume_profile_indicator_options, volume_profile_indicator_snapshot,
         custom_study_definition, custom_study_fault_event, custom_study_binding_options,
@@ -4550,6 +4550,7 @@ class trading_impl implements trading_api {
   set_host_overlay(overlay: host_overlay_snapshot): void {
     assert_trading_result(this.chart.wasm.set_host_overlay_json(JSON.stringify(overlay)));
     this.chart.repaint();
+    this.chart.sync_accessibility_targets();
   }
 
   host_overlay(): host_overlay_snapshot {
@@ -4558,6 +4559,28 @@ class trading_impl implements trading_api {
 
   host_event_hit_at(x: number, y: number): host_event_hit | null {
     return JSON.parse(this.chart.wasm.host_event_hit_json(x, y)) as host_event_hit | null;
+  }
+
+  set_host_event_lane(enabled: boolean): void {
+    this.chart.wasm.set_host_event_lane(enabled);
+    this.chart.repaint();
+    this.chart.sync_accessibility_targets();
+  }
+
+  host_event_lane(): boolean {
+    return this.chart.wasm.host_event_lane();
+  }
+
+  host_event_clusters(): host_event_cluster[] {
+    return JSON.parse(this.chart.wasm.host_event_clusters_json()) as host_event_cluster[];
+  }
+
+  activate_host_event(id: string): boolean {
+    if (!this.chart.wasm.activate_host_event(id)) return false;
+    this.chart.sync_hover();
+    this.chart.consume_input_events();
+    this.chart.repaint();
+    return true;
   }
 
   update_position(position: trading_position): void {
@@ -4957,6 +4980,11 @@ export class chart_impl implements chart_api {
 
   comparison_legend_snapshot(): comparison_legend_entry[] {
     return JSON.parse(this.wasm.comparison_legend_json()) as comparison_legend_entry[];
+  }
+
+  /** Rebuild the assistive-technology targets after host objects change. */
+  sync_accessibility_targets(): void {
+    (this.accessibility_handle as { sync_targets?: () => void } | null)?.sync_targets?.();
   }
 
   /** Internal package hook used by the singleton accessibility controller. */

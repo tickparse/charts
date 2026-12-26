@@ -1392,6 +1392,16 @@ through the same sidecar. Trading executions, host events, and round-trip geomet
 timestamp anchors through the same index helper. The sidecar is retired when the last live
 non-time footprint or candle/bar dependent leaves the chart,
 preventing stale sequence labels from affecting later time series.
+
+Host event markers are placed by `charts_engine` `host_events.rs`, which painting, pointer hit
+testing and browser accessibility all read. Events are ordered by time before they cluster, so the
+host's list order has no effect. On a time axis, marker times outside the data keep their distance
+from it instead of snapping to the first or last bar. Markers paint as lines across the panes by
+default. `set_host_event_lane` moves them to badges in an extra row of the time strip: the row adds
+to `time_axis_height`, badges paint through the shared `AxisFrame` labels so every backend draws
+them, and the input controller owns their hover, click, tap and cursor. The host supplies event
+data and tooltip content.
+
 The chart owns one host-supplied replay clock in microseconds and applies it to every canonical
 trade stream and the ordinary time-domain data layer. Source rows and future
 events remain retained once while series queries, studies, footprint cells, sparse stepped releases, trading

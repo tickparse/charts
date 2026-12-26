@@ -75,6 +75,28 @@ difference they made, so a step over several edits reports each drawing once, an
 selection they change carries their cause too. A restore that keeps drawing ids into a
 fresh chart reports them as `created`. A selection you made before the step keeps `edit`.
 
+## Host events
+
+Mark earnings, releases or other dated events with data you supply. Event times use UTC
+seconds. Markers draw as lines across the panes; the lane moves them to badges under the
+time labels.
+
+```ts
+const trading = chart.trading();
+trading.set_host_overlay({
+  events: [{ id: "q4", time: 1735776000, importance: 2, label: "Earnings" }],
+});
+trading.set_host_event_lane(true);
+chart.subscribe_click(({ hovered_object_id }) => {
+  if (hovered_object_id === "q4") showEarnings(); // your tooltip or panel
+});
+```
+
+Events too close to draw apart share one marker, named by the most important one.
+`host_event_clusters()` lists the markers in view with every id and label. In the lane, a
+pointer, a tap or the chart's accessibility buttons reach each badge;
+`activate_host_event(id)` does the same from your own controls. Both builds support the lane.
+
 ## Replay and retained history
 
 With the Quick Start candles, try this in either build. Candle times use UTC seconds and the

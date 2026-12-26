@@ -1801,42 +1801,41 @@ impl ChartEngine {
                     ),
                 });
             }
-            let mut last_event_x = f64::NEG_INFINITY;
-            for event in &self.trading_state.host_overlay.events {
-                if !self.replay_time_is_visible(event.time) {
-                    continue;
-                }
-                let Some(index) = logical(event.time) else {
-                    continue;
-                };
-                let x = self.time_scale.index_to_coordinate(index);
-                if x - last_event_x < 8.0 {
-                    continue;
-                }
-                last_event_x = x;
-                let color = if event.importance >= 2 {
-                    self.trading_style().risk
-                } else {
-                    self.trading_style().control
-                };
+            let clusters = if self.host_event_lane() {
+                Vec::new()
+            } else {
+                self.host_event_clusters()
+            };
+            for cluster in clusters {
+                let color = self.host_event_color(cluster.importance);
                 lines.push(Prim::VLine {
-                    x: (x * hpr).round() as i32,
+                    x: (cluster.x * hpr).round() as i32,
                     y0: (pane.top * vpr).round() as i32,
                     y1: ((pane.top + pane.height) * vpr).round() as i32,
                     width: min_line_width,
                     style: LineStyle::Dotted,
                     color,
                 });
-                if !event.label.is_empty() {
+                if !cluster.label.is_empty() {
+                    let size = self.options.get().layout.font_size;
+                    let family = &self.options.get().layout.font_family;
+                    let weight = if cluster.importance >= 2 { 700 } else { 400 };
+                    let text = match cluster.ids.len() {
+                        1 => cluster.label,
+                        count => format!("{} +{}", cluster.label, count - 1),
+                    };
+                    // Keep the label inside the pane at either edge.
+                    let half = self.measure_text_run(&text, size, family, weight, false) / 2.0;
+                    let x = cluster.x.max(half).min((self.pane_w - half).max(half));
                     lines.push(Prim::Text {
                         x: (x * hpr) as f32,
                         y: ((pane.top + 12.0) * vpr) as f32,
-                        text: event.label.clone(),
+                        text,
                         color,
-                        size: (self.options.get().layout.font_size * vpr) as f32,
-                        family: self.options.get().layout.font_family.clone(),
+                        size: (size * vpr) as f32,
+                        family: family.clone(),
                         align: TextAlign::Center,
-                        weight: if event.importance >= 2 { 700 } else { 400 },
+                        weight,
                         italic: false,
                     });
                 }

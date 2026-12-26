@@ -347,7 +347,7 @@ impl ChartEngine {
             .unwrap_or(Color::rgb(fallback.0, fallback.1, fallback.2))
     }
 
-    pub(super) fn axis_label_text_color(&self, background: Color) -> Color {
+    pub(crate) fn axis_label_text_color(&self, background: Color) -> Color {
         let surface = self.chart_surface_color();
         background.contrast_text_over(surface)
     }
@@ -857,6 +857,7 @@ impl ChartEngine {
                 });
             }
             self.append_native_vertical_line_labels(&mut out.labels, &measure);
+            self.append_host_event_lane(&mut out, &measure, include_transient);
         }
         let movable_label_start = out.labels.len();
         self.append_rectangle_drawing_axis_views(&mut out, &measure);

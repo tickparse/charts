@@ -4682,8 +4682,24 @@ export interface host_overlay_snapshot {
   windows?: host_time_window[];
 }
 export interface host_event_hit {
+  /** The most important event under the point, or the window. */
   id: string;
+  /** Every event sharing the hit marker, in time order. A window hit names only itself. */
+  ids: string[];
   window: boolean;
+}
+
+/** Events that share one painted marker because they sit too close to draw apart. */
+export interface host_event_cluster {
+  /** The most important event, the earliest of them when several tie. */
+  id: string;
+  ids: string[];
+  labels: string[];
+  /** Label of the event named by `id`. */
+  label: string;
+  importance: number;
+  /** CSS px from the pane's left edge. */
+  x: number;
 }
 
 export interface crosshair_sync_position {
@@ -4814,6 +4830,17 @@ export interface trading_api {
   set_host_overlay(overlay: host_overlay_snapshot): void;
   host_overlay(): host_overlay_snapshot;
   host_event_hit_at(x: number, y: number): host_event_hit | null;
+  /**
+   * Show event markers as badges in a lane under the time-axis labels instead of as lines across
+   * the panes. Off by default. Hovering, clicking or tapping a badge reports its event `id` as
+   * `hovered_object_id`.
+   */
+  set_host_event_lane(enabled: boolean): void;
+  host_event_lane(): boolean;
+  /** The markers in view, left to right. */
+  host_event_clusters(): host_event_cluster[];
+  /** Click the lane badge holding `id`, for keyboard and assistive-technology controls. */
+  activate_host_event(id: string): boolean;
   update_position(position: trading_position): void;
   remove_position(id: string): boolean;
   update_order(order: working_order): void;

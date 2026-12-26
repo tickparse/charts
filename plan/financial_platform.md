@@ -9,7 +9,8 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-26. Start at **E10.5** for the host event lane.
+Updated 2026-12-26. E01–E10 are complete. Only the optional P2 work remains, and none is
+selected.
 
 ### Maintainer decisions recorded
 
@@ -31,7 +32,7 @@ Updated 2026-12-26. Start at **E10.5** for the host event lane.
 | E07 | P1 | Native study catalog and binding lifecycle | **Complete** | Standard build; rich catalog metadata, parameter updates/remapping, Wave 1 (7) + Wave 2 (15) studies, study-on-study & cycle rejection, formula/tolerance docs |
 | E08 | P1 | Comparison and scale semantics | **Complete** | Multi-instrument alignment (exact/gap/carry-forward), raw/percentage/indexed-to-100 anchors, baselines, log nonpositive handling, 24/7 vs. equity |
 | E09 | P1 | Drawing identity, edits and synchronization | **Complete** | Persistent IDs/restore mapping, unified committed change events separate from drag previews, prepend/interval/sync/migration tests |
-| E10 | P1 | Additional financial presentation modes | **Pending** | Verify HLC/high-low/columns, fill hollow-candle previous-close color + open/close fill semantics, markers/host-overlay event lanes |
+| E10 | P1 | Additional financial presentation modes | **Complete** | HLC, high-low and column modes need no new type; hollow candles with previous-close color; marker ids; optional host event lane |
 | P2 | P2 | Optional specialist work | **Optional** | Trade-driven financial range bars, volume-width candles, non-time transform gap fixtures, measured footprint/TPO bottlenecks |
 
 ## Delivery rules
@@ -352,13 +353,40 @@ Not checked: a real screen reader, WebGPU and GPUI drawing captures, and hardwar
 | E10.2 | Complete | `hlc_area` and histogram columns need no new type. Chromium fixtures show scale, replay, style changes and re-adding from `options()` work. Fixed two gaps: an HLC area reported only its close to snapshots and legends, and re-adding any series from `options()` pinned an unset `baseline_value` at 0. An HLC area is a separate series schema, so `set_type()` cannot convert to or from it. |
 | E10.3 | Complete | Added two candlestick options, both off by default: `candle_body` (hollow styles were Rust-only) and `candle_color_basis` (`open_close` or `previous_close`). Fill follows open versus close; color, price chrome and legend tone follow the basis. Per-point colors could not stand in: they ignore theme changes and appended bars and leave the legend tone unchanged. Engine and Chromium fixtures cover first bars, dojis, gaps, zoomed-out buckets, Heikin Ashi, replay and restoration. Volume colors still follow open versus close. |
 | E10.4 | Complete | Bar markers suit price annotations. Fixed two marker gaps: an `id` was never reported on hover or click, and replay drew a future marker on the last revealed bar. A touch tap still reports no marker id, because the controller clears hover for finger presses; that predates E10.4 and is unchanged. Host event markers need a time-axis lane: the Chromium probe showed that events listed after a later-dated one are dropped, events under 8 px apart collapse with no way to reach the hidden ones, events outside the data draw on the first or last bar, labels clip at the pane edges, a full-height column takes the hit, and no accessible text names them. |
-| E10.5 | Pending | If E10.4 demonstrates a gap, implement event placement, stable IDs and collision handling with accessible interaction. Otherwise close with the prototype evidence. |
+| E10.5 | Complete | Host event markers no longer depend on list order, keep their distance outside the data, and report every clustered id. `set_host_event_lane` (off by default) draws them as badges under the time labels, with engine-owned hover, click, tap and keyboard or accessibility activation. Cluster labels stay inside the pane. Engine and Chromium fixtures cover mouse, touch, keyboard and accessible names. |
 
 **Acceptance criteria**
 
 - Verify HLC bars through `open_visible: false`, HLC area through `hlc_area`, and columns through a histogram. Verify price scale, crosshair, legends, replay, style changes and restoration before adding dedicated types.
 - Verify high-low bars with both `open_visible` and `close_visible` false. Fill missing hollow-candle semantics. Define fill from open versus close and direction color from previous close where applicable. Test dojis, gaps and first bars.
 - Verify bar markers and `set_host_overlay` event markers. Add time-axis event lanes only if needed, with collision handling, hit testing, stable event IDs and accessible labels. The host supplies event data and tooltip content.
+
+**E10 closure · 2026-12-26**
+
+[Chromium SDK fixtures](../examples/web_demo/tests/presentation_modes.spec.mjs) on Windows,
+i7-13700K, standard build.
+
+- Themes and narrow layout: HLC bars, hollow candles, high-low bars, an HLC area, columns and an
+  event badge at 360×640 on Canvas2D, in dark and light.
+- Accessibility: keyboard End and arrow keys announce bar values. Each event badge is a labelled
+  button that Enter activates.
+- Competitor: the Lightweight Charts 5.2.1 type declarations have `openVisible` and report a
+  hovered marker's id, and declare no close-tick, hollow-body or previous-close option, no HLC
+  area series and no event lane. This was a declaration check.
+- Performance: the release perf gate passes every target. E10 added no benchmark of its own.
+
+`bun benchmarks/benchmark.mjs size` with `CARGO_PROFILE_RELEASE_STRIP=debuginfo`, against the
+E09 closing build. All four pass [policy v8](../benchmarks/budgets.json).
+
+| Brotli bytes | E09 | E10 | Change |
+| --- | ---: | ---: | ---: |
+| Standard JavaScript | 81,303 | 81,545 | +242 |
+| Standard WASM | 1,322,920 | 1,326,179 | +3,259 |
+| Complete JavaScript | 81,299 | 81,523 | +224 |
+| Complete WASM | 1,487,306 | 1,491,480 | +4,174 |
+
+Not checked: a real screen reader, WebGPU and GPUI captures of the E10 modes and event lane, and
+hardware-GPU timing.
 
 ---
 

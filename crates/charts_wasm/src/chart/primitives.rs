@@ -283,6 +283,7 @@ impl ChartInner {
     /// is hit there.
     pub(super) fn controller_hover_json(&mut self) -> String {
         let Some((x, y)) = self.engine.crosshair else {
+            // A hovered lane badge still names its event while the crosshair is hidden.
             return self.hover_json(ChartHover::None, None);
         };
         let primitive = if self.primitives.is_empty() && self.series_primitives.is_empty() {
@@ -300,7 +301,7 @@ impl ChartInner {
     }
 
     fn hover_json(&self, hover: ChartHover, primitive: Option<&PrimitiveHit>) -> String {
-        let (series_id, object_id, cursor, general_hit, layout_hit) = match hover {
+        let (series_id, mut object_id, cursor, general_hit, layout_hit) = match hover {
             ChartHover::None => (None, None, None, None, None),
             ChartHover::HostPrimitive(hit) => (
                 hit.series,
@@ -335,6 +336,10 @@ impl ChartInner {
                 self.engine.general_layout_hovered_hit(),
             ),
         };
+        // A lane badge sits under the panes, where no other object competes for the hover.
+        if let Some(event) = self.engine.hovered_host_event() {
+            object_id = Some(event.id.clone());
+        }
         serde_json::json!({
             "series_id": series_id,
             "object_id": object_id,

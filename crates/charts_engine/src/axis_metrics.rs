@@ -128,7 +128,7 @@ impl AxisMetrics {
 }
 
 /// Snap up to an even CSS-pixel value.
-fn even_css_px(value: f64) -> f64 {
+pub(crate) fn even_css_px(value: f64) -> f64 {
     let ceiled = value.ceil();
     ceiled + (ceiled as i64 % 2) as f64
 }

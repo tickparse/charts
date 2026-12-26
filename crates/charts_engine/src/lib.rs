@@ -36,6 +36,7 @@ pub(crate) mod general_stats_geometry;
 mod heikin_ashi;
 mod history;
 mod hit_test;
+mod host_events;
 mod host_layout;
 mod indicators;
 mod interaction;
@@ -242,6 +243,7 @@ pub use general_series::{
 pub(crate) use history::ChartHistory;
 pub use history::{ChartHistoryChange, HostEditId};
 pub use hit_test::{SeriesHit, SeriesHitKind};
+pub use host_events::HostEventCluster;
 pub use host_layout::{
     ExportFrame, ExportFrameRequest, FinancialFramePreparation, FinancialFrameRequest,
 };
@@ -2425,6 +2427,8 @@ pub struct ChartEngine {
     /// reference `timeScale.minimumHeight` (default 0 = the metrics-derived auto height): floor
     /// for the time-axis strip height.
     pub time_axis_minimum_height: f64,
+    /// Host event markers sit in a lane under the time-axis labels.
+    host_event_lane: bool,
     /// reference `timeScale.tickMarkMaxCharacterLength` (default 8): tick-label width cap in
     /// characters. 0 restores the default (the reference's `|| defaultTickMarkMaxCharacterLength`).
     pub tick_mark_max_character_length: u32,
@@ -2752,6 +2756,7 @@ impl ChartEngine {
             time_axis_visible: true,
             time_ticks_visible: false,
             time_axis_minimum_height: 0.0,
+            host_event_lane: false,
             tick_mark_max_character_length: 8,
             separator_hover: None,
             seconds_visible: false,
@@ -7047,6 +7052,7 @@ impl ChartEngine {
             self.axis_metrics()
                 .time_strip_height()
                 .max(self.time_axis_minimum_height)
+                + self.host_event_lane_height()
         } else {
             0.0
         }

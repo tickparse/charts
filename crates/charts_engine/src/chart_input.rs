@@ -411,6 +411,8 @@ enum PressMode {
         panning: bool,
     },
     TimeAxis,
+    /// A press on a host event lane badge; a release without movement is a click.
+    HostEvent,
     PriceAxis {
         pane: usize,
         target: PriceScaleTarget,
@@ -501,6 +503,7 @@ impl PressMode {
             | Self::GeneralBrush
             | Self::GeneralLegend { .. }
             | Self::Inert => InputTarget::Pane,
+            Self::HostEvent => InputTarget::TimeAxis,
             #[cfg(feature = "complete")]
             Self::NetworkNode { .. }
             | Self::NetworkPan { .. }
@@ -585,6 +588,8 @@ pub(crate) struct InputController {
     hover: ChartHover,
     /// Object id of the series marker that won the last arbitration.
     hovered_marker: Option<String>,
+    /// Lane badge under the pointer and the point it was found at.
+    hovered_host_event: Option<(crate::HostEventHit, f64, f64)>,
     /// Device of the newest pointer sample; touch placement paints the drawing reticle.
     device: InputDevice,
     /// The pointer crosshair was published to linked charts, so leaving must clear it there.
@@ -728,6 +733,7 @@ impl ChartEngine {
     pub fn clear_hover(&mut self) {
         self.input.host_primitive_cursor = false;
         self.input.hover = ChartHover::None;
+        self.set_hovered_host_event(None, 0.0, 0.0);
         self.set_hovered_series(None);
         self.set_hovered_volume_profile(None);
         self.set_hovered_text(None);
@@ -775,6 +781,36 @@ impl ChartEngine {
         matches!(self.input.hover, ChartHover::Series(_))
             .then_some(self.input.hovered_marker.as_deref())
             .flatten()
+    }
+
+    /// The host event lane badge under the pointer, naming every event it holds.
+    pub fn hovered_host_event(&self) -> Option<&crate::HostEventHit> {
+        self.input.hovered_host_event.as_ref().map(|(hit, ..)| hit)
+    }
+
+    /// The hovered lane badge and the chart point (x from the pane's left edge) it was found at.
+    pub fn hovered_host_event_point(&self) -> Option<(f64, f64)> {
+        self.input
+            .hovered_host_event
+            .as_ref()
+            .map(|&(_, x, y)| (x, y))
+    }
+
+    pub(crate) fn set_hovered_host_event(
+        &mut self,
+        hit: Option<crate::HostEventHit>,
+        x: f64,
+        y: f64,
+    ) {
+        let next = hit.map(|hit| (hit, x, y));
+        if self.input.hovered_host_event.as_ref().map(|hover| &hover.0)
+            != next.as_ref().map(|hover| &hover.0)
+        {
+            // The badge paints its own hover state and names its event.
+            self.invalidate_frame_axis();
+            self.input.frame_dirty = true;
+        }
+        self.input.hovered_host_event = next;
     }
 
     /// Re-run hover arbitration at `(x, y)` with the host's best primitive hit there. Hosts with
@@ -953,6 +989,9 @@ impl ChartEngine {
             // The trim line stays where the finger left it, so the user can see where the next
             // tap cuts after panning to the start bar.
             self.refresh_pointer_hover(x, y, now_ms);
+            self.input.pointer = None;
+        } else if self.input.hovered_host_event.is_some() {
+            // A tapped event badge keeps its tag: a finger has no other way to read it.
             self.input.pointer = None;
         } else {
             self.refresh_pointer_hover(x, y, now_ms);
@@ -1625,6 +1664,7 @@ impl ChartEngine {
                 | PressMode::GeneralBrush
                 | PressMode::GeneralLegend { .. }
                 | PressMode::TextEditor
+                | PressMode::HostEvent
                 | PressMode::Inert => {}
                 // Network gestures begin only past the drag threshold, so an unmoved second
                 // press has nothing to undo.
@@ -1755,6 +1795,12 @@ impl ChartEngine {
                         })
                 {
                     self.trading_activate_at_with_profile(x, y, profile);
+                }
+            }
+            PressMode::HostEvent => {
+                if !moved && let Some(hit) = self.host_event_lane_hit(x, y) {
+                    self.set_hovered_host_event(Some(hit), x, y);
+                    self.push_input_event(ChartInputEvent::Click { x, y });
                 }
             }
             PressMode::Alert => {
@@ -2895,6 +2941,9 @@ impl ChartEngine {
                     PressMode::Inert
                 }
             }
+            ChartRegion::TimeAxis if self.host_event_lane_hit(x, y).is_some() => {
+                PressMode::HostEvent
+            }
             ChartRegion::TimeAxis => {
                 if options.axis_scale_time {
                     self.time_axis_start_scale(x);
@@ -3111,7 +3160,10 @@ impl ChartEngine {
         let (x, y) = (input.x, input.y);
         let options = self.input.options;
         match region {
-            ChartRegion::TimeAxis if options.axis_double_click_reset_time => {
+            ChartRegion::TimeAxis
+                if options.axis_double_click_reset_time
+                    && self.host_event_lane_hit(x, y).is_none() =>
+            {
                 self.reset_time_scale();
             }
             ChartRegion::PriceAxis { pane, target } if options.axis_double_click_reset_price => {
@@ -3596,10 +3648,19 @@ impl ChartEngine {
             return;
         }
         let outside_plot = x < 0.0 || x > self.pane_w || y < 0.0 || y > self.pane_h;
-        if !captured && (outside_plot || !matches!(self.region_at(x, y), ChartRegion::Pane)) {
+        let on_badge = matches!(
+            self.input.press.map(|press| press.mode),
+            Some(PressMode::HostEvent)
+        );
+        if on_badge
+            || (!captured && (outside_plot || !matches!(self.region_at(x, y), ChartRegion::Pane)))
+        {
+            let event = self.host_event_lane_hit(x, y);
             self.clear_pointer_hover();
+            self.set_hovered_host_event(event, x, y);
             return;
         }
+        self.set_hovered_host_event(None, x, y);
         let x = x.clamp(0.0, self.pane_w.max(0.0));
         let y = y.clamp(0.0, self.pane_h.max(0.0));
         let previous_general = self.general_hovered_key();
@@ -3690,6 +3751,7 @@ impl ChartEngine {
                 | PressMode::GeneralLegend { .. } => {
                     return ChartCursor::Pointer;
                 }
+                PressMode::HostEvent => return ChartCursor::Pointer,
                 PressMode::TextEditor => return ChartCursor::Text,
                 PressMode::Measure
                 | PressMode::DrawingCreation { .. }
@@ -3725,6 +3787,9 @@ impl ChartEngine {
                 } else {
                     ChartCursor::Default
                 };
+            }
+            ChartRegion::TimeAxis if self.host_event_lane_hit(x, y).is_some() => {
+                return ChartCursor::Pointer;
             }
             ChartRegion::TimeAxis => {
                 return if options.axis_scale_time {

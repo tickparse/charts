@@ -1107,6 +1107,27 @@ impl Chart {
             .unwrap_or_else(|_| "{}".to_string())
     }
 
+    pub fn set_host_event_lane(&mut self, enabled: bool) {
+        let mut inner = self.inner.borrow_mut();
+        inner.engine.set_host_event_lane(enabled);
+        // The lane changes the time-axis height, so pane geometry moves with it.
+        inner.recompute_layout(true);
+    }
+
+    pub fn host_event_lane(&self) -> bool {
+        self.inner.borrow().engine.host_event_lane()
+    }
+
+    /// The host event markers in view, left to right.
+    pub fn host_event_clusters_json(&self) -> String {
+        serde_json::to_string(&self.inner.borrow().engine.host_event_clusters())
+            .unwrap_or_else(|_| "[]".to_string())
+    }
+
+    pub fn activate_host_event(&mut self, id: &str) -> bool {
+        self.inner.borrow_mut().engine.activate_host_event(id)
+    }
+
     pub fn host_event_hit_json(&self, x_css: f64, y_css: f64) -> String {
         serde_json::to_string(&self.inner.borrow().engine.host_event_hit_at(x_css, y_css))
             .unwrap_or_else(|_| "null".to_string())
@@ -5209,7 +5230,12 @@ impl Chart {
         if out.len() < 2 {
             return;
         }
-        let crosshair = self.inner.borrow().engine.crosshair;
+        let inner = self.inner.borrow();
+        // The time strip has no crosshair; a hovered event badge reports its own point.
+        let crosshair = inner
+            .engine
+            .crosshair
+            .or_else(|| inner.engine.hovered_host_event_point());
         out[0] = crosshair.map_or(f64::NAN, |point| point.0);
         out[1] = crosshair.map_or(f64::NAN, |point| point.1);
     }

@@ -533,7 +533,7 @@ class PaneAccessibility {
     this.writer.write(`Order ${id} ${editing ? "editing" : "edit committed"}.`);
   }
 
-  private refresh_targets(): void {
+  refresh_targets(): void {
     const focused = document.activeElement instanceof HTMLElement
       ? document.activeElement.dataset.a11yTarget : undefined;
     this.targets.textContent = "";
@@ -564,6 +564,18 @@ class PaneAccessibility {
     const panes = this.controller.chart.panes();
     if (this.pane_index === panes.length - 1 && panes.some((_, index) => this.controller.financial_pane(index))) {
       add("time-axis", "Time axis");
+    }
+    // Event badges sit under the bottom pane. A native button's click covers Enter, Space and
+    // assistive-technology activation.
+    if (this.pane_index === panes.length - 1 && this.controller.chart.trading().host_event_lane()) {
+      for (const cluster of this.controller.chart.trading().host_event_clusters()) {
+        const label = cluster.labels.filter(Boolean).join(", ") || cluster.ids.join(", ");
+        const target = `host-event:${cluster.id}`;
+        add(target, cluster.ids.length === 1 ? `Event: ${label}` : `${cluster.ids.length} events: ${label}`);
+        this.targets.lastElementChild?.addEventListener("click", () => {
+          if (this.controller.chart.trading().activate_host_event(cluster.id)) this.writer.write(label);
+        });
+      }
     }
     if (this.pane_index < this.controller.chart.panes().length - 1) add("separator", `Separator after pane ${this.pane_index + 1}`);
     if (focused !== undefined) {
@@ -1420,6 +1432,11 @@ class AccessibilityController implements accessibility_handle {
 
   announce(message: string): void {
     this.status_writer.write(message);
+  }
+
+  /** Rebuild focus targets after host objects change, keeping the focused one. */
+  sync_targets(): void {
+    for (const pane of this.panes) pane.refresh_targets();
   }
 
   detach(): void {

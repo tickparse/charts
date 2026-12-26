@@ -98,9 +98,13 @@ export function install_gestures(chart: chart_impl): { detach: () => void; sync:
       chart.emit_crosshair(x, y);
       controller_crosshair_visible = true;
     } else if (controller_crosshair_visible) {
-      chart.clear_hover();
+      // The engine already released its hover when it hid the crosshair; keep what it still
+      // reports, which is a time-axis event badge.
+      chart.sync_hover();
       chart.emit_crosshair_left();
       controller_crosshair_visible = false;
+    } else {
+      chart.sync_hover();
     }
     const cursor_code = wasm.controller_input_cursor();
     const cursor = cursor_code === HOST_PRIMITIVE_CURSOR

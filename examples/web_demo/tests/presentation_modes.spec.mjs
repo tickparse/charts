@@ -261,3 +261,156 @@ test("E10.4 series marker ids are reported on real pointer hover and click", asy
   await page.mouse.move(x + 80, hits.at(-1));
   expect(await report()).toEqual({ hover: null, clicks: ["news"] });
 });
+
+test("E10.5 event lane badges take mouse, keyboard and touch and name their events", async ({ page }, test_info) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const setup = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const time = i => 1_700_000_100 + i * 60;
+    const host = document.createElement("div");
+    host.style.cssText = "position:fixed;left:0;top:0;width:360px;height:320px;z-index:2147483647";
+    document.body.append(host);
+    const chart = await create_chart(host, { backend: "canvas2d", autoSize: false });
+    const series = chart.add_series("candlestick", { countdown_visible: false });
+    series.set_data(Array.from({ length: 40 }, (_, i) => ({ time: time(i), open: 10, high: 14, low: 8, close: 11 })));
+    chart.time_scale().fit_content();
+    const frames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await frames();
+    const strip = chart.time_scale().height();
+    chart.trading().set_host_overlay({ events: [
+      { id: "split", time: time(30), label: "Split" },
+      { id: "dividend", time: time(6), label: "Dividend" },
+      { id: "earnings", time: time(5), label: "Earnings", importance: 2 },
+    ] });
+    chart.trading().set_host_event_lane(true);
+    await frames();
+    window.event_chart = chart;
+    window.event_reports = { hover: null, clicks: [] };
+    chart.subscribe_crosshair_move(params => { window.event_reports.hover = params.hovered_object_id; });
+    chart.subscribe_click(params => { window.event_reports.clicks.push(params.hovered_object_id); });
+    return {
+      grew: chart.time_scale().height() - strip,
+      clusters: chart.trading().host_event_clusters().map(({ id, ids, x }) => ({ id, ids, x })),
+      y: 320 - 9,
+      left: chart.pane_size?.().left ?? 0,
+    };
+  });
+  expect(setup.grew).toBe(18);
+  expect(setup.clusters.map(({ id, ids }) => [id, ids])).toEqual([
+    ["earnings", ["earnings", "dividend"]],
+    ["split", ["split"]],
+  ]);
+  const report = () => page.evaluate(() => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(window.event_reports)))));
+  const [first, second] = setup.clusters;
+
+  await page.mouse.move(first.x, setup.y);
+  expect((await report()).hover).toBe("earnings");
+  await page.screenshot({ path: test_info.outputPath("hover.png"), clip: { x: 0, y: 0, width: 360, height: 320 } });
+  await page.mouse.move(first.x, 100);
+  expect((await report()).hover).toBeNull();
+  await page.mouse.move(second.x, setup.y);
+  await page.mouse.click(second.x, setup.y);
+  expect((await report()).clicks).toEqual(["split"]);
+
+  // Keyboard and assistive technology reach each badge through a labelled button.
+  const button = page.getByRole("button", { name: "2 events: Earnings, Dividend" });
+  await button.focus();
+  await page.keyboard.press("Enter");
+  expect((await report()).clicks).toEqual(["split", "earnings"]);
+  await expect(page.getByRole("button", { name: "Event: Split" })).toHaveCount(1);
+
+  // Replay removes the button of an event that has not happened yet.
+  const replay = micros => page.evaluate(clock => window.event_chart.set_replay_clock_micros(clock), micros);
+  await replay((1_700_000_100 + 10 * 60) * 1_000_000);
+  await expect(page.getByRole("button", { name: "Event: Split" })).toHaveCount(0);
+  await replay(null);
+  await expect(page.getByRole("button", { name: "Event: Split" })).toHaveCount(1);
+
+  await page.evaluate(() => window.event_chart.trading().set_host_event_lane(false));
+  await expect(page.getByRole("button", { name: /events?:/i })).toHaveCount(0);
+  expect(await page.evaluate(() => window.event_chart.time_scale().height())).toBeLessThan(40);
+});
+
+test.describe("touch", () => {
+  test.use({ hasTouch: true });
+
+  test("E10.5 a finger tap on an event badge reports its id", async ({ page }) => {
+    await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+    await wait_for_chart(page);
+    const badge = await page.evaluate(async () => {
+      const { create_chart } = await import("/dist/charts_financial.js");
+      const time = i => 1_700_000_100 + i * 60;
+      const host = document.createElement("div");
+      host.style.cssText = "position:fixed;left:0;top:0;width:360px;height:320px;z-index:2147483647";
+      document.body.append(host);
+      const chart = await create_chart(host, { backend: "canvas2d", autoSize: false });
+      chart.add_series("candlestick").set_data(Array.from({ length: 40 }, (_, i) => ({ time: time(i), open: 10, high: 14, low: 8, close: 11 })));
+      chart.time_scale().fit_content();
+      chart.trading().set_host_overlay({ events: [{ id: "split", time: time(30), label: "Split" }] });
+      chart.trading().set_host_event_lane(true);
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      window.taps = [];
+      chart.subscribe_click(params => { window.taps.push(params.hovered_object_id); });
+      return chart.trading().host_event_clusters()[0].x;
+    });
+    await page.touchscreen.tap(badge, 320 - 9);
+    await expect.poll(() => page.evaluate(() => window.taps)).toEqual(["split"]);
+  });
+});
+
+test("E10 closure: narrow themed presentation modes keep values keyboard reachable", async ({ page }, info) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const shots = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const time = i => 1_700_000_100 + i * 60;
+    const rows = Array.from({ length: 30 }, (_, i) => {
+      const open = 100 + 6 * Math.sin(i / 4);
+      const close = 100 + 6 * Math.sin((i + 1) / 4);
+      return { time: time(i), open, high: Math.max(open, close) + 2, low: Math.min(open, close) - 2, close };
+    });
+    const host = document.createElement("div");
+    host.style.cssText = "position:fixed;left:0;top:0;width:360px;height:640px;z-index:2147483647";
+    document.body.append(host);
+    const chart = await create_chart(host, { autoSize: false, width: 360, height: 640, backend: "canvas2d" });
+    const frames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const bars = chart.add_series("bar", { open_visible: false, countdown_visible: false });
+    bars.set_data(rows);
+    const area = chart.add_series("hlc_area");
+    area.move_to_pane(1, 1);
+    area.set_data(rows);
+    const columns = chart.add_series("histogram");
+    columns.move_to_pane(2, 1);
+    columns.set_data(rows.map(row => ({ time: row.time, value: row.high - row.low })));
+    chart.trading().set_host_overlay({ events: [{ id: "earnings", time: time(20), label: "Earnings", importance: 2 }] });
+    chart.trading().set_host_event_lane(true);
+    chart.time_scale().fit_content();
+    const shots = {};
+    for (const theme of ["dark", "light"]) {
+      chart.apply_options({ theme });
+      await frames();
+      shots[`hlc-${theme}`] = chart.take_screenshot().toDataURL();
+      bars.set_type("candlestick");
+      bars.apply_options({ candle_body: "hollow_bullish", candle_color_basis: "previous_close" });
+      await frames();
+      shots[`hollow-${theme}`] = chart.take_screenshot().toDataURL();
+      bars.set_type("bar");
+      bars.apply_options({ open_visible: false, close_visible: false });
+      await frames();
+      shots[`high-low-${theme}`] = chart.take_screenshot().toDataURL();
+      bars.apply_options({ close_visible: true });
+    }
+    window.closure_chart = chart;
+    return shots;
+  });
+  for (const [name, url] of Object.entries(shots)) {
+    await writeFile(info.outputPath(`${name}.png`), Buffer.from(url.split(",")[1], "base64"));
+  }
+  await page.evaluate(() => window.closure_chart.accessibility().focus());
+  await page.keyboard.press("End");
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.locator("[aria-live]").filter({ hasText: /close/i }).first()).toBeAttached();
+  await expect(page.getByRole("button", { name: "Event: Earnings" })).toHaveCount(1);
+});

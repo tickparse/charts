@@ -352,6 +352,8 @@ pub struct HostOverlaySnapshot {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostEventHit {
     pub id: String,
+    /// Every event sharing the hit marker, in time order. A window hit names only itself.
+    pub ids: Vec<String>,
     pub window: bool,
 }
 
@@ -2451,6 +2453,7 @@ impl ChartEngine {
     pub fn set_host_overlay(&mut self, overlay: HostOverlaySnapshot) -> Result<(), ChartError> {
         validate_host_overlay(&overlay)?;
         self.trading_state.host_overlay = overlay;
+        self.set_hovered_host_event(None, 0.0, 0.0);
         self.invalidate_frame_trading();
         Ok(())
     }
@@ -2462,20 +2465,18 @@ impl ChartEngine {
 
     #[must_use]
     pub fn host_event_hit_at(&self, x_css: f64, y_css: f64) -> Option<HostEventHit> {
+        if let Some(hit) = self.host_event_lane_hit(x_css, y_css) {
+            return Some(hit);
+        }
         let pane_index = self.pane_at_y(y_css)?;
         let coordinate = |time: i64| -> Option<f64> {
             let logical = self.axis_index_for_time(time)? as i64;
             Some(self.time_scale.index_to_coordinate(logical))
         };
-        for event in &self.trading_state.host_overlay.events {
-            if self.replay_time_is_visible(event.time)
-                && coordinate(event.time).is_some_and(|x| (x - x_css).abs() <= 8.0)
-            {
-                return Some(HostEventHit {
-                    id: event.id.clone(),
-                    window: false,
-                });
-            }
+        if !self.host_event_lane()
+            && let Some(hit) = self.host_event_line_hit(x_css)
+        {
+            return Some(hit);
         }
         let pane = self.panes.get(pane_index)?;
         for window in &self.trading_state.host_overlay.windows {
@@ -2498,6 +2499,7 @@ impl ChartEngine {
             {
                 return Some(HostEventHit {
                     id: window.id.clone(),
+                    ids: vec![window.id.clone()],
                     window: true,
                 });
             }
