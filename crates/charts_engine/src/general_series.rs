@@ -4066,6 +4066,7 @@ impl ChartEngine {
             self.general_series = None;
         }
         self.prune_general_transitions();
+        self.layout_axis_shrink_pending = true;
         self.invalidate_frame_all();
         true
     }

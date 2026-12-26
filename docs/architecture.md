@@ -1429,7 +1429,9 @@ columns without moving the clock. The WASM bridge copies those rows on demand fo
 
 Financial layout records the clock that produced its retained axis widths. Entering replay
 or moving behind that clock allows the next layout to shrink the axes so a future label
-cannot reserve space. Forward playback and ordinary repaints retain grow-only sizing.
+cannot reserve space. Forward playback and ordinary repaints retain grow-only sizing, except
+that the first layout after a series is removed may also shrink the axes. A price scale left
+without series drops its autoscaled range with the removal; a manual range stays.
 
 For synthetic series, Rust `synthetic_bars` exposes the retained transform history.
 Read the displayed projection with `synthetic_bar_at` in Rust or the SDK. A synthetic

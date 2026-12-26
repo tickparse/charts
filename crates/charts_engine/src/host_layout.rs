@@ -215,7 +215,9 @@ impl ChartEngine {
         // A future price label must not reserve gutter space after entering or rewinding
         // replay. Keep grow-only negotiation for ordinary repaints and forward playback.
         let clock = self.replay_clock_micros();
+        let series_removed = std::mem::take(&mut self.layout_axis_shrink_pending);
         let allow_axis_shrink = allow_axis_shrink
+            || series_removed
             || clock.is_some_and(|now| {
                 self.layout_replay_clock_micros
                     .is_none_or(|last| now < last)
@@ -515,6 +517,147 @@ pub struct ExportFrame {
 mod tests {
     use super::{FinancialFrameRequest, negotiated_axis_width};
     use crate::{ChartEngine, PriceScaleSide, SeriesKind};
+
+    #[test]
+    fn removing_a_series_shrinks_its_price_axis_on_the_next_frame() {
+        for side in [PriceScaleSide::Right, PriceScaleSide::Left] {
+            let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+            chart
+                .set_series_data(
+                    0,
+                    &[1.0, 2.0],
+                    &[10.0, 11.0],
+                    &[10.0, 11.0],
+                    &[10.0, 11.0],
+                    &[10.0, 11.0],
+                )
+                .unwrap();
+            let target = match side {
+                PriceScaleSide::Right => crate::PriceScaleTarget::Right,
+                PriceScaleSide::Left => crate::PriceScaleTarget::Left,
+            };
+            chart.set_price_scale_visible_for(0, target, true);
+            let mut frame = crate::ChartFrame::default();
+            let mut axis = Vec::new();
+            // Every frame is an ordinary repaint, which only grows axes.
+            let mut widths_after = |chart: &mut ChartEngine| {
+                chart.prepare_financial_frame_with_measure(
+                    FinancialFrameRequest {
+                        width: 800.0,
+                        height: 500.0,
+                        dpr: 1.0,
+                        force_layout: false,
+                        allow_axis_shrink: false,
+                        force_frame: false,
+                        force_axis: false,
+                        layout_only: false,
+                        fit_content: false,
+                        frame: &mut frame,
+                        axis_frame: None,
+                        axis_primitives: Some(&mut axis),
+                    },
+                    |text, _| text.len() as f64 * 7.0,
+                    |text, _| text.len() as f64 * 6.0,
+                );
+                chart.price_scale_axis_width(0, target).unwrap()
+            };
+            let narrow = widths_after(&mut chart);
+            let wide_series = chart.add_series(SeriesKind::Line);
+            chart.set_series_price_scale(wide_series, target);
+            let large = [123_456_789.0, 223_456_789.0];
+            chart
+                .set_series_data(wide_series, &[1.0, 2.0], &large, &large, &large, &large)
+                .unwrap();
+            let wide = widths_after(&mut chart);
+            assert!(wide > narrow, "{side:?}: {wide} should exceed {narrow}");
+            assert!(chart.remove_series(wide_series));
+            assert_eq!(widths_after(&mut chart), narrow, "{side:?}");
+        }
+    }
+
+    #[test]
+    fn removing_the_last_series_on_a_scale_clears_only_an_automatic_range() {
+        for manual in [false, true] {
+            let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+            let line = chart.add_series(SeriesKind::Line);
+            chart.set_series_price_scale(line, crate::PriceScaleTarget::Left);
+            chart
+                .set_series_data(
+                    line,
+                    &[1.0, 2.0],
+                    &[10.0, 20.0],
+                    &[10.0, 20.0],
+                    &[10.0, 20.0],
+                    &[10.0, 20.0],
+                )
+                .unwrap();
+            chart.recompute_layout_with_measure(true, |_, _| 14.0, |_, _| 0.0);
+            let left = crate::PriceScaleTarget::Left;
+            if manual {
+                chart.set_price_scale_visible_range_for(0, left, 0.0, 50.0);
+            }
+            assert!(chart.price_scale_visible_range_for(0, left).is_some());
+            assert!(chart.remove_series(line));
+            assert_eq!(
+                chart.price_scale_visible_range_for(0, left),
+                manual.then_some((0.0, 50.0))
+            );
+        }
+    }
+
+    #[test]
+    fn removing_a_general_series_shrinks_its_axis_on_the_next_frame() {
+        use crate::{
+            AxisDimension, CategoryScaleType, GeneralAxisOptions, GeneralScaleType,
+            GeneralSeriesOptions, GeneralXyInput, HorizontalDomain,
+        };
+        let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+        let pane = chart
+            .add_pane_with_domain(
+                true,
+                HorizontalDomain::Category {
+                    scale: CategoryScaleType::Band,
+                },
+            )
+            .unwrap();
+        for (id, dimension, scale) in [
+            ("x", AxisDimension::X, GeneralScaleType::Band),
+            ("y", AxisDimension::Y, GeneralScaleType::Linear),
+        ] {
+            chart
+                .add_general_axis(GeneralAxisOptions::new(id, pane, dimension, scale))
+                .unwrap();
+        }
+        let mut column = |value: f64| {
+            let dataset = chart
+                .create_general_xy_dataset(GeneralXyInput::Category {
+                    ids: None,
+                    categories: vec!["A".into()],
+                    category_indices: vec![0],
+                    y: vec![value],
+                    y_valid: None,
+                })
+                .unwrap();
+            chart
+                .add_general_series(GeneralSeriesOptions::column(pane, dataset, "x", "y"))
+                .unwrap()
+        };
+        column(5.0);
+        let large = column(123_456_789.0);
+        let width = |chart: &mut ChartEngine| {
+            // An ordinary repaint, which only grows axes.
+            chart.recompute_layout_with_measure(
+                false,
+                |text, _| text.len() as f64 * 7.0,
+                |_, _| 0.0,
+            );
+            chart.general_axis_side_width(pane, PriceScaleSide::Left)
+        };
+        let wide = width(&mut chart);
+        assert!(chart.remove_general_series(large));
+        let narrow = width(&mut chart);
+        assert!(narrow < wide, "{narrow} should be narrower than {wide}");
+    }
 
     #[test]
     fn axes_grow_immediately_but_shrink_only_during_full_layout() {

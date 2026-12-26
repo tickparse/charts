@@ -2467,6 +2467,8 @@ pub struct ChartEngine {
     replay_clock_micros: Option<i64>,
     /// Clock used to negotiate the currently retained axis widths.
     layout_replay_clock_micros: Option<i64>,
+    /// A removed series takes its labels with it, so the next layout may shrink axes.
+    layout_axis_shrink_pending: bool,
     /// Bar replay mode driving `replay_clock_micros`; runtime-only, never persisted.
     replay: replay::ReplayState,
     pub crosshair: Option<(f64, f64)>,
@@ -2774,6 +2776,7 @@ impl ChartEngine {
             bar_countdown_active: true,
             replay_clock_micros: None,
             layout_replay_clock_micros: None,
+            layout_axis_shrink_pending: false,
             replay: replay::ReplayState::default(),
             crosshair: None,
             crosshair_source: CrosshairSource::Local,
@@ -4053,6 +4056,12 @@ impl ChartEngine {
         if !tombstones.contains(&id) {
             tombstones.push(id);
         }
+        // Read before the tombstones below forget which scales they used.
+        let vacated_scales: Vec<(usize, PriceScaleTarget)> = tombstones
+            .iter()
+            .filter_map(|rid| self.series_entry(*rid))
+            .map(|entry| (entry.pane_index, entry.price_scale_target))
+            .collect();
         for rid in &tombstones {
             let rid = *rid;
             self.synthetic_series.remove(&rid);
@@ -4122,6 +4131,26 @@ impl ChartEngine {
         {
             self.selection = None;
         }
+        // Autoscale has nothing to apply to a scale without series, so it would keep the removed
+        // range and its labels (reference `_internal_removeDataSource` clears it). A manual range
+        // is the user's and stays.
+        for (pane_index, target) in vacated_scales {
+            let occupied = self.series.iter().any(|series| {
+                !series.removed
+                    && series.pane_index == pane_index
+                    && series.price_scale_target == target
+            });
+            if !occupied
+                && let Some(scale) = self
+                    .panes
+                    .get_mut(pane_index)
+                    .and_then(|pane| pane.scale_mut(target))
+                && scale.is_auto_scale()
+            {
+                scale.set_price_range(None);
+            }
+        }
+        self.layout_axis_shrink_pending = true;
         self.sync_time_points();
         // reference chart-model.ts `removeSeries`: prune the pane the series left when it is empty
         // and not preserved (a pane-less index — after an explicit `remove_pane` — prunes
