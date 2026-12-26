@@ -16037,15 +16037,6 @@ fn hiding_sole_indicator_preserves_scale_format_and_layout() {
     assert_eq!(chart.scale_autoscale_min_move(0, indicator_scale), 1.0);
     assert!(!initial_ticks.is_empty());
     assert!(initial_ticks.iter().all(|(_, label)| !label.contains('.')));
-    // A tick under the indicator's own tag drops its text while the tag shows, so ticks match
-    // by coordinate, and by text wherever both frames show it.
-    let same_ticks = |a: &[(u64, String)], b: &[(u64, String)]| {
-        a.len() == b.len()
-            && a.iter().zip(b).all(|((ya, ta), (yb, tb))| {
-                ya == yb && (ta == tb || ta.is_empty() || tb.is_empty())
-            })
-    };
-
     chart.set_series_visible(sma, false);
     assert!(chart.frame_requires_layout());
     chart.recompute_layout_with_measure(false, measure, countdown_measure);
@@ -16059,7 +16050,7 @@ fn hiding_sole_indicator_preserves_scale_format_and_layout() {
         .collect();
     assert_eq!(chart.scale_tick_base(0, indicator_scale), 1);
     assert_eq!(chart.scale_autoscale_min_move(0, indicator_scale), 1.0);
-    assert!(same_ticks(&hidden_ticks, &initial_ticks));
+    assert_eq!(hidden_ticks, initial_ticks);
     assert_eq!(
         chart.price_scale_visible_range_for(0, indicator_scale),
         Some(initial_range)
@@ -24619,4 +24610,33 @@ fn a_touch_tap_reports_the_same_marker_id_as_a_mouse_click() {
     chart.input_pointer_move(input(InputDevice::Touch, x, 9_010.0), true);
     chart.input_pointer_up(input(InputDevice::Touch, x, 9_020.0));
     assert_eq!(chart.hovered_marker_id(), None);
+}
+
+#[test]
+fn price_ticks_keep_their_text_under_a_tag_that_paints_over_them() {
+    let mut chart = countdown_chart();
+    let ticks = |chart: &mut ChartEngine| {
+        chart
+            .build_axis_frame(
+                80.0,
+                |t, _bold| t.len() as f64 * 7.0,
+                |t, _bold| t.len() as f64 * 6.0,
+            )
+            .labels
+            .into_iter()
+            .filter(|label| label.background.is_none() && label.align == AxisTextAlign::Left)
+            .map(|label| (label.y, label.text))
+            .collect::<Vec<_>>()
+    };
+    chart.series[0].last_value_visible = false;
+    let bare = ticks(&mut chart);
+    chart.series[0].last_value_visible = true;
+    let tag = boxed_labels(&mut chart).remove(0);
+    let (_, top, _, height, _) = tag.background.expect("boxed");
+    assert!(
+        bare.iter()
+            .any(|(y, _)| *y > top - 6.0 && *y < top + height + 6.0),
+        "the fixture needs a tick under the tag"
+    );
+    assert_eq!(ticks(&mut chart), bare);
 }

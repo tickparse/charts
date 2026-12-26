@@ -788,7 +788,6 @@ impl ChartEngine {
                 }
             }
         }
-        let price_tick_labels = 0..out.labels.len();
         if self.time_axis_shown() {
             let spacing = self.time_scale.bar_spacing();
             let visible = self.visible_time_marks(max_label_width);
@@ -894,12 +893,6 @@ impl ChartEngine {
                 (movable, false),
             ],
         );
-        self.hide_price_ticks_under_tags(
-            &mut out.labels,
-            price_tick_labels,
-            movable_label_start,
-            &measure,
-        );
         if include_transient {
             self.append_crosshair_labels(&mut out.labels, &measure);
             self.append_alert_create_chip(&mut out);
@@ -941,48 +934,6 @@ impl ChartEngine {
         for (range, keep) in groups {
             for index in range.clone() {
                 self.place_boxed_price_label(labels, index, *keep, &mut occupied);
-            }
-        }
-    }
-
-    /// A price tick whose text box meets a boxed tag would show through or beside the tag, so
-    /// its text is dropped. The tick keeps its measured advance, so tags moving over the scale
-    /// never change the negotiated axis width.
-    fn hide_price_ticks_under_tags<F>(
-        &self,
-        labels: &mut [AxisLabel],
-        ticks: std::ops::Range<usize>,
-        tags_start: usize,
-        measure: &F,
-    ) where
-        F: Fn(&str, bool) -> f64,
-    {
-        let (head, tags) = labels.split_at_mut(tags_start);
-        let tags: Vec<(f64, f64, f64, f64)> = tags
-            .iter()
-            .filter(|tag| !tag.text.is_empty())
-            .filter_map(|tag| tag.background)
-            .map(|(x, y, width, height, _)| (x, y, width, height))
-            .collect();
-        if tags.is_empty() {
-            return;
-        }
-        let text_height = self.axis_metrics().axis;
-        for tick in &mut head[ticks] {
-            if tick.text.is_empty() {
-                continue;
-            }
-            let width = measure(&tick.text, tick.bold);
-            let left = match tick.align {
-                AxisTextAlign::Right => tick.x - width,
-                _ => tick.x,
-            };
-            let (top, bottom) = (tick.y - text_height / 2.0, tick.y + text_height / 2.0);
-            if tags.iter().any(|&(x, y, tag_width, tag_height)| {
-                left < x + tag_width && x < left + width && top < y + tag_height && y < bottom
-            }) {
-                tick.measure_extra += width;
-                tick.text.clear();
             }
         }
     }

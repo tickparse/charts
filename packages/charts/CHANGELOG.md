@@ -58,8 +58,8 @@ are now read at the slot where they are drawn.
 
 - The bar countdown uses the axis text size and sits closer to the price. Daily and longer bars show
   hours and minutes instead of seconds.
-- A new indicator pane opens at half the main pane's height instead of 0.15 of it.
-
+- Price-axis numbers stay visible under value tags, which paint over them, instead of disappearing.
+- New indicator panes open at half the main pane height instead of 0.15 of it.
 ### Added
 
 - 22 built-in studies, from RSI and MACD to Ichimoku and Keltner channels, with a catalog, parameter

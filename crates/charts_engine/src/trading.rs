@@ -4197,21 +4197,6 @@ mod tests {
                 );
             }
         }
-        let text_height = crate::axis_metrics::AxisMetrics::new(12.0).axis;
-        for tick in axis.labels.iter().filter(|label| {
-            label.background.is_none()
-                && !label.text.is_empty()
-                && label.align == crate::AxisTextAlign::Left
-        }) {
-            let (top, bottom) = (tick.y - text_height / 2.0, tick.y + text_height / 2.0);
-            for (text, tag_top, tag_bottom) in &tags {
-                assert!(
-                    bottom <= *tag_top || *tag_bottom <= top,
-                    "tick {} shows through tag {text}",
-                    tick.text
-                );
-            }
-        }
     }
 
     /// `(paint index, top, fill)` of every boxed tag showing `text`.
