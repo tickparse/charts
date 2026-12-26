@@ -960,6 +960,35 @@ const MA_PALETTE: [SeriesDefaultColor; 6] = [
     },
 ];
 
+/// The number format a study's outputs open with. Overlays read as prices and take the source's
+/// format. Volume quantities abbreviate. Bounded and percentage oscillators take the default two
+/// decimals. MACD and ATR are price differences, so they never show fewer decimals than the price
+/// or fewer than two.
+fn study_price_format(kind: &IndicatorKind, source: SeriesPriceFormat) -> SeriesPriceFormat {
+    use IndicatorKind as Kind;
+    match kind {
+        Kind::Volume { .. } | Kind::Obv if source.kind == PriceFormatKind::Price => {
+            SeriesPriceFormat {
+                kind: PriceFormatKind::Volume,
+                ..source
+            }
+        }
+        Kind::Rsi { .. }
+        | Kind::Stochastic { .. }
+        | Kind::Mfi { .. }
+        | Kind::Adx { .. }
+        | Kind::Cci { .. }
+        | Kind::WilliamsR { .. }
+        | Kind::Roc { .. } => SeriesPriceFormat::default(),
+        Kind::Macd { .. } | Kind::Atr { .. }
+            if source.kind == PriceFormatKind::Price && source.precision <= 2 =>
+        {
+            SeriesPriceFormat::default()
+        }
+        _ => source,
+    }
+}
+
 fn is_moving_average_kind(kind: &IndicatorKind) -> bool {
     matches!(
         kind,
@@ -2444,9 +2473,9 @@ impl ChartEngine {
             IndicatorKind::Volume { .. } | IndicatorKind::Obv => volume_source.unwrap_or(source),
             _ => source,
         };
-        let source_price_format = self
-            .series_entry(format_source)
-            .map(|series| series.price_format.clone_declarative());
+        let output_price_format = self.series_entry(format_source).map(|series| {
+            study_price_format(&kind, series.price_format.clone_declarative())
+        });
         let ma_cycle_index = if is_moving_average_kind(&kind) {
             self.indicators
                 .iter()
@@ -2485,7 +2514,7 @@ impl ChartEngine {
                 s.default_line_color = indicator_default_color(&kind, output_index, ma_cycle_index);
                 // The last-price pulse marks the traded series, never a derived study line.
                 s.last_price_animation = false;
-                if let Some(format) = source_price_format.as_ref() {
+                if let Some(format) = output_price_format.as_ref() {
                     s.price_format = format.clone_declarative();
                 }
             }
@@ -3788,6 +3817,36 @@ mod schema_mapping_tests {
             .threshold_region
             .unwrap();
         assert_eq!([region.lower, region.upper], [30.0, 70.0]);
+    }
+
+    #[test]
+    fn study_outputs_take_number_formats_that_fit_their_values() {
+        let price = |precision: u32| {
+            let mut chart = ChartEngine::new(640.0, 320.0, 1.0);
+            let json = format!(
+                r#"{{"type":"price","precision":{precision},"min_move":{}}}"#,
+                10f64.powi(-(precision as i32))
+            );
+            assert!(chart.series_apply_price_format_json(0, &json));
+            chart
+        };
+        let text = |chart: &mut ChartEngine, name: &str, value: f64| {
+            let kind = IndicatorKind::schema_definition(name, 3, 2.0).unwrap();
+            let volume = kind
+                .requires_volume()
+                .then(|| chart.add_series(SeriesKind::Histogram));
+            let output = chart.add_indicator_kind(0, kind, volume)[0];
+            chart.series_format_price(output, value).unwrap()
+        };
+        let mut fx = price(5);
+        assert_eq!(text(&mut fx, "rsi", 55.123456), "55.12");
+        assert_eq!(text(&mut fx, "sma", 1.084_561), "1.08456");
+        assert_eq!(text(&mut fx, "macd", 0.000_123), "0.00012");
+        let mut whole = price(0);
+        assert_eq!(text(&mut whole, "atr", 1.25), "1.25");
+        assert_eq!(text(&mut whole, "sma", 65_000.4), "65,000");
+        assert_eq!(text(&mut whole, "volume", 200_000.0), "200K");
+        assert_eq!(text(&mut whole, "obv", -4_000_000.0), "-4M");
     }
 
     #[test]

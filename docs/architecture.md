@@ -2479,6 +2479,9 @@ volume and receive derived volume, but the engine rejects a binding that would o
 volume input. Higher-timeframe candles and studies use ordinary series and indicator frame paths.
 Price-kind built-in indicators join their source's pane and price scale, inheriting an explicit
 scale format even when the source was moved to the left; oscillator outputs retain their own pane.
+Oscillator outputs open with their own number format: volume and OBV abbreviate to K/M/B, bounded
+and percentage oscillators use two decimals, and MACD and ATR use the price's decimals but never
+fewer than two. A format selected for the scale still applies to price-kind outputs.
 The engine gives every newly created financial pane after the main pane a 0.5 stretch relative to
 the main pane: script-authored oscillators, external studies, a host series placed or moved
 into a new pane, and an empty `add_pane`. A host gets another height only by passing an explicit
