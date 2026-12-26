@@ -1315,7 +1315,7 @@ impl ChartEngine {
 /// millions of dashes per frame. A clipped dashed line starts a whole number of pattern periods
 /// later, so every visible pixel is unchanged. A line wholly outside the clip keeps its slot,
 /// leaving the pane's segment indices valid, as an empty span.
-fn clip_lines_to_scissor(prims: &mut [Prim], scissor: [u32; 4]) {
+fn place_prims_in_pane(prims: &mut [Prim], dx: i32, scissor: [u32; 4]) {
     let [left, top, width, height] = scissor.map(i64::from);
     let horizontal = (left, left + width);
     let vertical = (top, top + height);
@@ -1328,7 +1328,11 @@ fn clip_lines_to_scissor(prims: &mut [Prim], scissor: [u32; 4]) {
                 width,
                 style,
                 ..
-            } => clip_line_span(*y, x0, x1, *width, *style, horizontal, vertical),
+            } => {
+                *x0 += dx;
+                *x1 += dx;
+                clip_line_span(*y, x0, x1, *width, *style, horizontal, vertical);
+            }
             Prim::VLine {
                 x,
                 y0,
@@ -1336,7 +1340,11 @@ fn clip_lines_to_scissor(prims: &mut [Prim], scissor: [u32; 4]) {
                 width,
                 style,
                 ..
-            } => clip_line_span(*x, y0, y1, *width, *style, vertical, horizontal),
+            } => {
+                *x += dx;
+                clip_line_span(*x, y0, y1, *width, *style, vertical, horizontal);
+            }
+            other if dx != 0 => translate_prim_x(other, dx),
             _ => {}
         }
     }
@@ -1344,6 +1352,7 @@ fn clip_lines_to_scissor(prims: &mut [Prim], scissor: [u32; 4]) {
 
 /// Clips the `[from, to)` span of a line centered on `across` to the `along` and `beside` clip
 /// ranges, keeping the dash phase. Reversed spans paint nothing in any executor and are left as is.
+#[inline]
 fn clip_line_span(
     across: i32,
     from: &mut i32,
@@ -1353,12 +1362,14 @@ fn clip_line_span(
     along: (i64, i64),
     beside: (i64, i64),
 ) {
-    if *from > *to {
+    let (start, end) = (i64::from(*from), i64::from(*to));
+    let center = i64::from(across);
+    // A line already inside the pane, which is nearly every line of a dense series, is unchanged.
+    let inside = start >= along.0 && end <= along.1 && center >= beside.0 && center <= beside.1;
+    if inside || start > end {
         return;
     }
     let margin = i64::from(width.max(1));
-    let (start, end) = (i64::from(*from), i64::from(*to));
-    let center = i64::from(across);
     let (lowest, highest) = (along.0 - margin, along.1 + margin);
     if center + margin < beside.0 || center - margin > beside.1 || end <= lowest || start >= highest
     {
@@ -1384,37 +1395,35 @@ fn clip_line_span(
     }
 }
 
-fn translate_prims_x(prims: &mut [Prim], dx: i32) {
+fn translate_prim_x(prim: &mut Prim, dx: i32) {
     let dxf = dx as f32;
-    for prim in prims {
-        match prim {
-            Prim::Rect { rect, .. }
-            | Prim::GradientRect { rect, .. }
-            | Prim::RectFrame { rect, .. }
-            | Prim::PushClip { rect } => rect.x += dx,
-            Prim::HLine { x0, x1, .. } => {
-                *x0 += dx;
-                *x1 += dx;
-            }
-            Prim::VLine { x, .. } => *x += dx,
-            Prim::RoundRect { x, .. } | Prim::GradientRoundRect { x, .. } => *x += dxf,
-            Prim::Circle { cx, .. } | Prim::CircleSector { cx, .. } => *cx += dxf,
-            Prim::Triangle { a, b, c, .. } => {
-                a[0] += dxf;
-                b[0] += dxf;
-                c[0] += dxf;
-            }
-            Prim::Text { x, .. } | Prim::RotatedText { x, .. } => *x += dxf,
-            Prim::Image { rect, .. } => rect[0] += dxf,
-            Prim::Polyline { .. }
-            | Prim::MeshFill { .. }
-            | Prim::ColorMesh { .. }
-            | Prim::AreaFill { .. }
-            | Prim::BandFill { .. }
-            | Prim::BandGradientFill { .. }
-            | Prim::Background { .. }
-            | Prim::PopClip => {}
+    match prim {
+        Prim::Rect { rect, .. }
+        | Prim::GradientRect { rect, .. }
+        | Prim::RectFrame { rect, .. }
+        | Prim::PushClip { rect } => rect.x += dx,
+        Prim::HLine { x0, x1, .. } => {
+            *x0 += dx;
+            *x1 += dx;
         }
+        Prim::VLine { x, .. } => *x += dx,
+        Prim::RoundRect { x, .. } | Prim::GradientRoundRect { x, .. } => *x += dxf,
+        Prim::Circle { cx, .. } | Prim::CircleSector { cx, .. } => *cx += dxf,
+        Prim::Triangle { a, b, c, .. } => {
+            a[0] += dxf;
+            b[0] += dxf;
+            c[0] += dxf;
+        }
+        Prim::Text { x, .. } | Prim::RotatedText { x, .. } => *x += dxf,
+        Prim::Image { rect, .. } => rect[0] += dxf,
+        Prim::Polyline { .. }
+        | Prim::MeshFill { .. }
+        | Prim::ColorMesh { .. }
+        | Prim::AreaFill { .. }
+        | Prim::BandFill { .. }
+        | Prim::BandGradientFill { .. }
+        | Prim::Background { .. }
+        | Prim::PopClip => {}
     }
 }
 
@@ -2957,16 +2966,14 @@ impl ChartEngine {
             append_retained_layer(&cache.overlay, &mut out.main, &mut out.points);
             let overlay_end = out.main.len();
             append_retained_layer(&cache.top_layer, &mut out.top_prims, &mut out.points);
-            if pane_left_px != 0 {
-                translate_prims_x(&mut out.under, pane_left_px as i32);
-                translate_prims_x(&mut out.main, pane_left_px as i32);
-                translate_prims_x(&mut out.top_prims, pane_left_px as i32);
+            let dx = pane_left_px as i32;
+            if dx != 0 {
                 for point in &mut out.points {
                     point[0] += pane_left_px as f32;
                 }
             }
             for layer in [&mut out.under, &mut out.main, &mut out.top_prims] {
-                clip_lines_to_scissor(layer, out.scissor);
+                place_prims_in_pane(layer, dx, out.scissor);
             }
             retained.segments[pi] = FramePaneSegments {
                 under_end: out.under.len(),

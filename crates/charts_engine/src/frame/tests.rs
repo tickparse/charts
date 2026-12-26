@@ -23551,7 +23551,7 @@ fn clipped_dashed_lines_keep_their_visible_dashes() {
                 color: ACCENT,
             },
         ];
-        clip_lines_to_scissor(&mut prims, scissor);
+        place_prims_in_pane(&mut prims, 0, scissor);
         let Prim::HLine { x0, x1, .. } = prims[0] else {
             unreachable!()
         };
@@ -23597,7 +23597,7 @@ fn clipped_dashed_lines_keep_their_visible_dashes() {
             color: ACCENT,
         },
     ];
-    clip_lines_to_scissor(&mut outside, scissor);
+    place_prims_in_pane(&mut outside, 0, scissor);
     assert_eq!(outside.len(), 2);
     for prim in &outside {
         let Prim::HLine { x0, x1, .. } = prim else {
@@ -23605,6 +23605,19 @@ fn clipped_dashed_lines_keep_their_visible_dashes() {
         };
         assert_eq!(x0, x1, "an invisible line paints nothing");
     }
+
+    // The pane offset applies before clipping, to lines inside and outside the clip alike.
+    let line = |x0, x1| Prim::HLine {
+        y: 10,
+        x0,
+        x1,
+        width: 1,
+        style: LineStyle::Solid,
+        color: ACCENT,
+    };
+    let mut offset = vec![line(0, 100), line(700, 900)];
+    place_prims_in_pane(&mut offset, 38, [38, 0, 762, 600]);
+    assert_eq!(offset, vec![line(38, 138), line(738, 801)]);
 }
 
 #[test]

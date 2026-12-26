@@ -2,7 +2,7 @@
 //! z-order, the selected drawing's anchor handles, and the interactive-creation preview.
 //!
 //! Coordinates follow the frame build's conventions (frame/mod.rs): x is pane-local media px
-//! scaled by the exact horizontal ratio (the trailing `translate_prims_x` shifts everything
+//! scaled by the exact horizontal ratio (the trailing `place_prims_in_pane` shifts everything
 //! when a left axis reserves space), y is chart-top-relative media px scaled by the vertical
 //! ratio — the same space the price-line/series geometry uses, so a drawing's prims land
 //! exactly on its converted anchors. Standalone drawing text uses `Prim::Text`; line labels

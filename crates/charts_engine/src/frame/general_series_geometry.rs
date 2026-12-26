@@ -1150,12 +1150,13 @@ impl ChartEngine {
                         .and_then(Color::parse_css)
                         .unwrap_or(DEFAULT_LINE_COLOR);
                     let line_width = hpr.min(vpr).round().max(1.0) as i32;
+                    let cap_x = (series.point_radius() * hpr).round().max(1.0) as i32;
+                    let cap_y = (series.point_radius() * vpr).round().max(1.0) as i32;
+                    let data_labels = series.data_labels();
                     self.visit_general_error_bars(series, |geometry| {
                         let color = dataset.row_color(geometry.row).unwrap_or(color);
                         let x = (geometry.x * hpr).round() as i32;
                         let y = (geometry.y * vpr).round() as i32;
-                        let cap_x = (geometry.cap_half_size * hpr).round().max(1.0) as i32;
-                        let cap_y = (geometry.cap_half_size * vpr).round().max(1.0) as i32;
                         let x_low = geometry.x_low.map(|value| (value * hpr).round() as i32);
                         let x_high = geometry.x_high.map(|value| (value * hpr).round() as i32);
                         let y_low = geometry.y_low.map(|value| (value * vpr).round() as i32);
@@ -1212,23 +1213,25 @@ impl ChartEngine {
                             stroke_width: 0.0,
                             stroke: color,
                         });
-                        let top = [Some(geometry.y), geometry.y_low, geometry.y_high]
-                            .into_iter()
-                            .flatten()
-                            .fold(geometry.y, f64::min);
-                        let bottom = [Some(geometry.y), geometry.y_low, geometry.y_high]
-                            .into_iter()
-                            .flatten()
-                            .fold(geometry.y, f64::max);
-                        push_label(
-                            geometry.row,
-                            geometry.x,
-                            top - label_size * 0.65 - 4.0,
-                            bottom + label_size * 0.65 + 4.0,
-                            plot.width - 4.0,
-                            None,
-                            None,
-                        );
+                        if data_labels {
+                            let top = [Some(geometry.y), geometry.y_low, geometry.y_high]
+                                .into_iter()
+                                .flatten()
+                                .fold(geometry.y, f64::min);
+                            let bottom = [Some(geometry.y), geometry.y_low, geometry.y_high]
+                                .into_iter()
+                                .flatten()
+                                .fold(geometry.y, f64::max);
+                            push_label(
+                                geometry.row,
+                                geometry.x,
+                                top - label_size * 0.65 - 4.0,
+                                bottom + label_size * 0.65 + 4.0,
+                                plot.width - 4.0,
+                                None,
+                                None,
+                            );
+                        }
                         let (hovered, selected, slot) =
                             self.general_row_interaction(series.id(), geometry.row);
                         if hovered || selected {
