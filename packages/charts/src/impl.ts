@@ -7759,6 +7759,19 @@ export class chart_impl implements chart_api {
     if (changed) this.notify_drawing_tool(tool);
   }
 
+  set_keep_drawing_mode(keep: boolean): boolean {
+    const changed = this.wasm.set_keep_drawing_mode(keep);
+    if (changed) {
+      this.sync_drawing_tool(); // turning it off disarms
+      this.repaint();
+    }
+    return changed;
+  }
+
+  keep_drawing_mode(): boolean {
+    return this.wasm.keep_drawing_mode();
+  }
+
   private notify_drawing_tool(tool: drawing_kind | null): void {
     this.reported_tool = tool;
     this.tool_listener?.(tool);

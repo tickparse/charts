@@ -5473,6 +5473,7 @@ export interface chart_api {
    * templates the drawing created this way. Most tools are one-shot and disarm after each commit;
    * freehand tools (brush, highlighter) stay armed for further strokes. A secondary click or Escape
    * disarms any tool (listen with {@link chart_api.set_drawing_tool_listener} to sync a toolbar).
+   * {@link chart_api.set_keep_drawing_mode} changes both rules.
    */
   set_drawing_tool(
     tool: drawing_kind | null,
@@ -5481,6 +5482,15 @@ export interface chart_api {
   ): void;
   /** The armed interactive tool, or `null`. */
   active_drawing_tool(): drawing_kind | null;
+  /**
+   * Keep the armed tool after each shape (off by default). While on, a commit leaves the tool
+   * armed, and Escape or a secondary click cancels only an unfinished shape. Arming `null` or
+   * turning the setting off disarms. This is view state, so hosts persist it themselves.
+   * Returns whether the setting changed.
+   */
+  set_keep_drawing_mode(keep: boolean): boolean;
+  /** Whether keep-drawing mode is on. */
+  keep_drawing_mode(): boolean;
   /** Register a listener for armed-tool changes, including engine-side disarms. */
   set_drawing_tool_listener(listener: ((tool: drawing_kind | null) => void) | null): void;
   /** Additive drawing-tool state subscription used by toolbar/controller features. */

@@ -2265,7 +2265,10 @@ one bar (ten with Shift) horizontally and pixels vertically, but at least one ti
 Placement tools are one-shot and disarm after a commit; freehand tools (brush, highlighter) stay
 armed so strokes follow one another until Escape or a secondary click disarms them. A secondary
 click with an armed tool only disarms it and queues no context menu, and the browser package
-reports every engine-side disarm to its drawing-tool listeners. The shared resolved geometry gives them one
+reports every engine-side disarm to its drawing-tool listeners. `set_keep_drawing_mode` (off by
+default, held by the `DrawingController`, never persisted) changes this for every tool: a commit
+leaves the tool armed, Escape and a secondary click drop only the unfinished shape, and arming no
+tool or turning the mode off disarms. The shared resolved geometry gives them one
 oriented `Measure` body (start → end) that both hit testing (the measured area is the drag surface)
 and frame lowering consume. Lowering emits a translucent device-snapped `Rect` area, crisp `HLine`
 price-level or `VLine` time-boundary rules, crisp arrow shafts through the area center with an
@@ -2287,7 +2290,7 @@ otherwise the engine input controller starts it from a Shift press after trading
 armed-tool, drawing-drag, and Delta Tooltip arbitration declines the press. The end anchor follows pointer
 movement with or without a held button, clamped into the pane; a release beyond the shared 5 px
 click slop freezes a press-drag measure, while a click leaves it following until the next press.
-Arming a tool, Escape (`cancel_drawing_tool`), host cancellation, and persistence restore clear it.
+Arming a tool, Escape, host cancellation (`cancel_drawing_tool`), and persistence restore clear it.
 It is painted after creation previews in the trailing drawing preview block, keeps the crosshair
 visible and its cursor while following, rebases with drawing logicals, and never enters drawings,
 history, sync, or persistence. Browser and GPUI adapters forward normalized input to that

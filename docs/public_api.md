@@ -223,6 +223,13 @@ and not part of exported drawings or sync payloads, so hosts persist it themselv
 `show_hidden_drawings()` shows every drawing hidden on its own as one undo step and returns how
 many changed; `hidden_drawing_count()` returns how many are hidden on their own.
 
+### Keep drawing mode
+
+`set_keep_drawing_mode(true)` keeps the armed tool after each shape; `keep_drawing_mode()` reads
+the setting, which is off by default. While on, Escape and a secondary click cancel only an
+unfinished shape. `set_drawing_tool(null)` or turning the setting off disarms. It is view state
+that hosts persist themselves. A chart grid applies it to every cell.
+
 ### Drawing text
 
 Drawing text (the `text` option of standalone Text, notes, comments, callouts, signposts, price

@@ -2065,6 +2065,8 @@ pub(crate) struct DrawingController {
     pub(crate) pending: Option<PendingDrawing>,
     pub(crate) brush: Option<BrushCapture>,
     pub(crate) measure: Option<MeasureSession>,
+    /// Keep the armed tool after a commit, Escape, or secondary click.
+    pub(crate) keep_drawing: bool,
 }
 
 /// Result of forwarding a platform drawing-creation event into the engine.  Platform hosts use
@@ -7811,9 +7813,9 @@ impl ChartEngine {
                 ..DrawingCreationUpdate::default()
             };
         }
-        // Freehand tools stay armed so strokes can follow one another; a secondary click or
-        // Escape disarms them. Every other placement is one-shot.
-        if !kind.spec().placement.is_freehand() {
+        // Freehand tools stay armed so strokes can follow one another. Every other placement is
+        // one-shot unless keep-drawing mode is on.
+        if !kind.spec().placement.is_freehand() && !self.drawing_controller.keep_drawing {
             self.drawing_controller.armed = None;
         }
         self.sync_touch_drawing_reticle();
@@ -8007,9 +8009,48 @@ impl ChartEngine {
             && self.drawing_create_pop_anchor()
     }
 
-    /// Cancel creation and disarm the tool as one atomic controller operation. Escape routes
-    /// here, so it also dismisses a transient measure. Returns whether a tool, creation, or
-    /// measure was active.
+    /// Keep the armed tool after each shape (off by default). While on, a commit, Escape, and a
+    /// secondary click leave the tool armed; the latter two cancel only an unfinished shape.
+    /// Turning it off disarms the tool. This is view state, so hosts persist it themselves.
+    /// Returns whether the setting changed.
+    pub fn set_keep_drawing_mode(&mut self, keep: bool) -> bool {
+        if self.drawing_controller.keep_drawing == keep {
+            return false;
+        }
+        self.drawing_controller.keep_drawing = keep;
+        if !keep && self.active_drawing_tool().is_some() {
+            self.cancel_drawing_tool();
+            self.refresh_input_cursor();
+        }
+        true
+    }
+
+    pub fn keep_drawing_mode(&self) -> bool {
+        self.drawing_controller.keep_drawing
+    }
+
+    /// What Escape and a secondary click do to drawing input. In keep-drawing mode an armed tool
+    /// survives and only the unfinished shape or measure is dropped; otherwise this is
+    /// [`Self::cancel_drawing_tool`]. Returns whether anything was cancelled or disarmed.
+    pub(crate) fn interrupt_drawing_tool(&mut self) -> bool {
+        let controller = &mut self.drawing_controller;
+        if !controller.keep_drawing || controller.armed.is_none() {
+            return self.cancel_drawing_tool();
+        }
+        let pending = controller.pending.take().is_some();
+        let brush = controller.brush.take().is_some();
+        let measure = controller.measure.take().is_some();
+        let cancelled = pending || brush || measure;
+        if cancelled {
+            self.invalidate_frame_drawings();
+            self.invalidate_frame_overlay();
+            self.sync_touch_drawing_reticle();
+        }
+        cancelled
+    }
+
+    /// Cancel creation and disarm the tool as one atomic controller operation. It also dismisses
+    /// a transient measure. Returns whether a tool, creation, or measure was active.
     pub fn cancel_drawing_tool(&mut self) -> bool {
         self.invalidate_frame_drawings();
         self.invalidate_frame_overlay();

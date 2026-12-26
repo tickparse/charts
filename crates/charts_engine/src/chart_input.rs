@@ -1983,7 +1983,8 @@ impl ChartEngine {
     }
 
     /// Secondary click. Cancels any gesture and queues a [`ChartInputEvent::ContextMenu`]. While
-    /// a drawing tool is armed the click only disarms it, so no menu opens.
+    /// a drawing tool is armed the click only disarms it (or, in keep-drawing mode, cancels the
+    /// unfinished shape), so no menu opens.
     ///
     /// Returns `false` when the request arrives during an active touch press: that is the
     /// platform's own long-press menu (Android fires it under a held finger), and the long press
@@ -1996,7 +1997,7 @@ impl ChartEngine {
         self.commit_drawing_text_edit();
         self.input_cancel();
         if self.active_drawing_tool().is_some() {
-            self.cancel_drawing_tool();
+            self.interrupt_drawing_tool();
             self.refresh_input_cursor();
             return true;
         }
@@ -2318,7 +2319,7 @@ impl ChartEngine {
                 cancelled |= self.replay_cancel_selection();
                 cancelled |= self.abandon_press();
                 cancelled |= self.discard_trading_interaction();
-                cancelled |= self.cancel_drawing_tool();
+                cancelled |= self.interrupt_drawing_tool();
                 cancelled |= self.selected_drawing().is_some();
                 self.set_selected_drawing(None);
                 cancelled |= self.set_selected_alert(None);
@@ -4996,6 +4997,82 @@ mod tests {
                 [ChartInputEvent::ContextMenu(_)]
             ));
         }
+    }
+
+    #[test]
+    fn keep_drawing_mode_keeps_the_tool_armed_through_commits_and_cancels() {
+        let mut chart = chart();
+        assert!(!chart.keep_drawing_mode(), "off by default");
+        assert!(chart.set_keep_drawing_mode(true));
+        assert!(!chart.set_keep_drawing_mode(true));
+        assert!(chart.set_drawing_tool(Some(DrawingKind::TrendLine), None, None));
+        let tool = Some(DrawingKind::TrendLine);
+
+        for y in [120.0, 200.0] {
+            click(&mut chart, 120.0, y);
+            click(&mut chart, 300.0, y + 40.0);
+            assert_eq!(chart.active_drawing_tool(), tool, "a commit keeps the tool");
+        }
+        assert_eq!(chart.drawings().len(), 2);
+
+        let escape = |chart: &mut ChartEngine| {
+            chart.input_key_down(ChartKey::Escape, InputModifiers::default(), false, 0.0)
+        };
+        assert!(escape(&mut chart), "Escape deselects the new drawing");
+        assert_eq!(chart.selected_drawing(), None);
+        assert!(!escape(&mut chart), "idle Escape is left to the host");
+        assert_eq!(chart.active_drawing_tool(), tool);
+        chart.take_input_events();
+        assert!(chart.input_context_menu(300.0, 200.0));
+        assert_eq!(chart.active_drawing_tool(), tool);
+        assert!(
+            !chart
+                .take_input_events()
+                .iter()
+                .any(|event| matches!(event, ChartInputEvent::ContextMenu(_)))
+        );
+
+        click(&mut chart, 120.0, 120.0);
+        assert!(chart.drawing_create_active());
+        assert!(escape(&mut chart));
+        assert!(!chart.drawing_create_active());
+        assert_eq!(chart.active_drawing_tool(), tool);
+
+        click(&mut chart, 120.0, 120.0);
+        chart.input_context_menu(300.0, 200.0);
+        assert!(!chart.drawing_create_active());
+        assert_eq!(chart.active_drawing_tool(), tool);
+        assert_eq!(chart.drawings().len(), 2);
+
+        assert!(chart.set_drawing_tool(None, None, None));
+        assert_eq!(chart.active_drawing_tool(), None, "the cursor tool disarms");
+
+        assert!(chart.set_drawing_tool(tool, None, None));
+        click(&mut chart, 120.0, 120.0);
+        assert!(chart.set_keep_drawing_mode(false));
+        assert_eq!(chart.active_drawing_tool(), None, "turning it off disarms");
+        assert!(!chart.drawing_create_active());
+    }
+
+    #[test]
+    fn keep_drawing_mode_rearms_single_click_sequence_and_text_tools() {
+        let mut chart = chart();
+        chart.set_keep_drawing_mode(true);
+
+        for kind in [DrawingKind::HorizontalLine, DrawingKind::Text] {
+            assert!(chart.set_drawing_tool(Some(kind), None, None));
+            let before = chart.drawings().len();
+            click(&mut chart, 150.0, 150.0);
+            assert_eq!(chart.drawings().len(), before + 1, "{kind:?}");
+            assert_eq!(chart.active_drawing_tool(), Some(kind));
+            chart.commit_drawing_text_edit();
+        }
+
+        assert!(chart.set_drawing_tool(Some(DrawingKind::Path), None, None));
+        click(&mut chart, 120.0, 220.0);
+        click(&mut chart, 220.0, 260.0);
+        assert!(chart.input_key_down(ChartKey::Enter, InputModifiers::default(), false, 0.0));
+        assert_eq!(chart.active_drawing_tool(), Some(DrawingKind::Path));
     }
 
     #[test]

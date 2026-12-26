@@ -1232,6 +1232,27 @@ test("the demo toolbar arms tools, creates, and clears all", async ({ page }) =>
   expect(await drawings(page)).toHaveLength(0);
 });
 
+test("keep drawing leaves the tool armed until the cursor tool or the toggle", async ({ page }) => {
+  // The full demo: the toggle is a real toolbar control routed through the chart grid.
+  await page.goto("/");
+  await wait_for_chart(page);
+  await page.waitForFunction(() => performance.now() > 600);
+  await page.click('#tool_rail [data-panel-target="drawings"]');
+  await page.check("#keep_drawing");
+  await page.click("#drawings_group [data-tool='horizontal_line']");
+  const tool = () => page.evaluate(() => window.__chart.active_drawing_tool());
+  const box = await page.locator("#chart_container").boundingBox();
+  const spot = { x: box.x + box.width / 3, y: box.y + box.height / 3 };
+  await page.mouse.click(spot.x, spot.y - 40);
+  await page.mouse.click(spot.x, spot.y + 40);
+  expect(await drawings(page)).toHaveLength(2);
+  await page.mouse.click(spot.x, spot.y, { button: "right" });
+  await page.keyboard.press("Escape");
+  expect(await tool()).toBe("horizontal_line");
+  await page.uncheck("#keep_drawing");
+  expect(await tool()).toBeNull();
+});
+
 test("Ctrl magnet snaps placement to the nearest bar's OHLC", async ({ page }) => {
   await goto_fixture(page);
   // Widen bars so the 70%-vs-50% slot distinction is several device px, not sub-pixel:

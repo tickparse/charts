@@ -18,7 +18,7 @@ TypeScript types. No exported type was removed.
 - Code that builds or implements these types must add the new required members: `series_options`
   (`candle_body`, `candle_color_basis`), `resampled_bar` (`startTime`, `endTime`, `segment`,
   `isGap`, `isPartial`), `indicator_schema` (`catalog`), `host_event_hit` (`ids`), and the new
-  methods on `chart_api`, `series_api` and `trading_api`.
+  methods on `chart_api`, `chart_grid`, `series_api` and `trading_api`.
 
 Calls that now throw.
 
@@ -77,6 +77,7 @@ are now read at the slot where they are drawn.
 - Rational price increments, fractional price display and price-dependent tick tables.
 - Retained replay history through `raw_history()`, and `financial_capabilities()`.
 - Drawing change events, a host event lane, hollow and previous-close candle colors.
+- A keep-drawing mode (`set_keep_drawing_mode`) that leaves the drawing tool armed after each shape.
 
 ### Fixed
 

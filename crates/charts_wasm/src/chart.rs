@@ -6009,6 +6009,13 @@ impl Chart {
     pub fn active_drawing_tool_pane(&self) -> i32 {
         self.inner.borrow().active_drawing_tool_pane()
     }
+    /// Keep the armed drawing tool after each shape; view state, off by default.
+    pub fn set_keep_drawing_mode(&mut self, keep: bool) -> bool {
+        self.inner.borrow_mut().set_keep_drawing_mode(keep)
+    }
+    pub fn keep_drawing_mode(&self) -> bool {
+        self.inner.borrow().keep_drawing_mode()
+    }
     pub fn drawing_tool_apply_options(&mut self, options_json: &str) -> bool {
         self.inner
             .borrow_mut()

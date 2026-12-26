@@ -48,8 +48,8 @@
     },
     {
       "path": "grid.d.ts",
-      "bytes": 6446,
-      "sha256": "4dad7312b3c24a6ba3612c969f451327cae21dbd9ab1376cd181d18586c4e7af"
+      "bytes": 6627,
+      "sha256": "ca4d7f3656778d87ba65b28ae7fbc0ac469e41871d767e111d3caa4965a1838b"
     },
     {
       "path": "index.d.ts",
@@ -88,8 +88,8 @@
     },
     {
       "path": "types.d.ts",
-      "bytes": 250885,
-      "sha256": "86f277d3b1b47740568a528f8d56ad723074d63152fd73ddbe8974ea65dc0ed5"
+      "bytes": 251427,
+      "sha256": "022e97db360a26996fcdbb3ce44d16e3a5abb37ba6ca94c9311ac6680dc2f182"
     }
   ]
 }

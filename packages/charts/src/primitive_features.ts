@@ -246,7 +246,8 @@ export function create_rectangle_drawing_tool(
   const drawing_created = (drawing: drawing_api) => {
     if (!active || drawing.kind() !== "rectangle" || drawing.pane_index() !== series.pane_index()) return;
     drawings.push(drawing);
-    active = false;
+    // Keep-drawing mode leaves the tool armed for the next rectangle.
+    active = chart.active_drawing_tool() === "rectangle";
     sync_button();
   };
   chart.subscribe_drawing_tool_change(tool_change);

@@ -128,6 +128,9 @@ export interface chart_grid {
   set_drawing_tool(tool: drawing_kind | null, options?: Partial<drawing_options>): void;
   active_drawing_tool(): drawing_kind | null;
   set_drawing_tool_listener(listener: ((tool: drawing_kind | null) => void) | null): void;
+  /** {@link chart_api.set_keep_drawing_mode} for every chart, including ones added later. */
+  set_keep_drawing_mode(keep: boolean): boolean;
+  keep_drawing_mode(): boolean;
   undo_drawing(): boolean;
   redo_drawing(): boolean;
   /** Reset the active chart's time and price views. */
@@ -229,6 +232,7 @@ export async function create_chart_grid(
   let workspace_tool: drawing_kind | null = null;
   let workspace_tool_options: Partial<drawing_options> | undefined;
   let workspace_tool_listener: ((tool: drawing_kind | null) => void) | null = null;
+  let keep_drawing = false;
 
   /** Pointer id of an Alt+click maximize press. Its up/click must not reach any chart: the
    *  layout changes under the pointer, so the release can land on a different cell. */
@@ -451,6 +455,7 @@ export async function create_chart_grid(
     record.handle.chart = record.chart;
     sync_attribution_holder();
     if (state !== undefined) record.chart.import_state(state);
+    record.chart.set_keep_drawing_mode(keep_drawing);
     record.chart.set_drawing_tool_listener((tool) => {
       if (id !== active_id) return;
       workspace_tool = tool;
@@ -670,6 +675,13 @@ export async function create_chart_grid(
     set_drawing_tool_listener: (listener) => {
       workspace_tool_listener = listener;
     },
+    set_keep_drawing_mode: (keep) => {
+      if (keep === keep_drawing) return false;
+      keep_drawing = keep;
+      for (const cell of cells.values()) cell.chart?.set_keep_drawing_mode(keep);
+      return true;
+    },
+    keep_drawing_mode: () => keep_drawing,
     undo_drawing: () => cells.get(active_id)!.chart.undo_drawing(),
     redo_drawing: () => cells.get(active_id)!.chart.redo_drawing(),
     reset_view: () => cells.get(active_id)!.chart.reset_view(),

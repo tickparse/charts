@@ -2891,6 +2891,14 @@ impl ChartInner {
             .map_or(-1, |kind| i32::from(kind.to_u8()))
     }
 
+    pub fn set_keep_drawing_mode(&mut self, keep: bool) -> bool {
+        self.engine.set_keep_drawing_mode(keep)
+    }
+
+    pub fn keep_drawing_mode(&self) -> bool {
+        self.engine.keep_drawing_mode()
+    }
+
     pub fn active_drawing_tool_pane(&self) -> i32 {
         self.engine
             .active_drawing_tool_pane()
