@@ -1419,7 +1419,10 @@ bars and closed sessions contribute no implicit rows. Explicit whitespace keeps 
 Exact lookups return it, while nearest `data_by_index` lookups and the comparison anchor step over
 it to a real row (`PlotListView::search_value`).
 `ChartEngine::series_data` and SDK `data()` / `data_by_index()` use the visible projection for
-ordinary time series. For history management, `series_raw_history` borrows the retained source
+ordinary, advanced and custom time series. Advanced payloads and custom items stay stored;
+`feature_series_raw_history` returns every advanced row. A clock change also drops the
+host-recorded custom frame values until the next frame records them, and marker autoscale
+margins count only visible markers. For history management, `series_raw_history` borrows the retained source
 columns without moving the clock. The WASM bridge copies those rows on demand for SDK
 `raw_history()` in both builds. Derived and specialized handles cannot use this source read.
 

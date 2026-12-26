@@ -3574,7 +3574,7 @@ class feature_series_impl extends series_impl {
 
   data(): readonly series_data[] {
     this.assert_live();
-    return this.chart.wasm.feature_series_data(this.id) as series_data[];
+    return this.chart.wasm.feature_series_data(this.id, false) as series_data[];
   }
 
   data_by_index(logical_index: number, mismatch_direction: mismatch_direction = 0): series_data | null {
@@ -3587,7 +3587,10 @@ class feature_series_impl extends series_impl {
   apply_options(options: Partial<any_series_options>): void {
     const { cell_shader, ...engine_options } = options;
     const shader_changed = this.kind === "heatmap" && cell_shader !== undefined;
-    const current_data = shader_changed ? this.data() : [];
+    // Recoloring rewrites the series, so it needs the rows replay hides too.
+    const current_data = shader_changed
+      ? this.chart.wasm.feature_series_data(this.id, true) as series_data[]
+      : [];
     if (shader_changed) {
       if (typeof cell_shader !== "function") {
         throw new ChartError("invalid_options", "cell_shader must be a function");

@@ -297,14 +297,22 @@ impl ChartInner {
         None
     }
 
-    /// The custom series' raw items aligned with the engine rows (post-sanitize order),
+    /// The custom series' items visible at the replay clock (post-sanitize order),
     /// backing the TS `series.data()`; `null` for an unknown id.
     pub(super) fn custom_series_data(&self, id: u32) -> JsValue {
         let Some(entry) = self.custom_series.iter().find(|e| e.series == id) else {
             return JsValue::NULL;
         };
         let out = js_sys::Array::new();
-        for item in &entry.items {
+        // Replay hides items after the clock; they stay stored.
+        let visible = self
+            .engine
+            .data_layer()
+            .time_cutoff()
+            .map_or(entry.items.len(), |cutoff| {
+                entry.times.partition_point(|&time| time <= cutoff)
+            });
+        for item in entry.items.iter().take(visible) {
             out.push(item);
         }
         out.into()

@@ -1600,8 +1600,9 @@ impl Chart {
         self.inner.borrow_mut().update_feature_series_item(id, item)
     }
 
-    pub fn feature_series_data(&self, id: u32) -> JsValue {
-        self.inner.borrow().feature_series_data(id)
+    /// `include_hidden` adds the rows the replay clock hides, for rewriting the series' data.
+    pub fn feature_series_data(&self, id: u32, include_hidden: bool) -> JsValue {
+        self.inner.borrow().feature_series_data(id, include_hidden)
     }
 
     pub fn feature_series_data_by_index(&self, id: u32, index: f64, mismatch: i8) -> JsValue {

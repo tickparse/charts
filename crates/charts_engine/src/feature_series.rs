@@ -573,7 +573,7 @@ impl ChartEngine {
         kind: FeatureSeriesKind,
         options: FeatureSeriesOptionsPatch,
     ) -> bool {
-        let had_data = !self.data.plot(id).is_empty();
+        let had_data = self.data.series_canonical_len(id).unwrap_or(0) > 0;
         let Some(series) = self
             .series
             .iter_mut()
@@ -737,10 +737,8 @@ impl ChartEngine {
         if !self.install_series_data(id, times, open, high, low, close) {
             return Err(ValidationError::UnknownSeries(id));
         }
-        let retained = self
-            .data
-            .series_data(id)
-            .map_or(0, |(times, _)| times.len());
+        // The retention count, not the replay-visible count: replay must not drop stored rows.
+        let retained = self.data.series_canonical_len(id).unwrap_or(0);
         if retained < rows.len() {
             rows.drain(..rows.len() - retained);
         }
@@ -865,13 +863,24 @@ impl ChartEngine {
         Ok(report)
     }
 
-    /// Canonical feature payloads in post-sanitize engine order.
+    /// Feature payloads visible at the replay clock, in post-sanitize engine order, matching
+    /// [`Self::series_data`].
     pub fn feature_series_data(&self, id: SeriesId) -> Option<Vec<FeatureDataPoint>> {
+        self.feature_points(id, self.data.plot(id).size())
+    }
+
+    /// Every stored feature payload, including rows hidden by replay.
+    pub fn feature_series_raw_history(&self, id: SeriesId) -> Option<Vec<FeatureDataPoint>> {
+        self.feature_points(id, usize::MAX)
+    }
+
+    fn feature_points(&self, id: SeriesId, len: usize) -> Option<Vec<FeatureDataPoint>> {
         let feature = self.series_entry(id)?.feature.as_ref()?;
         Some(
             feature
                 .rows
                 .iter()
+                .take(len)
                 .map(|row| FeatureDataPoint {
                     time: row.time as f64,
                     value: row.value.clone(),
@@ -1909,5 +1918,60 @@ mod tests {
             }
         ));
         assert_eq!(chart.feature_series_data(0).unwrap(), before);
+    }
+
+    #[test]
+    fn feature_reads_follow_the_replay_clock_and_keep_every_row() {
+        for code in [2, 3, 4, 5, 7, 8, 9, 10] {
+            let kind = FeatureSeriesKind::from_u8(code).unwrap();
+            let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+            chart.configure_feature_series(0, kind, FeatureSeriesOptionsPatch::default());
+            let points = (0..6)
+                .map(|index| FeatureDataPoint {
+                    time: 60.0 * (index + 1) as f64,
+                    value: Some(sample_value(kind, index)),
+                })
+                .collect::<Vec<_>>();
+            chart.set_feature_series_data(0, points.clone()).unwrap();
+            let check = |chart: &ChartEngine, visible: usize| {
+                assert_eq!(
+                    chart.feature_series_data(0).unwrap(),
+                    points[..visible],
+                    "{kind:?}"
+                );
+                assert_eq!(chart.series_data(0).len(), visible, "{kind:?}");
+                assert_eq!(
+                    chart.feature_series_data_by_index(0, 5, MismatchDirection::None),
+                    (visible == 6).then(|| points[5].clone()),
+                    "{kind:?}"
+                );
+                assert_eq!(
+                    chart.feature_series_raw_history(0).unwrap(),
+                    points,
+                    "{kind:?}"
+                );
+            };
+
+            chart.replay_select_time(180_000_000).unwrap();
+            check(&chart, 3);
+            assert!(chart.replay_step_forward().unwrap());
+            check(&chart, 4);
+            assert!(chart.replay_step_back().unwrap());
+            check(&chart, 3);
+            chart.export_state_json().unwrap();
+            check(&chart, 3);
+            // Replacing the data during replay must keep the stored rows aligned and complete.
+            chart.set_feature_series_data(0, points.clone()).unwrap();
+            check(&chart, 3);
+            chart.replay_exit().unwrap();
+            check(&chart, 6);
+
+            // Reconfiguring while every row is hidden still clears the stored rows.
+            chart.set_replay_clock_micros(Some(0)).unwrap();
+            check(&chart, 0);
+            chart.configure_feature_series(0, kind, FeatureSeriesOptionsPatch::default());
+            chart.set_replay_clock_micros(None).unwrap();
+            assert!(chart.series_data(0).is_empty(), "{kind:?}");
+        }
     }
 }

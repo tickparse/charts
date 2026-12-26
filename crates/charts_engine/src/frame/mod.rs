@@ -349,20 +349,22 @@ fn marker_margin(bar_spacing: f64) -> f64 {
     ceiled_odd(bar_spacing.clamp(12.0, 30.0) * 0.1).max(3.0)
 }
 
-fn marker_auto_scale_margins(markers: &[crate::Marker], bar_spacing: f64) -> (f64, f64) {
-    if markers.is_empty() {
+fn marker_auto_scale_margins<'a>(
+    markers: impl IntoIterator<Item = &'a crate::Marker>,
+    bar_spacing: f64,
+) -> (f64, f64) {
+    let (mut has_above, mut has_below, mut has_in_bar) = (false, false, false);
+    let mut any = false;
+    for marker in markers {
+        any = true;
+        has_above |= marker.position == crate::marker_pos::ABOVE;
+        has_below |= marker.position == crate::marker_pos::BELOW;
+        has_in_bar |= marker.position == crate::marker_pos::IN_BAR;
+    }
+    if !any {
         return (0.0, 0.0);
     }
     let margin_value = marker_envelope_size(bar_spacing) * 1.5 + marker_margin(bar_spacing) * 2.0;
-    let has_above = markers
-        .iter()
-        .any(|marker| marker.position == crate::marker_pos::ABOVE);
-    let has_below = markers
-        .iter()
-        .any(|marker| marker.position == crate::marker_pos::BELOW);
-    let has_in_bar = markers
-        .iter()
-        .any(|marker| marker.position == crate::marker_pos::IN_BAR);
     let adjusted = || (margin_value / 2.0).ceil();
     (
         if has_above {
@@ -3322,7 +3324,12 @@ impl ChartEngine {
                 }
             }
             if s.markers_auto_scale {
-                let margins = marker_auto_scale_margins(&s.markers, self.time_scale.bar_spacing());
+                let margins = marker_auto_scale_margins(
+                    s.markers
+                        .iter()
+                        .filter(|marker| self.replay_time_is_visible(marker.time)),
+                    self.time_scale.bar_spacing(),
+                );
                 let target = match scale_target {
                     PriceScaleTarget::Right => &mut main_marker_margins[pane_index],
                     PriceScaleTarget::Left => &mut left_marker_margins[pane_index],

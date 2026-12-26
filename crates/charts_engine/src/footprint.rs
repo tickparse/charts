@@ -2181,6 +2181,16 @@ impl ChartEngine {
                 }
             }
             self.refresh_all_resampled_targets();
+            // Host-recorded custom values may name rows the new clock hides.
+            let custom = self
+                .series
+                .iter()
+                .filter(|series| !series.removed && series.kind == SeriesKind::Custom)
+                .map(|series| series.id)
+                .collect::<Vec<_>>();
+            for id in custom {
+                self.set_custom_frame_values(id, Default::default());
+            }
         }
         self.recompute_all_indicators();
         self.sync_time_points();

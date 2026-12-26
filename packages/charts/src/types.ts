@@ -4267,7 +4267,8 @@ export interface series_api {
   coordinate_to_price(coordinate: number): number | null;
   bars_in_logical_range(range: logical_range): bars_info | null;
   data_by_index(logical_index: number, mismatch_direction?: mismatch_direction): series_data | null;
-  /** For ordinary time series, only rows through the inclusive replay clock. */
+  /** For time series, including advanced and custom series, only rows through the inclusive
+   * replay clock. */
   data(): readonly series_data[];
   /** All retained ordinary OHLC or scalar rows, including future rows hidden by replay.
    * Times are UTC seconds. Throws unsupported_operation for derived or specialized series. */

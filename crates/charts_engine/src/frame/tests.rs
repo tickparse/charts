@@ -24507,3 +24507,48 @@ fn replay_hides_series_markers_after_the_clock() {
     chart.set_replay_clock_micros(Some(6_000_000)).unwrap();
     assert_eq!(circles(&mut chart), 1);
 }
+
+/// Replay: a marker the clock hides must not reserve price-scale room.
+#[test]
+fn replay_hidden_markers_reserve_no_autoscale_margin() {
+    let mut plain = ohlc_chart(SeriesKind::Candlestick, 8);
+    let mut marked = ohlc_chart(SeriesKind::Candlestick, 8);
+    marked.set_series_markers(
+        0,
+        vec![reference_marker(
+            6,
+            crate::marker_pos::ABOVE,
+            Color::rgb(222, 17, 99),
+            "",
+        )],
+    );
+    let top = |chart: &mut ChartEngine| {
+        chart.set_replay_clock_micros(Some(3_000_000)).unwrap();
+        chart.build_frame();
+        chart.series_price_to_coordinate(0, 100.0).unwrap()
+    };
+    assert_eq!(top(&mut marked), top(&mut plain));
+}
+
+/// Replay: host-recorded custom values must not outlive a rewind until the next frame.
+#[test]
+fn replay_drops_recorded_custom_values_when_the_clock_moves() {
+    let (mut chart, custom) = custom_chart(4);
+    let last = CustomSeriesLastValue {
+        value: 105.0,
+        color: Color::rgb(1, 2, 3),
+        time: 3,
+    };
+    chart.set_custom_frame_values(
+        custom,
+        CustomSeriesFrameValues {
+            first_value: Some(100.0),
+            last: Some(last),
+            last_visible: Some(last),
+        },
+    );
+    assert!(chart.series_last_value_data(custom, true).is_some());
+    chart.set_replay_clock_micros(Some(1_000_000)).unwrap();
+    assert_eq!(chart.series_last_value_data(custom, true), None);
+    assert_eq!(chart.value_snapshot(None).last().unwrap().value, None);
+}

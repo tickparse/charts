@@ -292,8 +292,13 @@ impl ChartInner {
         }
     }
 
-    pub(super) fn feature_series_data(&self, id: u32) -> JsValue {
-        let Some(points) = self.engine.feature_series_data(id) else {
+    pub(super) fn feature_series_data(&self, id: u32, include_hidden: bool) -> JsValue {
+        let points = if include_hidden {
+            self.engine.feature_series_raw_history(id)
+        } else {
+            self.engine.feature_series_data(id)
+        };
+        let Some(points) = points else {
             return JsValue::NULL;
         };
         points
