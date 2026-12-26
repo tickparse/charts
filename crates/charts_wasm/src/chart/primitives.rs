@@ -302,7 +302,14 @@ impl ChartInner {
 
     fn hover_json(&self, hover: ChartHover, primitive: Option<&PrimitiveHit>) -> String {
         let (series_id, mut object_id, cursor, general_hit, layout_hit) = match hover {
-            ChartHover::None => (None, None, None, None, None),
+            // A finger tap leaves no hover, but still names the marker it hit.
+            ChartHover::None => (
+                self.engine.tapped_marker_series(),
+                self.engine.hovered_marker_id().map(str::to_owned),
+                None,
+                None,
+                None,
+            ),
             ChartHover::HostPrimitive(hit) => (
                 hit.series,
                 primitive.and_then(|primitive| primitive.external_id.clone()),

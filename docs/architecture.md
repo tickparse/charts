@@ -1113,8 +1113,9 @@ stale prepared frame, so identical hover samples do no frame work.
 Series markers with a non-empty `id` take part in the same arbitration on their shape or text, and
 paint and hit testing share one placement walk, so a marker is hit where it is drawn. A marker hit
 is a hover of its series; `ChartEngine::hovered_marker_id` names the marker, which browser hosts
-read as `hovered_object_id`. A finger press on a financial pane clears hover, so touch taps report no
-marker. Bar replay hides markers dated after the replay clock.
+read as `hovered_object_id`. A finger leaves no hover behind, so the controller keeps the marker a
+tap hit (`hovered_marker_id`, `tapped_marker_series`) until hover is next arbitrated or cleared, so a tap reports the
+same id and series as a mouse click. Bar replay hides markers dated after the replay clock.
 Input repaints stay synchronous per event: browsers already deliver continuous pointer, touch,
 and wheel events at most once per display frame, and a synchronous render keeps layout-derived
 queries (pane geometry, coordinate conversion) current for the next event. Worker kinetic scroll

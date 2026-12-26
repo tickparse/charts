@@ -24552,3 +24552,65 @@ fn replay_drops_recorded_custom_values_when_the_clock_moves() {
     assert_eq!(chart.series_last_value_data(custom, true), None);
     assert_eq!(chart.value_snapshot(None).last().unwrap().value, None);
 }
+
+/// A finger tap reports the marker a mouse click reports, without leaving hover on screen.
+#[test]
+fn a_touch_tap_reports_the_same_marker_id_as_a_mouse_click() {
+    use crate::{InputDevice, InputModifiers, PointerInput};
+    let mut chart = ohlc_chart(SeriesKind::Candlestick, 8);
+    let color = Color::rgb(222, 17, 99);
+    chart.set_series_markers(
+        0,
+        vec![crate::Marker {
+            id: "news".to_string(),
+            ..reference_marker(3, crate::marker_pos::ABOVE, color, "")
+        }],
+    );
+    let (x, y) = chart.build_frame().panes[0]
+        .main
+        .iter()
+        .find_map(|prim| match prim {
+            Prim::Circle { cx, cy, fill, .. } if *fill == color => {
+                Some((f64::from(*cx), f64::from(*cy)))
+            }
+            _ => None,
+        })
+        .expect("marker circle");
+    let input = |device, x, timestamp_ms| PointerInput {
+        id: 1,
+        device,
+        x,
+        y,
+        modifiers: InputModifiers::default(),
+        timestamp_ms,
+    };
+    let release = |chart: &mut ChartEngine, device, at: f64, time: f64| {
+        chart.input_pointer_down(input(device, at, time), 1);
+        chart.input_pointer_up(input(device, at, time + 10.0));
+        chart.hovered_marker_id().map(str::to_owned)
+    };
+
+    let clicked = release(&mut chart, InputDevice::Mouse, x, 1_000.0);
+    assert_eq!(clicked.as_deref(), Some("news"));
+    chart.input_pointer_leave();
+
+    assert_eq!(release(&mut chart, InputDevice::Touch, x, 3_000.0), clicked);
+    assert_eq!(chart.tapped_marker_series(), Some(0));
+    assert_eq!(chart.crosshair, None, "a tap shows no crosshair");
+    // A quick second tap is a double tap and names the marker too.
+    assert_eq!(release(&mut chart, InputDevice::Touch, x, 3_050.0), clicked);
+    // The next tap elsewhere, or the pointer leaving, forgets it.
+    assert_eq!(
+        release(&mut chart, InputDevice::Touch, x + 60.0, 5_000.0),
+        None
+    );
+    assert_eq!(chart.tapped_marker_series(), None);
+    release(&mut chart, InputDevice::Touch, x, 7_000.0);
+    chart.input_pointer_leave();
+    assert_eq!(chart.hovered_marker_id(), None);
+    // A pan that ends on the marker is not a tap.
+    chart.input_pointer_down(input(InputDevice::Touch, x + 60.0, 9_000.0), 1);
+    chart.input_pointer_move(input(InputDevice::Touch, x, 9_010.0), true);
+    chart.input_pointer_up(input(InputDevice::Touch, x, 9_020.0));
+    assert_eq!(chart.hovered_marker_id(), None);
+}

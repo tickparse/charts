@@ -588,6 +588,9 @@ pub(crate) struct InputController {
     hover: ChartHover,
     /// Object id of the series marker that won the last arbitration.
     hovered_marker: Option<String>,
+    /// Series and id of the marker the last finger tap hit. A finger leaves no hover behind, so
+    /// the click report reads this until hover is next arbitrated or cleared.
+    tapped_marker: Option<(SeriesId, String)>,
     /// Lane badge under the pointer and the point it was found at.
     hovered_host_event: Option<(crate::HostEventHit, f64, f64)>,
     /// Device of the newest pointer sample; touch placement paints the drawing reticle.
@@ -733,6 +736,7 @@ impl ChartEngine {
     pub fn clear_hover(&mut self) {
         self.input.host_primitive_cursor = false;
         self.input.hover = ChartHover::None;
+        self.input.tapped_marker = None;
         self.set_hovered_host_event(None, 0.0, 0.0);
         self.set_hovered_series(None);
         self.set_hovered_volume_profile(None);
@@ -776,11 +780,19 @@ impl ChartEngine {
         self.input.hover
     }
 
-    /// The `id` of the series marker under the pointer, while its series holds the hover.
+    /// The `id` of the series marker under the pointer, while its series holds the hover, or of
+    /// the marker the last finger tap hit.
     pub fn hovered_marker_id(&self) -> Option<&str> {
-        matches!(self.input.hover, ChartHover::Series(_))
-            .then_some(self.input.hovered_marker.as_deref())
-            .flatten()
+        match (&self.input.tapped_marker, self.input.hover) {
+            (Some((_, id)), _) => Some(id),
+            (None, ChartHover::Series(_)) => self.input.hovered_marker.as_deref(),
+            (None, _) => None,
+        }
+    }
+
+    /// The series of the marker the last finger tap hit.
+    pub fn tapped_marker_series(&self) -> Option<SeriesId> {
+        self.input.tapped_marker.as_ref().map(|&(series, _)| series)
     }
 
     /// The host event lane badge under the pointer, naming every event it holds.
@@ -980,7 +992,7 @@ impl ChartEngine {
 
     /// Hover after a touch release: the reticle stays while a tool is armed or a creation is
     /// pending, so the next tap commits at the point the user can still see.
-    fn finish_touch_release_hover(&mut self, x: f64, y: f64, now_ms: f64) {
+    fn finish_touch_release_hover(&mut self, x: f64, y: f64, now_ms: f64, tap: bool) {
         if self.touch_drawing_reticle() {
             let (rx, ry) = self.touch_reticle_position();
             self.input.pointer = Some((rx, ry));
@@ -994,10 +1006,22 @@ impl ChartEngine {
             // A tapped event badge keeps its tag: a finger has no other way to read it.
             self.input.pointer = None;
         } else {
-            self.refresh_pointer_hover(x, y, now_ms);
-            self.input.pointer = None;
-            self.clear_pointer_hover();
+            self.release_touch_hover(x, y, now_ms, tap);
         }
+    }
+
+    /// Drop the hover a finger release arbitrated, keeping the marker a tap hit for its report.
+    fn release_touch_hover(&mut self, x: f64, y: f64, now_ms: f64, tap: bool) {
+        self.refresh_pointer_hover(x, y, now_ms);
+        let tapped = match self.input.hover {
+            ChartHover::Series(series) if tap => {
+                self.input.hovered_marker.clone().map(|id| (series, id))
+            }
+            _ => None,
+        };
+        self.input.pointer = None;
+        self.clear_pointer_hover();
+        self.input.tapped_marker = tapped;
     }
 
     fn arm_touch_tracking(&mut self) -> bool {
@@ -1700,8 +1724,8 @@ impl ChartEngine {
                     self.input.pointer = Some((rx, ry));
                     self.refresh_pointer_hover(rx, ry, input.timestamp_ms);
                 } else {
-                    self.input.pointer = None;
-                    self.clear_pointer_hover();
+                    // The second tap of a double tap names its marker like the first.
+                    self.release_touch_hover(x, y, input.timestamp_ms, true);
                 }
             } else {
                 self.refresh_pointer_hover(x, y, input.timestamp_ms);
@@ -1883,7 +1907,7 @@ impl ChartEngine {
         }
         self.apply_input_magnet();
         if input.device == InputDevice::Touch {
-            self.finish_touch_release_hover(x, y, input.timestamp_ms);
+            self.finish_touch_release_hover(x, y, input.timestamp_ms, !moved);
         } else {
             self.refresh_pointer_hover(x, y, input.timestamp_ms);
         }
@@ -3481,6 +3505,7 @@ impl ChartEngine {
         self.set_hovered_volume_profile(None);
         self.clear_general_layout_hover();
         self.input.hovered_marker = None;
+        self.input.tapped_marker = None;
         let Some(pane) = self.pane_at_y(y) else {
             self.set_hovered_series(None);
             self.set_hovered_text(None);
