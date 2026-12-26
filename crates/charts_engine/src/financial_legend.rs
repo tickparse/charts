@@ -91,7 +91,9 @@ impl ChartEngine {
                 } else {
                     Vec::new()
                 },
-                tone: snapshot.map_or(FinancialLegendTone::Neutral, snapshot_tone),
+                tone: snapshot.map_or(FinancialLegendTone::Neutral, |snapshot| {
+                    snapshot_tone(self, snapshot)
+                }),
                 visible: primary.visible,
                 settings_available: false,
             });
@@ -272,7 +274,9 @@ fn append_host_rows(
             },
             tone: if descriptor.tone_from_primary {
                 snapshot_for(snapshots, primary_values_series)
-                    .map_or(FinancialLegendTone::Neutral, snapshot_tone)
+                    .map_or(FinancialLegendTone::Neutral, |snapshot| {
+                        snapshot_tone(chart, snapshot)
+                    })
             } else {
                 FinancialLegendTone::Neutral
             },
@@ -340,8 +344,21 @@ fn ohlc_values(
     .collect()
 }
 
-fn snapshot_tone(snapshot: &SeriesValueSnapshot) -> FinancialLegendTone {
-    match (snapshot.open, snapshot.close) {
+/// The tone follows the same comparison as the candle's color.
+fn snapshot_tone(chart: &ChartEngine, snapshot: &SeriesValueSnapshot) -> FinancialLegendTone {
+    let from_previous = chart
+        .series_entry(snapshot.series_id)
+        .is_some_and(|series| {
+            series.kind == crate::SeriesKind::Candlestick
+                && series.candle_color_basis == crate::CandleColorBasis::PreviousClose
+        });
+    let open = snapshot.open.map(|open| {
+        snapshot
+            .previous_value
+            .filter(|_| from_previous)
+            .unwrap_or(open)
+    });
+    match (open, snapshot.close) {
         (Some(open), Some(close)) if close >= open => FinancialLegendTone::Bullish,
         (Some(_), Some(_)) => FinancialLegendTone::Bearish,
         _ => FinancialLegendTone::Neutral,

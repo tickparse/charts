@@ -13602,6 +13602,7 @@ fn ohlc_conflation_keeps_first_open_last_close_and_full_envelope() {
                 low: 8.0,
                 close: 13.0,
                 source_row: 3,
+                first_row: 0,
                 geometry_time: 0
             },
             VisibleOhlc {
@@ -13611,6 +13612,7 @@ fn ohlc_conflation_keeps_first_open_last_close_and_full_envelope() {
                 low: 14.0,
                 close: 16.0,
                 source_row: 7,
+                first_row: 4,
                 geometry_time: 1
             },
         ]
@@ -24215,4 +24217,190 @@ fn hlc_and_high_low_bars_change_only_ticks_and_restore_from_appearance() {
         assert!(restored.apply_financial_series_appearance(0, appearance));
         assert_eq!(rects(&mut restored), expected);
     }
+}
+
+/// Body and border color of each candle, left to right. A candle with no filled body reads as
+/// `None`: it is hollow, or a doji too short to have one.
+fn candle_paints(chart: &mut ChartEngine) -> Vec<(Option<Color>, Color)> {
+    let frame = chart.build_frame();
+    let prims = &frame.panes[0].main;
+    prims
+        .iter()
+        .filter_map(|prim| match prim {
+            Prim::RectFrame {
+                rect: frame, color, ..
+            } => Some((frame, *color)),
+            _ => None,
+        })
+        .map(|(frame, border)| {
+            let body = prims.iter().find_map(|prim| match prim {
+                Prim::Rect { rect, color }
+                    if rect.w > 2 && rect.x > frame.x && rect.x < frame.x + frame.w =>
+                {
+                    Some(*color)
+                }
+                _ => None,
+            });
+            (body.filter(|body| body.a() != 0), border)
+        })
+        .collect()
+}
+
+/// E10.3: the fill follows open versus close; the color can follow the previous close.
+#[test]
+fn hollow_candles_take_fill_from_the_bar_and_color_from_the_previous_close() {
+    let up = Color::parse_css(charts_core::style::DEFAULT_POSITIVE_CSS).unwrap();
+    let down = Color::parse_css(charts_core::style::DEFAULT_NEGATIVE_CSS).unwrap();
+    let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+    // First bar; rising body below the previous close; gap; falling body above the last real
+    // close; doji at that close; doji below it.
+    let nan = f64::NAN;
+    chart
+        .set_series_data(
+            0,
+            &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            &[10.0, 8.0, nan, 14.0, 12.0, 11.0],
+            &[13.0, 10.0, nan, 15.0, 13.0, 12.0],
+            &[9.0, 7.0, nan, 11.0, 11.0, 10.0],
+            &[12.0, 9.0, nan, 12.0, 12.0, 11.0],
+        )
+        .unwrap();
+    chart.time_scale.set_width(800.0);
+    chart.fit_content();
+    assert!(chart.series_apply_options_json(0, r#"{"candle_body":"hollow_bullish"}"#));
+    assert_eq!(chart.candle_body(0), Some(CandleBody::HollowBullish));
+    let hollow = |color| (None, color);
+    let solid = |color: Color| (Some(color), color);
+    assert_eq!(
+        candle_paints(&mut chart),
+        [hollow(up), hollow(up), solid(down), hollow(up), hollow(up)],
+        "by default both follow open versus close"
+    );
+    let tone = |chart: &ChartEngine, slot| {
+        chart.financial_legend(crate::FinancialLegendRequest {
+            logical_index: Some(slot),
+            primary_title: "BTC",
+            show_primary_ohlc: true,
+            primary_values_series: None,
+            leading_series: &[],
+            trailing_series: &[],
+        })[0]
+            .tone
+    };
+    assert_eq!(tone(&chart, 1), crate::FinancialLegendTone::Bullish);
+
+    assert!(chart.series_apply_options_json(0, r#"{"candle_color_basis":"previous_close"}"#));
+    assert_eq!(
+        candle_paints(&mut chart),
+        // Rows: first (no previous), 9<12, 12>9 across the gap, 12>=12, 11<12.
+        [
+            hollow(up),
+            hollow(down),
+            solid(up),
+            hollow(up),
+            hollow(down)
+        ],
+        "fill keeps open versus close while the color follows the previous close"
+    );
+    assert_eq!(tone(&chart, 1), crate::FinancialLegendTone::Bearish);
+    assert_eq!(tone(&chart, 3), crate::FinancialLegendTone::Bullish);
+    // Chrome standing for a bar takes the same color as the bar.
+    let series = chart.series_entry(0).unwrap();
+    assert_eq!(chart.series_bar_color(series, 1, None), down);
+    assert_eq!(chart.series_bar_color(series, 3, None), up);
+
+    // Replay keeps each revealed bar's color.
+    chart.set_replay_clock_micros(Some(2_000_000)).unwrap();
+    assert_eq!(candle_paints(&mut chart), [hollow(up), hollow(down)]);
+    chart.set_replay_clock_micros(None).unwrap();
+
+    let options: serde_json::Value =
+        serde_json::from_str(&chart.series_options_json(0).unwrap()).unwrap();
+    assert_eq!(options["candle_body"], "hollow_bullish");
+    assert_eq!(options["candle_color_basis"], "previous_close");
+    let saved = chart.financial_appearance(0).unwrap();
+    let styled = candle_paints(&mut chart);
+    chart.reset_style_to_defaults();
+    assert!(chart.apply_financial_series_appearance(0, &saved));
+    assert_eq!(
+        candle_paints(&mut chart),
+        styled,
+        "saved appearance restores both"
+    );
+    chart.reset_style_to_defaults();
+    assert_eq!(
+        candle_paints(&mut chart),
+        // The two dojis have no body to fill.
+        [solid(up), solid(up), solid(down), hollow(up), hollow(up)]
+    );
+}
+
+#[test]
+fn zoomed_out_candles_compare_with_the_close_before_their_bucket() {
+    let up = Color::parse_css(charts_core::style::DEFAULT_POSITIVE_CSS).unwrap();
+    let down = Color::parse_css(charts_core::style::DEFAULT_NEGATIVE_CSS).unwrap();
+    // Each bar falls within itself. Closes trend up, but every other one dips below the bar
+    // before it, so only a comparison with the previous bucket reads every later bucket as up.
+    let mut chart = ohlc_chart(SeriesKind::Candlestick, 1);
+    let times = (0..4_000).map(f64::from).collect::<Vec<_>>();
+    let close = (0..4_000)
+        .map(|i| f64::from(i) * 10.0 + if i % 2 == 0 { 15.0 } else { 0.0 })
+        .collect::<Vec<_>>();
+    let open = close
+        .iter()
+        .map(|value| value + 1_000.0)
+        .collect::<Vec<_>>();
+    chart
+        .set_series_data(0, &times, &open, &open, &close, &close)
+        .unwrap();
+    chart.time_scale.set_width(200.0);
+    chart.fit_content();
+    let columns = |chart: &mut ChartEngine| {
+        let mut columns = chart.build_frame().panes[0]
+            .main
+            .iter()
+            .filter_map(|prim| match prim {
+                Prim::Rect { rect, color } => Some((rect.x, *color)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        columns.sort_by_key(|column| column.0);
+        columns
+    };
+    assert!(columns(&mut chart).iter().all(|column| column.1 == down));
+    assert!(chart.series_apply_options_json(0, r#"{"candle_color_basis":"previous_close"}"#));
+    let painted = columns(&mut chart);
+    // Row 0 is far off screen, so every visible bucket has an earlier close.
+    assert!(painted.len() > 100);
+    for (x, color) in painted {
+        assert_eq!(color, up, "column {x}");
+    }
+}
+
+#[test]
+fn heikin_ashi_candles_compare_with_the_previous_projected_close() {
+    let up = Color::parse_css(charts_core::style::DEFAULT_POSITIVE_CSS).unwrap();
+    let down = Color::parse_css(charts_core::style::DEFAULT_NEGATIVE_CSS).unwrap();
+    let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+    // The second close of 12 is above the first raw close (10) and below its projection (15).
+    chart
+        .set_series_data(
+            0,
+            &[1.0, 2.0],
+            &[10.0, 12.0],
+            &[30.0, 12.0],
+            &[10.0, 12.0],
+            &[10.0, 12.0],
+        )
+        .unwrap();
+    chart.time_scale.set_width(800.0);
+    chart.fit_content();
+    assert!(chart.series_apply_options_json(
+        0,
+        r#"{"heikin_ashi":true,"candle_color_basis":"previous_close"}"#
+    ));
+    assert_eq!(
+        candle_paints(&mut chart),
+        [(Some(up), up), (Some(down), down)]
+    );
 }

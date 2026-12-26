@@ -663,10 +663,15 @@ impl ChartEngine {
         );
         let point_colors = self.data.point_colors(rs.id);
         let (hollow_up, hollow_down) = rs.candle_body.hollow_sides();
+        let series = self.series_entry(rs.id);
         let items = visible
             .into_iter()
             .map(|bar| {
-                let rising = bar.close >= bar.open;
+                // The fill follows the bar's own open and close; the color follows the basis.
+                let filled_rising = bar.close >= bar.open;
+                let rising = series.map_or(filled_rising, |series| {
+                    self.candle_color_rising(series, bar.first_row, bar.open, bar.close)
+                });
                 // reference data-item colors (series-bar-colorer.ts Candlestick arm): a per-point
                 // override wins over the series' up/down resolution for its own channel.
                 let point = |channel: PointColorChannel| {
@@ -676,7 +681,7 @@ impl ChartEngine {
                 };
                 // A hollow direction leaves its body unfilled; its color still carries the
                 // candle's frame and wick through the unset-color fallbacks above.
-                let hollow = (rising && hollow_up) || (!rising && hollow_down);
+                let hollow = (filled_rising && hollow_up) || (!filled_rising && hollow_down);
                 CandleItem {
                     x: bar.x_px / hpr,
                     open_y: scale.price_to_coordinate(bar.open, rs.base_value),

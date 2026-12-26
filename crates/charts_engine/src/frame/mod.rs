@@ -1252,7 +1252,7 @@ impl ChartEngine {
                     plot.value_at(row, PlotValueIndex::Close),
                 )
             });
-        let rising = open <= close;
+        let rising = self.candle_color_rising(series, row, open, close);
         let point = |channel| self.data.point_color(series.id, channel, row).map(Color);
         let pick = |up: &Option<String>, down: &Option<String>, fallback: Color| {
             if rising {

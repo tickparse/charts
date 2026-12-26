@@ -869,6 +869,8 @@ impl ChartEngine {
         insert("close_visible", s.close_visible.into());
         insert("thin_bars", s.thin_bars.into());
         insert("heikin_ashi", s.heikin_ashi.into());
+        insert("candle_body", s.candle_body.as_str().into());
+        insert("candle_color_basis", s.candle_color_basis.as_str().into());
         insert("point_markers", s.point_markers.into());
         insert(
             "point_markers_radius",
@@ -1165,6 +1167,16 @@ impl ChartEngine {
                 "heikin_ashi" => {
                     if let Some(v) = value.as_bool() {
                         s.heikin_ashi = v;
+                    }
+                }
+                "candle_body" => {
+                    if let Some(v) = value.as_str().and_then(crate::CandleBody::parse) {
+                        s.candle_body = v;
+                    }
+                }
+                "candle_color_basis" => {
+                    if let Some(v) = value.as_str().and_then(crate::CandleColorBasis::parse) {
+                        s.candle_color_basis = v;
                     }
                 }
                 // Unknown keys are ignored gracefully (reference applyOptions merge semantics).

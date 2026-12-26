@@ -358,6 +358,8 @@ const SERIES_JSON_OPTION_KEYS = [
   "close_visible",
   "thin_bars",
   "heikin_ashi",
+  "candle_body",
+  "candle_color_basis",
 ] as const;
 
 /**

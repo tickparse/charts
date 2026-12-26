@@ -250,6 +250,9 @@ pub(crate) struct VisibleOhlc {
     /// the row itself at normal spacing, the bucket's last row (which owns the close) when
     /// compressed.
     pub(crate) source_row: usize,
+    /// First source row of the bar, which supplied its open. A comparison with the previous close
+    /// looks before this row.
+    pub(crate) first_row: usize,
     /// Geometry-local adjacency key (the reference's conflated-item `time` in the range hit test): the
     /// actual time-point index at normal spacing, the physical pixel bucket when compressed.
     pub(crate) geometry_time: i64,
@@ -305,6 +308,7 @@ pub(crate) fn visible_ohlc_with_values(
                     low: values[2],
                     close: values[3],
                     source_row: row,
+                    first_row: row,
                     geometry_time: plot.index_at(row).expect("visible row index"),
                 })
             })
@@ -338,6 +342,7 @@ pub(crate) fn visible_ohlc_with_values(
                     low: values[2],
                     close: values[3],
                     source_row: row,
+                    first_row: row,
                     geometry_time: bucket,
                 });
             }

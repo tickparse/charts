@@ -167,3 +167,60 @@ test("E10.2 HLC area and histogram columns report their values and survive resto
   expect(result.histogram.full.values).toEqual([null, null, null, null, 100]);
   expect(result.histogram.replay_latest).toEqual([null, null, null, null, 106]);
 });
+
+test("E10.3 hollow candles and previous-close color are series options that survive restoration", async ({ page }, test_info) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const frames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const time = i => 1_700_000_100 + i * 60;
+    // First bar, rising below the previous close, gap, falling above it, and two dojis.
+    const data = [[10, 12], [8, 9], null, [14, 12], [12, 12], [11, 11]].map((bar, i) => bar
+      ? { time: time(i), open: bar[0], high: Math.max(...bar) + 1, low: Math.min(...bar) - 1, close: bar[1] }
+      : { time: time(i) });
+    const host = document.createElement("div");
+    host.style.cssText = "width:360px;height:320px";
+    document.body.append(host);
+    const chart = await create_chart(host, { backend: "canvas2d", autoSize: false });
+    try {
+      let series = chart.add_series("candlestick");
+      series.set_data(data);
+      chart.time_scale().apply_options({ bar_spacing: 40 });
+      // The price axis only shrinks on a full layout, so settle it the same way for every capture.
+      const shot = async () => {
+        chart.resize(361, 320);
+        chart.resize(360, 320);
+        await frames();
+        return chart.take_screenshot().toDataURL("image/png");
+      };
+      const style = options => [options.candle_body, options.candle_color_basis];
+      const defaults = style(series.options());
+      const solid = await shot();
+      series.apply_options({ candle_body: "hollow_bullish" });
+      const hollow = await shot();
+      series.apply_options({ candle_color_basis: "previous_close" });
+      const previous = await shot();
+      series.set_type("bar");
+      series.set_type("candlestick");
+      const saved = series.options();
+      chart.remove_series(series);
+      series = chart.add_series("candlestick", saved);
+      series.set_data(data);
+      chart.time_scale().apply_options({ bar_spacing: 40 });
+      const restored = await shot();
+      return { defaults, saved: style(series.options()), solid, hollow, previous, restored };
+    } finally {
+      chart.remove();
+      host.remove();
+    }
+  });
+  for (const name of ["solid", "hollow", "previous", "restored"]) {
+    await writeFile(test_info.outputPath(`${name}.png`), Buffer.from(result[name].split(",")[1], "base64"));
+  }
+  expect(result.defaults).toEqual(["solid", "open_close"]);
+  expect(result.saved).toEqual(["hollow_bullish", "previous_close"]);
+  expect(result.hollow).not.toBe(result.solid);
+  expect(result.previous).not.toBe(result.hollow);
+  expect(result.restored).toBe(result.previous);
+});

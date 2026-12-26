@@ -2579,6 +2579,16 @@ export interface series_options {
   down_color: string;
   /** Render candlesticks from a bounded Heikin Ashi presentation projection while keeping raw OHLC in data(). */
   heikin_ashi: boolean;
+  /**
+   * Candlestick: which bodies are left unfilled (default `"solid"`). Hollow follows the bar's own
+   * close versus open.
+   */
+  candle_body: "solid" | "hollow" | "hollow_bullish" | "hollow_bearish";
+  /**
+   * Candlestick: what the up or down color compares the close with (default `"open_close"`).
+   * `"previous_close"` uses the last close before the bar, or the open on the first bar.
+   */
+  candle_color_basis: "open_close" | "previous_close";
   /** Candlestick up-bar wick color. Until set, follows `up_color` (reference parity). Pass `""` to
    *  clear a previously-pinned color and go back to following the body color. */
   wick_up_color: string;

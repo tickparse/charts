@@ -185,6 +185,10 @@ both kinds of slot.
 `data_by_index(index, 1)` the first at or after it, both skipping gaps.
 An `hlc_area` snapshot holds `high`, `low` and `close`, with the close also in `value`.
 
+Candlesticks take two options. `candle_body` leaves rising, falling or all bodies hollow, judged
+by the bar's own open and close. `candle_color_basis: "previous_close"` picks the up or down color
+from the previous close instead; the first bar still compares with its open.
+
 The comparison anchor resolves to the last axis time at or before the requested
 time. Each series takes its last value at or before that slot, and reports no
 anchor value if it has none yet.

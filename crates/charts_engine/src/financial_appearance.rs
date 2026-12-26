@@ -86,6 +86,8 @@ pub struct FinancialAppearance {
     pub border_down_color: AppearanceColor,
     pub wick_visible: bool,
     pub border_visible: bool,
+    pub candle_body: crate::CandleBody,
+    pub candle_color_basis: crate::CandleColorBasis,
     pub open_visible: bool,
     pub close_visible: bool,
     pub thin_bars: bool,
@@ -131,6 +133,8 @@ impl Default for FinancialAppearance {
             border_down_color: AppearanceColor::Theme,
             wick_visible: true,
             border_visible: true,
+            candle_body: crate::CandleBody::Solid,
+            candle_color_basis: crate::CandleColorBasis::OpenClose,
             open_visible: true,
             close_visible: true,
             thin_bars: true,
@@ -226,6 +230,8 @@ impl ChartEngine {
             border_down_color: color_provenance(&series.border_down_color),
             wick_visible: series.wick_visible.unwrap_or(true),
             border_visible: series.border_visible.unwrap_or(true),
+            candle_body: series.candle_body,
+            candle_color_basis: series.candle_color_basis,
             open_visible: series.open_visible,
             close_visible: series.close_visible,
             thin_bars: series.thin_bars,
@@ -336,6 +342,8 @@ impl ChartEngine {
         series.border_down_color = appearance.border_down_color.override_value();
         series.wick_visible = Some(appearance.wick_visible);
         series.border_visible = Some(appearance.border_visible);
+        series.candle_body = appearance.candle_body;
+        series.candle_color_basis = appearance.candle_color_basis;
         series.open_visible = appearance.open_visible;
         series.close_visible = appearance.close_visible;
         series.thin_bars = appearance.thin_bars;

@@ -891,6 +891,55 @@ impl CandleBody {
     const fn has_hollow_side(self) -> bool {
         !matches!(self, Self::Solid)
     }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Solid => "solid",
+            Self::Hollow => "hollow",
+            Self::HollowBullish => "hollow_bullish",
+            Self::HollowBearish => "hollow_bearish",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "solid" => Some(Self::Solid),
+            "hollow" => Some(Self::Hollow),
+            "hollow_bullish" => Some(Self::HollowBullish),
+            "hollow_bearish" => Some(Self::HollowBearish),
+            _ => None,
+        }
+    }
+}
+
+/// What a candlestick's color compares its close with (default [`Self::OpenClose`]).
+///
+/// It chooses only the up or down color. The [`CandleBody`] fill always follows the bar's own open
+/// and close, so a candle can be hollow because it closed above its open and still take the down
+/// color because it closed below the previous bar. The first bar has no previous close and compares
+/// with its open; a gap compares with the last close before it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CandleColorBasis {
+    #[default]
+    OpenClose,
+    PreviousClose,
+}
+
+impl CandleColorBasis {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::OpenClose => "open_close",
+            Self::PreviousClose => "previous_close",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "open_close" => Some(Self::OpenClose),
+            "previous_close" => Some(Self::PreviousClose),
+            _ => None,
+        }
+    }
 }
 
 /// One custom series' last-value record (Phase C-c): the plugin's current value for the item
@@ -1358,6 +1407,8 @@ pub struct SeriesEntry {
     pub border_visible: Option<bool>,
     /// Candlestick body presentation; inert for every other series kind.
     pub candle_body: CandleBody,
+    /// Candlestick up or down color rule; inert for every other series kind.
+    pub candle_color_basis: CandleColorBasis,
     pub line_width: Option<f64>,
     /// Area fill gradient colors; `None` = engine defaults. Stored verbatim as CSS strings;
     /// parsed at render time.
@@ -1568,6 +1619,7 @@ impl SeriesEntry {
             wick_visible: None,
             border_visible: None,
             candle_body: CandleBody::Solid,
+            candle_color_basis: CandleColorBasis::OpenClose,
             line_width: None,
             area_top_color: None,
             area_bottom_color: None,
@@ -1674,6 +1726,7 @@ impl SeriesEntry {
         self.wick_visible = defaults.wick_visible;
         self.border_visible = defaults.border_visible;
         self.candle_body = defaults.candle_body;
+        self.candle_color_basis = defaults.candle_color_basis;
         self.line_width = defaults.line_width;
         self.area_top_color = defaults.area_top_color;
         self.area_bottom_color = defaults.area_bottom_color;
@@ -4724,6 +4777,49 @@ impl ChartEngine {
     #[must_use]
     pub fn candle_body(&self, id: SeriesId) -> Option<CandleBody> {
         self.series_entry(id).map(|series| series.candle_body)
+    }
+
+    /// Set what a candlestick series' colors compare the close with ([`CandleColorBasis`]). Inert on
+    /// other kinds; returns false for an unknown or removed id.
+    pub fn set_candle_color_basis(&mut self, id: SeriesId, basis: CandleColorBasis) -> bool {
+        let Some(series) = self.series_entry_mut(id) else {
+            return false;
+        };
+        if series.candle_color_basis == basis {
+            return true;
+        }
+        series.candle_color_basis = basis;
+        self.invalidate_frame_series(id);
+        true
+    }
+
+    /// Current color rule of a live series.
+    #[must_use]
+    pub fn candle_color_basis(&self, id: SeriesId) -> Option<CandleColorBasis> {
+        self.series_entry(id)
+            .map(|series| series.candle_color_basis)
+    }
+
+    /// Whether a candlestick bar takes the up color under its series' [`CandleColorBasis`].
+    /// `first_row` is the first source row of the presented bar.
+    pub(crate) fn candle_color_rising(
+        &self,
+        series: &SeriesEntry,
+        first_row: usize,
+        open: f64,
+        close: f64,
+    ) -> bool {
+        if series.candle_color_basis == CandleColorBasis::PreviousClose {
+            let plot = self.data.plot(series.id);
+            if let Some(row) = plot.last_non_whitespace_row_before(first_row) {
+                let previous = self.heikin_ashi_row(series.id, row).map_or_else(
+                    || plot.value_at(row, charts_core::model::plot_list::PlotValueIndex::Close),
+                    |values| values[3],
+                );
+                return close >= previous;
+            }
+        }
+        close >= open
     }
 
     /// Toggle one typed series-chrome flag without a JSON round trip.
