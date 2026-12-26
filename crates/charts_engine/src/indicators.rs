@@ -2473,9 +2473,9 @@ impl ChartEngine {
             IndicatorKind::Volume { .. } | IndicatorKind::Obv => volume_source.unwrap_or(source),
             _ => source,
         };
-        let output_price_format = self.series_entry(format_source).map(|series| {
-            study_price_format(&kind, series.price_format.clone_declarative())
-        });
+        let output_price_format = self
+            .series_entry(format_source)
+            .map(|series| study_price_format(&kind, series.price_format.clone_declarative()));
         let ma_cycle_index = if is_moving_average_kind(&kind) {
             self.indicators
                 .iter()

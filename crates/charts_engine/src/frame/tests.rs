@@ -21299,10 +21299,7 @@ fn selection_border_positions(chart: &mut ChartEngine) -> Vec<(f32, f32)> {
                 radius,
                 fill,
                 ..
-            } if *fill == ACCENT
-                && (*radius - (4.5 * chart.dpr) as f32).abs()
-                    < 1e-4 =>
-            {
+            } if *fill == ACCENT && (*radius - (4.5 * chart.dpr) as f32).abs() < 1e-4 => {
                 Some((*cx, *cy))
             }
             _ => None,

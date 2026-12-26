@@ -8436,11 +8436,9 @@ impl ChartEngine {
             };
             if appended {
                 for index in self.synced_points_len..tick_times.len() {
-                    let weight = weight_by_time_in_time_zone(
-                        tick_times[index],
-                        tick_times[index - 1],
-                        zone,
-                    ) as u8;
+                    let weight =
+                        weight_by_time_in_time_zone(tick_times[index], tick_times[index - 1], zone)
+                            as u8;
                     self.tick_marks.push_weight(index as i64, weight);
                 }
                 // The first point is inferred from the average cadence across the entire
