@@ -8,13 +8,13 @@
 //!
 //! Resolved sizes: axis-attached text runs at `layout.fontSize` (12 CSS px at the
 //! 12 px default) with the configured family and proportional scaling for larger user fonts;
-//! countdown text runs at 10/12 of the axis size (10 CSS px by default). Opacity is never
+//! countdown text runs at the same size. Opacity is never
 //! reduced to imitate a thinner font.
 
 /// Axis-attached text scale relative to `layout.fontSize`.
 pub(crate) const AXIS_FONT_SCALE: f64 = 1.0;
-/// Countdown text scale relative to `layout.fontSize` (10/12 of the axis size).
-pub(crate) const COUNTDOWN_FONT_SCALE: f64 = 10.0 / 12.0;
+/// Countdown text scale relative to `layout.fontSize`: the timer reads as large as the price.
+pub(crate) const COUNTDOWN_FONT_SCALE: f64 = 1.0;
 
 /// Fallback `layout.fontSize` when the configured value is non-finite or non-positive.
 const DEFAULT_LAYOUT_FONT_SIZE: f64 = 12.0;
@@ -26,7 +26,7 @@ const DEFAULT_LAYOUT_FONT_SIZE: f64 = 12.0;
 pub(crate) struct AxisMetrics {
     /// Resolved axis text size: layout size (12 CSS px by default).
     pub axis: f64,
-    /// Resolved countdown text size: 10/12 of layout (10 CSS px by default).
+    /// Resolved countdown text size: layout size (12 CSS px by default).
     pub countdown: f64,
 }
 
@@ -76,10 +76,16 @@ impl AxisMetrics {
         top + (y - top).clamp(inset, height - inset)
     }
 
-    /// Countdown row height: countdown text plus 2 px padding above and below (14 CSS px by
+    /// Countdown row height: countdown text plus 1 px padding above and below (14 CSS px by
     /// default).
     pub fn countdown_row_height(&self) -> f64 {
-        self.countdown + 2.0 * 2.0
+        self.countdown + 2.0
+    }
+
+    /// How far the countdown text sits above its row's center, toward the price above it
+    /// (1.5 CSS px by default).
+    pub fn countdown_lift(&self) -> f64 {
+        self.axis / 8.0
     }
 
     /// Time-strip height: axis text plus the stable 1 px border slot, 3 px tick allowance, and 3 px
@@ -160,7 +166,7 @@ impl crate::ChartEngine {
         (self.axis_font_size() + 4.0) * 5.0 / 8.0 * f64::from(max_chars)
     }
 
-    /// Resolved countdown text size in CSS px (10 at the default). Hosts measure countdown
+    /// Resolved countdown text size in CSS px (12 at the default). Hosts measure countdown
     /// strings at this size; countdown advances are never derived by shrinking axis-size
     /// measurements.
     pub fn countdown_font_size(&self) -> f64 {
@@ -190,13 +196,13 @@ mod tests {
     fn default_sizes_match_the_compact_spec() {
         let metrics = AxisMetrics::new(12.0);
         assert_eq!(metrics.axis, 12.0);
-        assert_eq!(metrics.countdown, 10.0);
+        assert_eq!(metrics.countdown, 12.0);
         // Price strip chrome keeps its 1 px border slot + 3 tick + 4 + 8 padding. Visible border
         // thickness is a paint token and does not perturb the chart's established layout geometry.
         assert_eq!(AxisMetrics::PRICE_CHROME, 16.0);
         assert_eq!(AxisMetrics::PRICE_TEXT_INSET, 8.0);
         // Price tags: 12 + 2.5 + 2.5. Crosshair price tags add 2 px per side.
-        // Countdown rows: 10 + 2 + 2.
+        // Countdown rows: 12 + 1 + 1.
         assert_eq!(metrics.price_tag_height(), 17.0);
         assert_eq!(metrics.crosshair_price_tag_height(), 21.0);
         assert_eq!(metrics.countdown_row_height(), 14.0);
@@ -218,10 +224,10 @@ mod tests {
     fn larger_fonts_scale_proportionally_and_stay_even() {
         let metrics = AxisMetrics::new(20.0);
         assert_eq!(metrics.axis, 20.0);
-        assert_eq!(metrics.countdown, 20.0 * 10.0 / 12.0);
+        assert_eq!(metrics.countdown, 20.0);
         assert_eq!(metrics.price_tag_height(), 20.0 * 17.0 / 12.0);
         assert_eq!(metrics.crosshair_price_tag_height(), 20.0 * 21.0 / 12.0);
-        assert_eq!(metrics.countdown_row_height(), 20.0 * 10.0 / 12.0 + 4.0);
+        assert_eq!(metrics.countdown_row_height(), 22.0);
         let height = metrics.time_strip_height();
         assert_eq!(height % 2.0, 0.0, "time strip stays even-snapped");
         assert!(height >= metrics.axis + 10.0);
@@ -233,7 +239,7 @@ mod tests {
         for bad in [f64::NAN, f64::INFINITY, 0.0, -3.0] {
             let metrics = AxisMetrics::new(bad);
             assert_eq!(metrics.axis, 12.0);
-            assert_eq!(metrics.countdown, 10.0);
+            assert_eq!(metrics.countdown, 12.0);
             assert_eq!(metrics.time_strip_height(), 22.0);
         }
     }

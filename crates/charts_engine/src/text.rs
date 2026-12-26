@@ -155,11 +155,19 @@ pub(crate) fn measure_duration(language: ChartLanguage, seconds: i64) -> String 
     text
 }
 
-/// The bar-close countdown by remaining magnitude: `mm:ss` below an hour, `hh:mm:ss` below a
-/// day, `Xd Xh` at a day and beyond.
-pub(crate) fn countdown(language: ChartLanguage, remaining: f64) -> String {
+/// The bar-close countdown. Intraday bars count seconds: `mm:ss` below an hour and `hh:mm:ss`
+/// below a day. Daily and longer bars never do: `Xh 0Xm` in their last day. A day or more
+/// remaining reads `Xd Xh`.
+pub(crate) fn countdown(language: ChartLanguage, remaining: f64, interval: f64) -> String {
     let secs = remaining.max(0.0).floor() as u64;
-    if secs < 3600 {
+    if secs < 86400 && interval >= 86400.0 {
+        format!(
+            "{} {}",
+            units::DURATION_HOURS.format(language, &[("value", &(secs / 3600))]),
+            units::DURATION_MINUTES
+                .format(language, &[("value", &format!("{:02}", secs % 3600 / 60))])
+        )
+    } else if secs < 3600 {
         format!("{:02}:{:02}", secs / 60, secs % 60)
     } else if secs < 86400 {
         format!(
@@ -463,11 +471,11 @@ mod tests {
         assert_eq!(measure_duration(ChartLanguage::English, 90_061), "1d 1h");
         assert_eq!(measure_duration(ChartLanguage::Russian, 90_061), "1д 1ч");
         assert_eq!(measure_duration(ChartLanguage::Russian, 0), "0с");
-        assert_eq!(countdown(ChartLanguage::English, 91_800.0), "1d 1h");
-        assert_eq!(countdown(ChartLanguage::Russian, 91_800.0), "1д 1ч");
-        assert_eq!(countdown(ChartLanguage::Russian, 59.0), "00:59");
-        assert_eq!(countdown(ChartLanguage::English, 1e12), "9999d+");
-        assert_eq!(countdown(ChartLanguage::Russian, 1e12), "9999д+");
+        assert_eq!(countdown(ChartLanguage::English, 91_800.0, 3600.0), "1d 1h");
+        assert_eq!(countdown(ChartLanguage::Russian, 91_800.0, 3600.0), "1д 1ч");
+        assert_eq!(countdown(ChartLanguage::Russian, 59.0, 3600.0), "00:59");
+        assert_eq!(countdown(ChartLanguage::English, 1e12, 3600.0), "9999d+");
+        assert_eq!(countdown(ChartLanguage::Russian, 1e12, 3600.0), "9999д+");
     }
 
     #[test]

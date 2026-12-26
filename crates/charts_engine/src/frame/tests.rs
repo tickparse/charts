@@ -19189,7 +19189,10 @@ fn countdown_interval_is_the_median_of_recent_deltas() {
 
 #[test]
 fn countdown_format_covers_all_three_ranges() {
-    let fmt = |remaining: f64| crate::text::countdown(crate::ChartLanguage::English, remaining);
+    let countdown = |remaining: f64, interval: f64| {
+        crate::text::countdown(crate::ChartLanguage::English, remaining, interval)
+    };
+    let fmt = |remaining: f64| countdown(remaining, 3600.0);
     // < 1h: zero-padded mm:ss (floored to whole seconds, clamped at zero).
     assert_eq!(fmt(50.0), "00:50");
     assert_eq!(fmt(59.9), "00:59");
@@ -19204,6 +19207,14 @@ fn countdown_format_covers_all_three_ranges() {
     assert_eq!(fmt(86400.0), "1d 0h");
     assert_eq!(fmt(2.0 * 86400.0 + 5.0 * 3600.0 + 120.0), "2d 5h");
     assert_eq!(fmt(10_000.0 * 86400.0), "9999d+");
+    // Daily and longer bars never count seconds.
+    assert_eq!(countdown(86399.0, 86400.0), "23h 59m");
+    assert_eq!(
+        countdown(5.0 * 3600.0 + 12.0 * 60.0 + 9.0, 86400.0),
+        "5h 12m"
+    );
+    assert_eq!(countdown(50.0, 7.0 * 86400.0), "0h 00m");
+    assert_eq!(countdown(2.0 * 86400.0, 7.0 * 86400.0), "2d 0h");
 }
 
 /// One line series on 60s bars ending at t=240, close 12.5; the host clock pins the countdown.
@@ -19361,12 +19372,12 @@ fn last_value_cluster_rows_toggle_independently() {
     assert!((cd_x - price_x).abs() < 1e-9, "same left edge");
     assert!((cd_w - price_w).abs() < 1e-9, "same width");
     assert_eq!(chip_h, price_h);
-    // Shared metrics: 12px price text with 2.5px padding per side; 10px countdown text with
-    // 2px padding per side, so the countdown reads as secondary information.
+    // Shared metrics: 12px price text with 2.5px padding per side; 12px countdown text with
+    // 1px padding per side, so the timer reads as large as the price it belongs to.
     assert_eq!(price_h, 17.0);
-    assert_eq!(cd_h, 10.0 + 2.0 * 2.0);
+    assert_eq!(cd_h, 12.0 + 2.0);
     assert_eq!(price.font_scale, 1.0);
-    assert_eq!(countdown.font_scale, 10.0 / 12.0);
+    assert_eq!(countdown.font_scale, 1.0);
     // This mid-blue live background selects white. The countdown keeps that RGB but may not dim
     // below 3:1: white reaches only 3.1:1 here, so the countdown stays opaque.
     assert_eq!(chip.color, LIVE_TEXT);
@@ -19897,14 +19908,9 @@ fn compact_axis_fixture_strips_and_tags_share_metrics_across_dpr() {
         "axis label geometry is CSS-px: DPR must not move it"
     );
 
-    // Every axis-attached glyph runs at layout.fontSize; countdown at 10/12.
+    // Every axis-attached glyph, the countdown included, runs at layout.fontSize.
     for label in &labels_dpr1 {
-        let expected = if label.text == "00:50" {
-            10.0 / 12.0
-        } else {
-            1.0
-        };
-        assert_eq!(label.font_scale, expected, "scale for {:?}", label.text);
+        assert_eq!(label.font_scale, 1.0, "scale for {:?}", label.text);
     }
     // Boxed price-side tags share one horizontal chrome: 16px around the measured advance.
     // Ordinary tags are 17px high; only the transient crosshair Y tag is 21px.

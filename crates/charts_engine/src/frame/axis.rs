@@ -1,7 +1,7 @@
 //! Axis frame production: price/time labels, widths, marker/price-line/crosshair labels.
 //!
 //! All sizes come from the shared [`AxisMetrics`](crate::axis_metrics::AxisMetrics): axis text
-//! at `layout.fontSize`, countdown text at 10/12, price chrome of 16 CSS px around
+//! and countdown text at `layout.fontSize`, price chrome of 16 CSS px around
 //! measured text, and an even-snapped time strip. Hosts measure axis strings at the axis size
 //! (`measure`) and countdown strings at the countdown size (`countdown_measure`), each with
 //! matching weight — advances are never derived by shrinking another size's measurement.
@@ -122,9 +122,11 @@ pub(crate) fn median_bar_interval(times: &[i64]) -> Option<f64> {
     })
 }
 
-fn countdown_layout_key(remaining: f64) -> usize {
+fn countdown_layout_key(remaining: f64, interval: f64) -> usize {
     let secs = remaining.max(0.0).floor() as u64;
-    if secs < 3600 {
+    if secs < 86400 && interval >= 86400.0 {
+        if secs / 3600 < 10 { 4 } else { 5 }
+    } else if secs < 3600 {
         1
     } else if secs < 86400 {
         2
@@ -1836,16 +1838,7 @@ impl ChartEngine {
             .labels
             .iter()
             .filter(|label| label.align == wanted_align)
-            .map(|label| {
-                // Advances are true host measurements at the rendered size: axis strings at
-                // the axis size (with matching weight), countdown strings at the countdown
-                // size. No shrink factors.
-                if label.font_scale == COUNTDOWN_FONT_SCALE {
-                    countdown_text_width(&label.text, &countdown_measure) + label.measure_extra
-                } else {
-                    measure(&label.text, label.bold) + label.measure_extra
-                }
-            })
+            .map(|label| measure(&label.text, label.bold) + label.measure_extra)
             .fold(0.0_f64, f64::max);
         // reference optimalWidth reserves room for the crosshair label via a STATIC worst-case
         // sample (never the live label): the top/bottom prices snapped outward with a
@@ -2446,8 +2439,8 @@ impl ChartEngine {
         };
         let metrics = self.axis_metrics();
         let row_height = metrics.price_tag_height();
-        // Countdown row: 10px secondary text with the shared 2px vertical padding, keeping the
-        // cluster compact without competing with the price.
+        // Countdown row: dimmed text at the price size with 1px vertical padding, keeping the
+        // two-row block compact.
         let countdown_row_height = metrics.countdown_row_height();
         let mut groups: Vec<(usize, PriceScaleTarget, Vec<LastValueLabel>)> = Vec::new();
         for (pi, pane) in self.panes.iter().enumerate() {
@@ -3025,7 +3018,13 @@ impl ChartEngine {
             labels.push(AxisLabel {
                 text: countdown.clone(),
                 x: text_x,
-                y: countdown_y + countdown_height / 2.0,
+                // Under a price row the timer sits close to the price, not centered in its row.
+                y: countdown_y + countdown_height / 2.0
+                    - if standalone {
+                        0.0
+                    } else {
+                        self.axis_metrics().countdown_lift()
+                    },
                 color: countdown_text_color,
                 align: text_align,
                 midpoint: AxisTextMidpoint::Label,
@@ -3033,7 +3032,8 @@ impl ChartEngine {
                 bold: false,
                 background: Some((inner_x, countdown_y, inner_w, countdown_height, fill)),
                 background_corners: corners,
-                measure_extra: 0.0,
+                // The strip reserves the digit-stable width, so ticking never resizes it.
+                measure_extra: countdown_w - measure(countdown, false),
                 // Attached to the price chip above (shared edge, no rounding gap) — the
                 // group id is the series id, so the attach never chains into another series'
                 // cluster on the same strip.
@@ -3066,7 +3066,7 @@ impl ChartEngine {
     /// inter-bar deltas of the series' own bar times (fallback: the last delta). `None` (the row
     /// hides) with fewer than two bars, no installed host clock (`now_override`), or while the
     /// market is not trading (`set_bar_countdown_active(false)`).
-    fn series_countdown_remaining_at(&self, id: SeriesId, now: f64) -> Option<f64> {
+    fn series_countdown_remaining_at(&self, id: SeriesId, now: f64) -> Option<(f64, f64)> {
         if !self.bar_countdown_active || self.sequence_points().is_some() {
             return None;
         }
@@ -3081,14 +3081,15 @@ impl ChartEngine {
         let last_time = *tail_times.last()?;
         let elapsed = now - last_time as f64;
         if elapsed < interval {
-            return Some((interval - elapsed).max(0.0));
+            return Some(((interval - elapsed).max(0.0), interval));
         }
         let phase = elapsed.rem_euclid(interval);
-        Some(if phase == 0.0 {
+        let remaining = if phase == 0.0 {
             interval
         } else {
             interval - phase
-        })
+        };
+        Some((remaining, interval))
     }
 
     pub(crate) fn series_countdown_layout_key_at(
@@ -3096,13 +3097,13 @@ impl ChartEngine {
         id: SeriesId,
         now: Option<f64>,
     ) -> Option<usize> {
-        let remaining = self.series_countdown_remaining_at(id, now?)?;
-        Some(countdown_layout_key(remaining))
+        let (remaining, interval) = self.series_countdown_remaining_at(id, now?)?;
+        Some(countdown_layout_key(remaining, interval))
     }
 
     pub(crate) fn series_countdown_text(&self, id: SeriesId) -> Option<String> {
-        let remaining = self.series_countdown_remaining_at(id, self.now_override?)?;
-        Some(crate::text::countdown(self.language, remaining))
+        let (remaining, interval) = self.series_countdown_remaining_at(id, self.now_override?)?;
+        Some(crate::text::countdown(self.language, remaining, interval))
     }
 
     pub(super) fn append_crosshair_labels<F>(&self, labels: &mut Vec<AxisLabel>, measure: &F)

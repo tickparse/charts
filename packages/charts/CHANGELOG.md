@@ -54,6 +54,11 @@ Rust hosts that pin a repository revision: public structs gained fields (includi
 `ValidationError`), so struct literals and exhaustive matches need updating. Series with a bar offset
 are now read at the slot where they are drawn.
 
+### Changed
+
+- The bar countdown uses the axis text size and sits closer to the price. Daily and longer bars show
+  hours and minutes instead of seconds.
+
 ### Added
 
 - 22 built-in studies, from RSI and MACD to Ichimoku and Keltner channels, with a catalog, parameter

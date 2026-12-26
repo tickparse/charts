@@ -1005,18 +1005,20 @@ dense plot-outward order, measured width, and gesture state. Layout reserves the
 strips on each side while keeping every pane and the shared time scale aligned. Axis ticks,
 last-value and crosshair labels, primitives, coordinates, and gestures resolve through the exact
 owning scale. Width negotiation measures every axis-side row in a live-value cluster, including the
-scaled countdown row; the pane-side title chip is fitted to the available pane instead of inflating
+countdown row; the pane-side title chip is fitted to the available pane instead of inflating
 the strip. The countdown row exists only while the host has pinned a clock and the market is trading;
 a host reports a closed session with `set_bar_countdown_active(false)`, which hides every countdown row
 without changing any series' `countdown_visible` preference. The horizontal grid uses only the innermost visible populated scale, preferring the right
 side when equal orders meet. Hidden and empty named scales retain state without consuming layout or
 receiving labels and input.
 
-The engine uses `layout.fontSize` for axis text (12 CSS px by default) and 10/12 of it for
-countdowns. Hosts measure both at the painted size and weight. Price tags and crosshair price
+The engine uses `layout.fontSize` for axis and countdown text (12 CSS px by default). Hosts
+measure both at the painted size and weight. Price tags and crosshair price
 tags scale with the font, starting at 17 and 21 px respectively. The crosshair tag and alert
 button stay aligned at pane edges. Moving them inward preserves the line and price at the
-snapped coordinate. Countdown rows add 2 px above and below their text (14 px by default).
+snapped coordinate. Countdown rows add 1 px above and below their text (14 px by default), and
+under a price row the timer sits 1.5 px higher so it reads with the price. Intraday bars count
+seconds (`mm:ss`, then `hh:mm:ss`); daily and longer bars show `Xd Xh`, then `Xh 0Xm`.
 The price strip reserves a 1 px border slot, a 3 px tick, 4 px inner padding and 8 px outer padding.
 The time strip adds a 1 px border slot, 3 px tick and 3 px vertical padding per side, rounded
 up to an even height (22 px by default). Time tags use 6 px horizontal padding per side.
