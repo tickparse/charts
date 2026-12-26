@@ -2198,10 +2198,10 @@ impl ChartEngine {
         out: &mut Vec<Prim>,
     ) {
         const ANCHOR_RADIUS: f64 = 3.0;
-        const ANCHOR_BORDER_WIDTH: f64 = 2.0;
+        const ANCHOR_BORDER_WIDTH: f64 = 1.5;
         const ANCHOR_BORDER: Color = ACCENT;
-        // The same solid 2 px ring as drawing handles, rounded to whole device pixels.
-        let border = (ANCHOR_BORDER_WIDTH * vpr).round().max(1.0);
+        // Anti-aliased discs keep the fractional ring at every DPR; rounding would thicken it.
+        let border = ANCHOR_BORDER_WIDTH * vpr;
         let pane = &self.panes[pane_index];
         let anchor_fill = || {
             let fallback = charts_core::style::DEFAULT_SURFACE_PRIMARY_RGB;

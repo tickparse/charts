@@ -1110,9 +1110,8 @@ pub struct SeriesValueSnapshot {
     pub formatted_previous_value: Option<String>,
 }
 
-// the public reference keeps selected plots visibly studded with compact handles. Sample densely enough
-// that a normal-width pane shows dozens of anchors, while retaining a strict per-selection bound.
-const SELECTION_ANCHOR_SPACING_CSS: f64 = 24.0;
+// Selected plots carry sparse compact handles, with a strict per-selection bound.
+const SELECTION_ANCHOR_SPACING_CSS: f64 = 120.0;
 const MAX_SELECTION_ANCHORS: usize = 128;
 // A selection group is host-authored interaction metadata, not an open-ended data store. Keep the
 // retained member snapshots strictly bounded even if a hostile adapter supplies arbitrary ids.

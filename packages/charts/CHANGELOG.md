@@ -62,6 +62,8 @@ are now read at the slot where they are drawn.
 - New indicator panes open at half the main pane height instead of 0.15 of it.
 - Indicator axes show their own numbers: volume and OBV as K/M/B, RSI and other oscillators with two
   decimals, MACD and ATR with at least two, instead of copying the price format.
+- Selection anchors are smaller and sparser: 9 px across, about 120 px apart.
+
 ### Added
 
 - 22 built-in studies, from RSI and MACD to Ichimoku and Keltner channels, with a catalog, parameter
