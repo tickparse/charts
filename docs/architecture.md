@@ -1110,6 +1110,11 @@ decides whether a primitive cursor wins against active presses, chart tools, and
 the browser applies the callback's CSS cursor only when the controller selects it, writes the
 cursor only when it changes, and repaints after input only while `frame_pending()` reports a
 stale prepared frame, so identical hover samples do no frame work.
+Series markers with a non-empty `id` take part in the same arbitration on their shape or text, and
+paint and hit testing share one placement walk, so a marker is hit where it is drawn. A marker hit
+is a hover of its series; `ChartEngine::hovered_marker_id` names the marker, which browser hosts
+read as `hovered_object_id`. A finger press on a financial pane clears hover, so touch taps report no
+marker. Bar replay hides markers dated after the replay clock.
 Input repaints stay synchronous per event: browsers already deliver continuous pointer, touch,
 and wheel events at most once per display frame, and a synchronous render keeps layout-derived
 queries (pane geometry, coordinate conversion) current for the next event. Worker kinetic scroll

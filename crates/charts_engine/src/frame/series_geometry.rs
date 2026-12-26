@@ -4,6 +4,15 @@
 use super::*;
 use charts_core::TimePointIndex;
 
+/// Media-space placement of one drawable series marker.
+struct MarkerPlacement<'a> {
+    marker: &'a crate::Marker,
+    x: f64,
+    y: f64,
+    text_y: f64,
+    size: f64,
+}
+
 /// The two-triangle/shaft arrow shared by ordinary series markers and structural swings.
 fn push_marker_arrow(
     out: &mut Vec<Prim>,
@@ -1638,14 +1647,14 @@ impl ChartEngine {
         }
     }
 
-    pub(super) fn build_series_markers_frame(
-        &self,
+    /// Visit a series' drawable markers in paint order. Painting and hit testing share this so a
+    /// marker is always hit where it is drawn.
+    fn for_each_series_marker<'a>(
+        &'a self,
         series_id: SeriesId,
         from: i64,
         to: i64,
-        hpr: f64,
-        vpr: f64,
-        out: &mut Vec<Prim>,
+        mut visit: impl FnMut(MarkerPlacement<'a>),
     ) {
         let Some(series) = self
             .series
@@ -1672,13 +1681,15 @@ impl ChartEngine {
         let envelope = marker_envelope_size(spacing);
         let shape_margin = marker_margin(spacing);
         let font_size = self.options.get().layout.font_size;
-        let font_family = self.options.get().layout.font_family.clone();
-        let correction = (hpr.floor() as i64).rem_euclid(2) as f64 * 0.5;
         let mut previous_index = None;
         let mut above_offset = shape_margin;
         let mut below_offset = shape_margin;
 
         for marker in &series.markers {
+            // Replay must not snap a later marker onto the last revealed bar.
+            if !self.replay_time_is_visible(marker.time) {
+                continue;
+            }
             let Some(candidate) = self.time_to_index(marker.time as f64, true) else {
                 continue;
             };
@@ -1771,8 +1782,70 @@ impl ChartEngine {
                     (y, y + half_size + shape_margin + font_size * 0.6)
                 }
             };
-            let x = (self.time_scale.index_to_coordinate(index) * hpr).round() + correction;
-            let x = x as f32;
+            visit(MarkerPlacement {
+                marker,
+                x: self.time_scale.index_to_coordinate(index),
+                y,
+                text_y,
+                size,
+            });
+        }
+    }
+
+    /// The `id` of the topmost identified marker of a series whose shape or text covers the point.
+    pub(crate) fn series_marker_at(&self, series_id: SeriesId, x: f64, y: f64) -> Option<&str> {
+        let series = self.series_entry(series_id)?;
+        if series.markers.iter().all(|marker| marker.id.is_empty()) {
+            return None;
+        }
+        let (from, to) = self.visible_range_for_frame()?;
+        let font_size = self.options.get().layout.font_size;
+        let font_family = &self.options.get().layout.font_family;
+        let mut topmost = None;
+        self.for_each_series_marker(series_id, from, to, |placement| {
+            let (dx, dy) = (x - placement.x, y - placement.y);
+            let half = |ratio| marker_shape_size(placement.size, ratio) * 0.5;
+            let in_shape = match placement.marker.shape {
+                crate::marker_shape::SQUARE => dx.abs().max(dy.abs()) <= half(0.7),
+                crate::marker_shape::ARROW_UP | crate::marker_shape::ARROW_DOWN => {
+                    dx.abs().max(dy.abs()) <= half(1.0)
+                }
+                _ => dx.hypot(dy) <= half(0.8) + 2.0,
+            };
+            let text = &placement.marker.text;
+            let in_text = !text.is_empty()
+                && (y - placement.text_y).abs() <= font_size * 0.5
+                && dx.abs()
+                    <= self.measure_text_run(text, font_size, font_family, 400, false) * 0.5;
+            if in_shape || in_text {
+                // Later markers paint over earlier ones, including ones without an id.
+                topmost = Some(placement.marker.id.as_str());
+            }
+        });
+        topmost.filter(|id| !id.is_empty())
+    }
+
+    pub(super) fn build_series_markers_frame(
+        &self,
+        series_id: SeriesId,
+        from: i64,
+        to: i64,
+        hpr: f64,
+        vpr: f64,
+        out: &mut Vec<Prim>,
+    ) {
+        let font_size = self.options.get().layout.font_size;
+        let font_family = &self.options.get().layout.font_family;
+        let correction = (hpr.floor() as i64).rem_euclid(2) as f64 * 0.5;
+        self.for_each_series_marker(series_id, from, to, |placement| {
+            let MarkerPlacement {
+                marker,
+                x,
+                y,
+                text_y,
+                size,
+            } = placement;
+            let x = ((x * hpr).round() + correction) as f32;
             let y = (y * vpr) as f32;
             match marker.shape {
                 crate::marker_shape::SQUARE => {
@@ -1818,7 +1891,7 @@ impl ChartEngine {
                     italic: false,
                 });
             }
-        }
+        });
     }
 
     /// The live price line's horizontal span in bitmap px. A full line crosses the pane; a

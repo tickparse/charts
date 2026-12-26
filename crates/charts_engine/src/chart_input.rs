@@ -583,6 +583,8 @@ pub(crate) struct InputController {
     /// reticle by the finger's delta from this base instead of jumping to the finger.
     touch_reticle_base: Option<(f64, f64)>,
     hover: ChartHover,
+    /// Object id of the series marker that won the last arbitration.
+    hovered_marker: Option<String>,
     /// Device of the newest pointer sample; touch placement paints the drawing reticle.
     device: InputDevice,
     /// The pointer crosshair was published to linked charts, so leaving must clear it there.
@@ -766,6 +768,13 @@ impl ChartEngine {
     /// The current hover winner at the controller's hover point.
     pub fn input_hover(&self) -> ChartHover {
         self.input.hover
+    }
+
+    /// The `id` of the series marker under the pointer, while its series holds the hover.
+    pub fn hovered_marker_id(&self) -> Option<&str> {
+        matches!(self.input.hover, ChartHover::Series(_))
+            .then_some(self.input.hovered_marker.as_deref())
+            .flatten()
     }
 
     /// Re-run hover arbitration at `(x, y)` with the host's best primitive hit there. Hosts with
@@ -3419,6 +3428,7 @@ impl ChartEngine {
     ) -> ChartHover {
         self.set_hovered_volume_profile(None);
         self.clear_general_layout_hover();
+        self.input.hovered_marker = None;
         let Some(pane) = self.pane_at_y(y) else {
             self.set_hovered_series(None);
             self.set_hovered_text(None);
@@ -3434,6 +3444,9 @@ impl ChartEngine {
             self.set_hovered_drawing(None);
             return ChartHover::HostPrimitive(hit);
         }
+        if let Some(hover) = self.marker_layer_hover(pane, x, y, crate::marker_z_order::TOP) {
+            return hover;
+        }
         if let Some((id, cursor)) = self.update_drawing_hover(x, y) {
             self.clear_general_hover();
             self.set_hovered_series(None);
@@ -3445,6 +3458,11 @@ impl ChartEngine {
             self.set_hovered_series(None);
             self.set_hovered_volume_profile(Some(id));
             return ChartHover::VolumeProfile(id);
+        }
+        if let Some(hover) =
+            self.marker_layer_hover(pane, x, y, crate::marker_z_order::ABOVE_SERIES)
+        {
+            return hover;
         }
         let mut best: Option<SeriesHit> = None;
         for index in (0..self.series_order.len()).rev() {
@@ -3469,6 +3487,12 @@ impl ChartEngine {
                 .is_none_or(|series| series.pane_index != pane)
             {
                 continue;
+            }
+            // Normal markers paint over their own series and everything below it.
+            if best.is_none() && self.marker_hover(id, x, y, crate::marker_z_order::NORMAL) {
+                self.clear_general_hover();
+                self.set_hovered_series(Some(id));
+                return ChartHover::Series(id);
             }
             let Some(candidate) = self.hit_test_one_series(id, x, y) else {
                 continue;
@@ -3503,6 +3527,46 @@ impl ChartEngine {
         }
         self.set_hovered_series(None);
         ChartHover::None
+    }
+
+    /// The topmost identified marker in the `z_order` layer of a pane takes the hover.
+    fn marker_layer_hover(
+        &mut self,
+        pane: usize,
+        x: f64,
+        y: f64,
+        z_order: u8,
+    ) -> Option<ChartHover> {
+        for index in (0..self.series_order.len()).rev() {
+            let id = self.series_order[index];
+            if self
+                .series_entry(id)
+                .is_some_and(|series| series.pane_index == pane)
+                && self.marker_hover(id, x, y, z_order)
+            {
+                self.clear_general_hover();
+                self.set_hovered_series(Some(id));
+                self.set_hovered_text(None);
+                self.set_hovered_drawing(None);
+                return Some(ChartHover::Series(id));
+            }
+        }
+        None
+    }
+
+    fn marker_hover(&mut self, id: SeriesId, x: f64, y: f64, z_order: u8) -> bool {
+        if self
+            .series_entry(id)
+            .is_none_or(|series| series.markers_z_order != z_order)
+        {
+            return false;
+        }
+        let hit = self.series_marker_at(id, x, y).map(str::to_owned);
+        let found = hit.is_some();
+        if found {
+            self.input.hovered_marker = hit;
+        }
+        found
     }
 
     /// Crosshair and hover promotion for a pointer position. Over axis strips or a separator the

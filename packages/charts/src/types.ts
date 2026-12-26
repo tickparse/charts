@@ -1858,8 +1858,8 @@ export interface mouse_event_params {
   /** Exact engine-owned hit for an axis-free layout item. */
   layout_hit: layout_hit | null;
   /**
-   * The `external_id` a primitive's `hit_test` reported for the hovered object (reference
-   * `MouseEventParams.hoveredObjectId`), or `null` when no primitive is hit.
+   * The id of the hovered object (reference `MouseEventParams.hoveredObjectId`): the
+   * `external_id` a primitive's `hit_test` reported, or a series marker's `id`. `null` otherwise.
    */
   hovered_object_id: string | null;
 }

@@ -9,7 +9,7 @@ This plan complements the closed general-chart program ([plan.md](plan.md)) and 
 
 ## Status at a glance
 
-Updated 2026-12-26. Start at **E10.4** for bar markers and host overlays.
+Updated 2026-12-26. Start at **E10.5** for the host event lane.
 
 ### Maintainer decisions recorded
 
@@ -351,7 +351,7 @@ Not checked: a real screen reader, WebGPU and GPUI drawing captures, and hardwar
 | E10.1 | Complete | HLC and high-low bars need no new type: `open_visible` and `close_visible` cover both. Engine and Chromium fixtures show that only the ticks change: price scale, crosshair values, legend and replay stay on the OHLC data, and type changes and re-adding from `options()` keep the choice. Fixed one gap: the saved Rust `FinancialAppearance` dropped `close_visible`, so reapplying it restored close ticks. |
 | E10.2 | Complete | `hlc_area` and histogram columns need no new type. Chromium fixtures show scale, replay, style changes and re-adding from `options()` work. Fixed two gaps: an HLC area reported only its close to snapshots and legends, and re-adding any series from `options()` pinned an unset `baseline_value` at 0. An HLC area is a separate series schema, so `set_type()` cannot convert to or from it. |
 | E10.3 | Complete | Added two candlestick options, both off by default: `candle_body` (hollow styles were Rust-only) and `candle_color_basis` (`open_close` or `previous_close`). Fill follows open versus close; color, price chrome and legend tone follow the basis. Per-point colors could not stand in: they ignore theme changes and appended bars and leave the legend tone unchanged. Engine and Chromium fixtures cover first bars, dojis, gaps, zoomed-out buckets, Heikin Ashi, replay and restoration. Volume colors still follow open versus close. |
-| E10.4 | Pending | Compare bar markers with host overlays. Document whether a separate time-axis lane is needed. |
+| E10.4 | Complete | Bar markers suit price annotations. Fixed two marker gaps: an `id` was never reported on hover or click, and replay drew a future marker on the last revealed bar. A touch tap still reports no marker id, because the controller clears hover for finger presses; that predates E10.4 and is unchanged. Host event markers need a time-axis lane: the Chromium probe showed that events listed after a later-dated one are dropped, events under 8 px apart collapse with no way to reach the hidden ones, events outside the data draw on the first or last bar, labels clip at the pane edges, a full-height column takes the hit, and no accessible text names them. |
 | E10.5 | Pending | If E10.4 demonstrates a gap, implement event placement, stable IDs and collision handling with accessible interaction. Otherwise close with the prototype evidence. |
 
 **Acceptance criteria**

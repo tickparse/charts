@@ -118,7 +118,8 @@ test("E10.2 HLC area and histogram columns report their values and survive resto
       document.body.append(host);
       const chart = await create_chart(host, { backend: "canvas2d", autoSize: false });
       try {
-        let series = chart.add_series(kind);
+        // A ticking countdown would make captures differ.
+        let series = chart.add_series(kind, { countdown_visible: false });
         series.set_data(mode.data);
         chart.time_scale().fit_content();
         await frames();
@@ -184,7 +185,8 @@ test("E10.3 hollow candles and previous-close color are series options that surv
     document.body.append(host);
     const chart = await create_chart(host, { backend: "canvas2d", autoSize: false });
     try {
-      let series = chart.add_series("candlestick");
+      // A ticking countdown would make captures differ.
+      let series = chart.add_series("candlestick", { countdown_visible: false });
       series.set_data(data);
       chart.time_scale().apply_options({ bar_spacing: 40 });
       // The price axis only shrinks on a full layout, so settle it the same way for every capture.
@@ -223,4 +225,39 @@ test("E10.3 hollow candles and previous-close color are series options that surv
   expect(result.hollow).not.toBe(result.solid);
   expect(result.previous).not.toBe(result.hollow);
   expect(result.restored).toBe(result.previous);
+});
+
+test("E10.4 series marker ids are reported on real pointer hover and click", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
+  await wait_for_chart(page);
+  const x = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const time = i => 1_700_000_100 + i * 60;
+    const host = document.createElement("div");
+    host.style.cssText = "position:fixed;left:0;top:0;width:360px;height:320px;z-index:2147483647";
+    document.body.append(host);
+    const chart = await create_chart(host, { backend: "canvas2d", autoSize: false });
+    const series = chart.add_series("candlestick");
+    series.set_data(Array.from({ length: 20 }, (_, i) => ({ time: time(i), open: 10, high: 14, low: 8, close: 11 })));
+    chart.time_scale().fit_content();
+    series.set_markers([{ time: time(10), position: "aboveBar", id: "news", text: "Earnings" }]);
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    window.marker_reports = { hover: null, clicks: [] };
+    chart.subscribe_crosshair_move(params => { window.marker_reports.hover = params.hovered_object_id; });
+    chart.subscribe_click(params => { window.marker_reports.clicks.push(params.hovered_object_id); });
+    return chart.time_scale().time_to_coordinate(time(10));
+  });
+  const report = () => page.evaluate(() => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(window.marker_reports)))));
+  const hits = [];
+  for (let y = 4; y < 280; y += 4) {
+    await page.mouse.move(x, y);
+    if ((await report()).hover === "news") hits.push(y);
+  }
+  // The shape and the text above it report the id; the bar and empty plot do not.
+  expect(hits.length).toBeGreaterThan(2);
+  expect(hits.length).toBeLessThan(12);
+  await page.mouse.click(x, hits.at(-1));
+  await page.mouse.move(x + 80, hits.at(-1));
+  expect(await report()).toEqual({ hover: null, clicks: ["news"] });
 });

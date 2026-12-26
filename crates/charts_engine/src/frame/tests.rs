@@ -24404,3 +24404,106 @@ fn heikin_ashi_candles_compare_with_the_previous_projected_close() {
         [(Some(up), up), (Some(down), down)]
     );
 }
+
+/// E10.4: a marker with an id is reported by hover on its shape or its text.
+#[test]
+fn series_markers_with_ids_report_hover_on_shape_and_text() {
+    let mut chart = ohlc_chart(SeriesKind::Candlestick, 8);
+    let color = Color::rgb(222, 17, 99);
+    let marker = |id: &str, text: &str| crate::Marker {
+        id: id.to_string(),
+        ..reference_marker(3, crate::marker_pos::ABOVE, color, text)
+    };
+    chart.set_series_markers(0, vec![marker("news", "Earnings")]);
+    let frame = chart.build_frame();
+    let (x, y) = frame.panes[0]
+        .main
+        .iter()
+        .find_map(|prim| match prim {
+            Prim::Circle { cx, cy, fill, .. } if *fill == color => {
+                Some((f64::from(*cx), f64::from(*cy)))
+            }
+            _ => None,
+        })
+        .expect("marker circle");
+    let text_y = frame.panes[0]
+        .main
+        .iter()
+        .find_map(|prim| match prim {
+            Prim::Text { y, text, .. } if text == "Earnings" => Some(f64::from(*y)),
+            _ => None,
+        })
+        .expect("marker text");
+
+    for (at_x, at_y) in [(x, y), (x + 20.0, text_y)] {
+        assert_eq!(
+            chart.resolve_pointer_hover(at_x, at_y, None),
+            crate::ChartHover::Series(0)
+        );
+        assert_eq!(chart.hovered_marker_id(), Some("news"));
+    }
+    chart.resolve_pointer_hover(x + 40.0, y, None);
+    assert_eq!(chart.hovered_marker_id(), None);
+
+    chart.resolve_pointer_hover(x, y, None);
+    chart.clear_hover();
+    assert_eq!(chart.hovered_marker_id(), None);
+
+    // The marker painted last is the one on top.
+    // A second marker stacks above the first; without an id it is not a hit target.
+    chart.set_series_markers(0, vec![marker("under", ""), marker("", "")]);
+    let stacked_y = chart.build_frame().panes[0]
+        .main
+        .iter()
+        .filter_map(|prim| match prim {
+            Prim::Circle { cy, fill, .. } if *fill == color => Some(f64::from(*cy)),
+            _ => None,
+        })
+        .fold(f64::INFINITY, f64::min);
+    chart.resolve_pointer_hover(x, stacked_y, None);
+    assert_eq!(chart.hovered_marker_id(), None);
+    chart.set_series_markers(
+        0,
+        vec![
+            crate::Marker {
+                position: crate::marker_pos::IN_BAR,
+                ..marker("under", "")
+            },
+            crate::Marker {
+                position: crate::marker_pos::IN_BAR,
+                ..marker("over", "")
+            },
+        ],
+    );
+    chart.build_frame();
+    let bar_x = chart.time_scale.index_to_coordinate(3);
+    let close_y = chart.series_price_to_coordinate(0, 103.5).unwrap();
+    chart.resolve_pointer_hover(bar_x, close_y, None);
+    assert_eq!(chart.hovered_marker_id(), Some("over"));
+}
+
+/// E10.4: replay must not show a marker dated after the clock on the last revealed bar.
+#[test]
+fn replay_hides_series_markers_after_the_clock() {
+    let mut chart = ohlc_chart(SeriesKind::Candlestick, 8);
+    let color = Color::rgb(222, 17, 99);
+    chart.set_series_markers(
+        0,
+        vec![crate::Marker {
+            id: "later".to_string(),
+            ..reference_marker(6, crate::marker_pos::ABOVE, color, "")
+        }],
+    );
+    let circles = |chart: &mut ChartEngine| {
+        chart.build_frame().panes[0]
+            .main
+            .iter()
+            .filter(|prim| matches!(prim, Prim::Circle { fill, .. } if *fill == color))
+            .count()
+    };
+    assert_eq!(circles(&mut chart), 1);
+    chart.set_replay_clock_micros(Some(3_000_000)).unwrap();
+    assert_eq!(circles(&mut chart), 0);
+    chart.set_replay_clock_micros(Some(6_000_000)).unwrap();
+    assert_eq!(circles(&mut chart), 1);
+}

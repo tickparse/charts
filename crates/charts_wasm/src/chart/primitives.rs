@@ -316,7 +316,13 @@ impl ChartInner {
                 None,
                 None,
             ),
-            ChartHover::Series(id) => (Some(id), None, None, None, None),
+            ChartHover::Series(id) => (
+                Some(id),
+                self.engine.hovered_marker_id().map(str::to_owned),
+                None,
+                None,
+                None,
+            ),
             ChartHover::VolumeProfile(id) => {
                 (None, Some(format!("volume_profile:{id}")), None, None, None)
             }
