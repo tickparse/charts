@@ -81,6 +81,7 @@ are now read at the slot where they are drawn.
 - Log scales print raw prices, and last-value tags stay in value order.
 - Removing an overlay price scale after removing its series no longer panics.
 - A last-value or bid/ask tag whose price is off its pane no longer appears on another pane's axis.
+- Date-only bars no longer show the previous day in time zones behind UTC.
 
 ### Size
 

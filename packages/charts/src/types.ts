@@ -1305,6 +1305,8 @@ export interface business_day {
  * - `business_day` — `{ year, month, day }`, taken at UTC midnight;
  * - `string` — `"YYYY-MM-DD"`, taken at UTC midnight.
  *
+ * When every bar is at 00:00 UTC, the axis shows those calendar dates in every time zone.
+ *
  * Numeric timestamps are never auto-converted and must be in the inclusive range
  * `-62167219200..253402300799` (years 0000..9999). Out-of-range values that look like milliseconds,
  * microseconds, or nanoseconds are rejected with a conversion hint. Business-day/string inputs are

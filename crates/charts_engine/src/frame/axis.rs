@@ -588,7 +588,7 @@ impl ChartEngine {
             self.time_hours_format,
             &self.month_names,
             &self.weekday_names,
-            self.time_zone,
+            self.axis_time_zone(),
         )
     }
 
@@ -821,7 +821,7 @@ impl ChartEngine {
                         ts,
                         kind,
                         &self.month_names,
-                        self.time_zone,
+                        self.axis_time_zone(),
                         self.time_hours_format,
                     )
                 });
@@ -1271,7 +1271,7 @@ impl ChartEngine {
                     time,
                     charts_core::format::time_formatter::numeric_date_pattern(self.language),
                     &self.month_names,
-                    self.time_zone,
+                    self.axis_time_zone(),
                 );
                 let width = AxisMetrics::time_tag_width(measure(&text, false));
                 let height = metrics.time_strip_height();

@@ -13864,3 +13864,20 @@ fn last_value_tags_stack_in_value_order_under_a_countdown() {
     };
     assert!(y("12.00") < y("11.80"), "{} {}", y("12.00"), y("11.80"));
 }
+
+#[test]
+fn date_only_bars_keep_their_date_in_zones_behind_utc() {
+    // 2024-01-02, -03 and -04 at 00:00 UTC: what a date-only daily bar becomes.
+    let days = [1_704_153_600.0, 1_704_240_000.0, 1_704_326_400.0];
+    let values = [1.0, 2.0, 3.0];
+    let mut chart = ChartEngine::new(800.0, 400.0, 1.0);
+    chart.set_time_zone("America/New_York").unwrap();
+    chart
+        .set_series_data(0, &days, &values, &values, &values, &values)
+        .unwrap();
+    assert!(chart.format_crosshair_ts(1_704_153_600).contains("Jan 02"));
+
+    // An intraday bar makes the axis instants again, shown in the chart's zone.
+    assert!(chart.update_series_bar(0, 1_704_330_000.0, [3.0; 4]));
+    assert!(chart.format_crosshair_ts(1_704_153_600).contains("Jan 01"));
+}

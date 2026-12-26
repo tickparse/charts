@@ -246,7 +246,7 @@ impl ChartEngine {
                             item.3,
                             "dd MMM yyyy",
                             &self.month_names,
-                            self.time_zone,
+                            self.axis_time_zone(),
                         ),
                     ];
                     if state.options.show_time {
@@ -254,7 +254,7 @@ impl ChartEngine {
                             item.3,
                             TickMarkType::Time,
                             &self.month_names,
-                            self.time_zone,
+                            self.axis_time_zone(),
                             self.time_hours_format,
                         ));
                     }

@@ -846,6 +846,10 @@ consumer changes are preserved.
 The browser structured tooltip and accessibility date strings call the chart's shared crosshair
 time formatter. That engine path owns the configured IANA time zone, date pattern, locale month
 names, and optional host formatter callback; the tooltip's data lookup remains engine-owned.
+The configured zone applies to instants. When every bar time on the axis is 00:00 UTC, which is
+what a date-only input becomes, the bars are calendar dates: tick weights, time labels and the
+crosshair label use UTC, so a daily bar keeps its date in every zone. Any other bar time, or a bar-sequence
+axis, restores the configured zone.
 Financial accessibility summaries still traverse their host series data for min/max and
 change, while general series use bounded engine accessibility snapshots.
 The shared browser accessibility

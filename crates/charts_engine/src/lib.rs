@@ -2525,6 +2525,8 @@ pub struct ChartEngine {
     synced_time_points_generation: u64,
     synced_last_time: Option<i64>,
     synced_first_time: Option<i64>,
+    /// Every bar sits at 00:00 UTC, so the axis holds calendar dates and ignores the display zone.
+    date_only_axis: bool,
     /// `localization.dateFormat` (default `ddd MMM dd, yyyy`): drives the crosshair time label.
     pub date_format: String,
     /// Hour convention (`24-hours` or `12-hours`) for time-scale ticks, crosshair time readouts,
@@ -2818,6 +2820,7 @@ impl ChartEngine {
             synced_time_points_generation: 0,
             synced_last_time: None,
             synced_first_time: None,
+            date_only_axis: false,
             date_format: DEFAULT_DATE_FORMAT.to_string(),
             time_hours_format: TimeHoursFormat::default(),
             language: ChartLanguage::default(),
@@ -3724,6 +3727,15 @@ impl ChartEngine {
     /// Current chart display time-zone identifier. Canonical data remains UTC.
     pub fn time_zone_id(&self) -> &'static str {
         self.time_zone.id()
+    }
+
+    /// The zone bar times are shown in: the display zone, or UTC for a date-only axis.
+    pub(crate) fn axis_time_zone(&self) -> ChartTimeZone {
+        if self.date_only_axis {
+            ChartTimeZone::default()
+        } else {
+            self.time_zone
+        }
     }
 
     /// Change the chart display time zone using an IANA identifier. Rebuilds calendar-sensitive
@@ -8391,7 +8403,8 @@ impl ChartEngine {
                 Some((start, times)) => (*start, times),
                 None => (0, self.data.merged_times()),
             };
-            let appended = !has_projected_axis
+            let was_date_only = self.date_only_axis;
+            let mut appended = !has_projected_axis
                 && tick_start_index == 0
                 && time_points_changed
                 && tick_times.len() > self.synced_points_len
@@ -8402,12 +8415,31 @@ impl ChartEngine {
                         .get(self.synced_points_len)
                         .is_some_and(|&time| time > last)
                 });
+            if time_points_changed {
+                // A tail append only needs its new bars checked: it cannot turn an intraday axis
+                // into a date-only one.
+                let (unchecked, possible) = if appended {
+                    (&tick_times[self.synced_points_len..], was_date_only)
+                } else {
+                    (tick_times, true)
+                };
+                self.date_only_axis = possible
+                    && !has_sequence_axis
+                    && !unchecked.is_empty()
+                    && unchecked.iter().all(|time| time.rem_euclid(86_400) == 0);
+                appended = appended && self.date_only_axis == was_date_only;
+            }
+            let zone = if self.date_only_axis {
+                ChartTimeZone::default()
+            } else {
+                self.time_zone
+            };
             if appended {
                 for index in self.synced_points_len..tick_times.len() {
                     let weight = weight_by_time_in_time_zone(
                         tick_times[index],
                         tick_times[index - 1],
-                        self.time_zone,
+                        zone,
                     ) as u8;
                     self.tick_marks.push_weight(index as i64, weight);
                 }
@@ -8418,11 +8450,11 @@ impl ChartEngine {
                     tick_times[0],
                     *tick_times.last().unwrap(),
                     tick_times.len(),
-                    self.time_zone,
+                    zone,
                 ));
             } else if time_points_changed {
                 let mut weights = vec![0u8; tick_times.len()];
-                fill_weights_for_points_in_time_zone(tick_times, &mut weights, 0, self.time_zone);
+                fill_weights_for_points_in_time_zone(tick_times, &mut weights, 0, zone);
                 self.tick_marks.set_weights_from(tick_start_index, &weights);
             }
             self.synced_points_len = tick_times.len();
@@ -8499,6 +8531,7 @@ impl ChartEngine {
                 self.time_zone,
             ));
         }
+        self.date_only_axis = false;
         self.synced_points_len = points.len();
         self.synced_first_time = first;
         self.synced_last_time = last;
@@ -8518,6 +8551,7 @@ impl ChartEngine {
         let mut weights = vec![0u8; times.len()];
         fill_weights_for_points_in_time_zone(&times, &mut weights, 0, self.time_zone);
         self.tick_marks.set_weights(&weights);
+        self.date_only_axis = false;
         self.synced_points_len = times.len();
         self.synced_last_time = times.last().copied();
         self.synced_first_time = times.first().copied();
@@ -8533,7 +8567,7 @@ impl ChartEngine {
     fn rebuild_time_tick_weights(&mut self) {
         let (start_index, times) = self.axis_tick_times();
         let mut weights = vec![0u8; times.len()];
-        fill_weights_for_points_in_time_zone(&times, &mut weights, 0, self.time_zone);
+        fill_weights_for_points_in_time_zone(&times, &mut weights, 0, self.axis_time_zone());
         self.tick_marks.set_weights_from(start_index, &weights);
     }
 
