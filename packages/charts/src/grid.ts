@@ -13,6 +13,7 @@
 import { ChartWorkspace } from "../pkg/charts_wasm.js";
 import { create_chart } from "./index.js";
 import { ensure_init } from "./impl.js";
+import type { chart_impl } from "./impl.js";
 import { ChartError } from "./errors.js";
 import { DEFAULT_SHORTCUTS, install_shortcuts } from "./shortcuts.js";
 import type { shortcut_action } from "./shortcuts.js";
@@ -448,6 +449,7 @@ export async function create_chart_grid(
     // auto-resize explodes the visible range.
     record.chart = await create_chart(host, { autoSize: true, ...options.chart_options });
     record.handle.chart = record.chart;
+    sync_attribution_holder();
     if (state !== undefined) record.chart.import_state(state);
     record.chart.set_drawing_tool_listener((tool) => {
       if (id !== active_id) return;
@@ -466,6 +468,20 @@ export async function create_chart_grid(
     return initialize_chart(record);
   };
 
+  /** The cell in the container's bottom-left corner: the lower half of a stacked split, the left
+   *  half of a side-by-side one. */
+  const bottom_left_id = (node: layout_node): number =>
+    node.kind === "cell" ? node.id : bottom_left_id(node.direction === "vertical" ? node.b : node.a);
+
+  /** One logo per grid: on the bottom-left cell, or on the maximized cell while it is the only one
+   *  visible. */
+  const sync_attribution_holder = () => {
+    const holder = maximized_id ?? bottom_left_id(JSON.parse(workspace.layout_json()) as layout_node);
+    for (const cell of cells.values()) {
+      (cell.chart as chart_impl | null)?.set_grid_attribution_holder(cell.id === holder);
+    }
+  };
+
   /** Mirror the engine's layout tree into the DOM, reusing cell slots by id (chart DOM/state
    *  is never rebuilt — only the split wrappers are). */
   const reconcile = () => {
@@ -479,6 +495,7 @@ export async function create_chart_grid(
         container.replaceChildren(record.slot);
         record.slot.style.display = "";
         record.slot.style.flex = "1 1 100%";
+        sync_attribution_holder();
         return;
       }
       maximized_id = null; // the maximized cell was removed; fall through to the tree build
@@ -509,6 +526,7 @@ export async function create_chart_grid(
     // The split wrappers (and their dividers) are rebuilt wholesale; cell slots are reused.
     dividers.clear();
     container.replaceChildren(build(layout));
+    sync_attribution_holder();
   };
 
   /** The maximized cell id (full container), or `null` in the normal layout. */

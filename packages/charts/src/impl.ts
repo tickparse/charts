@@ -5125,6 +5125,7 @@ export class chart_impl implements chart_api {
   private plugin_resize_observer: ResizeObserver | null = null;
   private backend_loss_count = 0;
   private attribution_required = false;
+  private attribution_suppressed = false;
   private custom_branding: resolved_branding | null = null;
   private attribution: HTMLElement | null = null;
   private attribution_img: HTMLImageElement | null = null;
@@ -5319,6 +5320,16 @@ export class chart_impl implements chart_api {
   }
 
   /**
+   * Split grid only (not part of `chart_api`): a grid carries one logo, so it hides the pill on
+   * every cell but one.
+   */
+  set_grid_attribution_holder(holder: boolean): void {
+    if (this.removed) return;
+    this.attribution_suppressed = !holder;
+    this.sync_attribution();
+  }
+
+  /**
    * Configure or hide custom branding for commercially licensed charts. Unlicensed charts always
    * throw `ChartError("license_required")` and keep the Tickparse attribution intact.
    */
@@ -5346,7 +5357,7 @@ export class chart_impl implements chart_api {
   }
 
   private active_branding(): resolved_branding | null {
-    if (this.removed) return null;
+    if (this.removed || this.attribution_suppressed) return null;
     if (this.commercial_licensed) return this.custom_branding;
     return this.attribution_required && this.has_financial_pane() ? DEFAULT_BRANDING : null;
   }

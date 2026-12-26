@@ -36,7 +36,8 @@ a. Legal notices (section 7(b)). Every copy and every modified version must keep
      work that contains Tickparse Charts;
    - the Tickparse attribution logo that Tickparse Charts displays in the bottom-left corner
      of each chart that has a financial pane, with its link to https://tickparse.com/
-     (charts made only of general panes display no logo); and
+     (charts made only of general panes display no logo; a split grid made with
+     `create_chart_grid` displays one logo, on its bottom-left visible chart); and
    - the provenance notice embedded in the shader sources and the compiled WebAssembly module.
    Only holders of a valid Tickparse Charts Commercial License may hide the runtime notice and the
    attribution logo, through the `licenseKey` chart option.

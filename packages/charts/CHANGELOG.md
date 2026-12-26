@@ -1,0 +1,77 @@
+# Changelog
+
+Changes to `@tickparse/charts`. Versions follow the policy in
+[`docs/public_api.md`](../../docs/public_api.md#version-policy).
+
+## Unreleased
+
+### Breaking changes since 0.1.1
+
+TypeScript types. No exported type was removed.
+
+- `resampled_bar.open`, `high`, `low` and `close` are now `number | null`. They are `null` on gap
+  bars, which `gapPolicy: "whitespace"` produces. The default, `"omit"`, produces none.
+- `resample_options.intervalSeconds` is now optional.
+- `indicator_kind` grew from 3 members to 25. An exhaustive `switch` over it no longer compiles.
+- `series_options.price_format` accepts a new `"fractional"` type. Code that treats every type other
+  than `"price"`, `"volume"` and `"percent"` as `"custom"` no longer compiles.
+- Code that builds or implements these types must add the new required members: `series_options`
+  (`candle_body`, `candle_color_basis`), `resampled_bar` (`startTime`, `endTime`, `segment`,
+  `isGap`, `isPartial`), `indicator_schema` (`catalog`), `host_event_hit` (`ids`), and the new
+  methods on `chart_api`, `series_api` and `trading_api`.
+
+Calls that now throw.
+
+- An invalid `price_format` throws `ChartError` `invalid_options`. 0.1.1 ignored bad values and
+  clamped `precision` above 15.
+- `set_replay_clock_micros` throws on `NaN` and non-integers. Pass `null` to clear the clock.
+  `set_replay_step` throws on a malformed step, and series or trade stream ids above 2^32 - 1 are
+  rejected.
+- `add_mtf_indicator` throws `invalid_handle` for a series that belongs to another chart.
+
+Behavior.
+
+- During bar replay, `data()` on advanced (feature) and custom series returns only rows through the
+  replay clock. The later rows return when replay moves forward or exits. `raw_history()` does not
+  cover these series types.
+- An explicit series or price scale `price_format` now takes precedence over
+  `localization.price_formatter`.
+- Saved state and drawing sync payloads place drawings by their UTC times, not by bar index. Payloads
+  without times still load by index.
+- Paste and clone return new drawing ids in source order. Delete and the arrow keys skip hidden
+  selected drawings.
+- Series markers with an `id` are reported in `hovered_object_id`. Markers dated after the replay
+  clock are hidden.
+- Nearest `data_by_index` lookups and the comparison anchor skip declared gap rows. A series whose
+  first value is zero is left off percentage and indexed scales, and a series with no value at the
+  anchor keeps its first value as its base.
+- Removing a series narrows its price axis on the next frame. A price scale that loses its last
+  series drops its autoscaled range.
+
+Rust hosts that pin a repository revision: public structs gained fields (including
+`SeriesPriceFormat`, `ResampleOptions`, `ResampleBoundary`, `ResampledBar`, `IndicatorInfo` and
+`FinancialAppearance`) and public enums gained variants (`IndicatorKind`, `PriceFormatKind`,
+`ValidationError`), so struct literals and exhaustive matches need updating. Series with a bar offset
+are now read at the slot where they are drawn.
+
+### Added
+
+- 22 built-in studies, from RSI and MACD to Ichimoku and Keltner channels, with a catalog, parameter
+  editing and removal by binding.
+- Bulk history merge and correction, and atomic commits across several series.
+- Exchange sessions, calendar resampling, calendar multi-timeframe studies and session VWAP.
+- Rational price increments, fractional price display and price-dependent tick tables.
+- Retained replay history through `raw_history()`, and `financial_capabilities()`.
+- Drawing change events, a host event lane, hollow and previous-close candle colors.
+
+### Fixed
+
+- Replay no longer exposes future rows through advanced and custom series reads.
+- A finger tap on a series marker reports the same marker id as a mouse click.
+- Log scales print raw prices, and last-value tags stay in value order.
+- Removing an overlay price scale after removing its series no longer panics.
+
+### Size
+
+The standard WebAssembly module grew from 5.14 MB to 5.37 MB and the complete module from 5.77 MB to
+6.00 MB, both uncompressed.

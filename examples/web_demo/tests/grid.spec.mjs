@@ -617,17 +617,19 @@ test("Ctrl+H/V split the active cell; typing fields and the cap still hold", asy
   await wait_grid(page);
   expect(await canvas_count(page)).toBe(4);
 
-  // Ctrl+H splits the (initially active) primary cell horizontally.
+  // Ctrl+H splits the (initially active) primary cell with a horizontal divider (stacked).
   await page.keyboard.press("Control+h");
   await page.waitForFunction(() => document.querySelectorAll("#chart_container canvas").length === 8);
   await wait_cell_charts(page);
   expect((await page.evaluate(() => window.__grid.usage())).chart_count).toBe(2);
+  expect((await page.evaluate(() => window.__grid.export_state().layout)).direction).toBe("vertical");
 
-  // Ctrl+V splits the SAME active cell again (still the primary) vertically.
+  // Ctrl+V splits the SAME active cell again (still the primary), side by side.
   await page.keyboard.press("Control+v");
   await page.waitForFunction(() => document.querySelectorAll("#chart_container canvas").length === 12);
   await wait_cell_charts(page);
   expect((await page.evaluate(() => window.__grid.usage())).chart_count).toBe(3);
+  expect((await page.evaluate(() => window.__grid.export_state().layout)).a.direction).toBe("horizontal");
 
   // Pressing another cell retargets the shortcut: it splits, the primary stays put.
   await activate_cell(page, 2);
@@ -670,7 +672,7 @@ test("shortcut splits come up seeded (the on_cell_added hook fires)", async ({ p
 test("the shortcut registry accepts combo overrides", async ({ page }) => {
   await page.goto("/");
   await wait_grid(page);
-  // A scratch grid with the vertical split re-keyed: ctrl+shift+x, default ctrl+v disabled.
+  // A scratch grid with the vertical split re-keyed: ctrl+shift+x, default ctrl+h disabled.
   await page.evaluate(async () => {
     const mod = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
@@ -688,10 +690,39 @@ test("the shortcut registry accepts combo overrides", async ({ page }) => {
   // The overridden combo splits; the default combo does not.
   await page.keyboard.press("Control+Shift+x");
   await page.waitForFunction(() => window.__scratch.chart_count() === 2);
-  await page.keyboard.press("Control+v");
+  await page.keyboard.press("Control+h");
   await page.waitForTimeout(300);
   expect(await page.evaluate(() => window.__scratch.chart_count())).toBe(2);
   await page.evaluate(() => { window.__scratch.destroy(); document.getElementById("scratch_grid").remove(); });
+});
+
+test("a split grid shows one attribution logo, on the bottom-left chart", async ({ page }) => {
+  await page.goto("/");
+  await wait_grid(page);
+  const logo_cells = () => page.evaluate(() => window.__grid.cells()
+    .map((cell) => cell.element.querySelectorAll(".charts-attribution").length));
+  expect(await logo_cells()).toEqual([1]);
+
+  // Top and bottom: the logo moves down to the new lower chart.
+  await page.keyboard.press("Control+h");
+  await page.waitForFunction(() => document.querySelectorAll("#chart_container canvas").length === 8);
+  await wait_cell_charts(page);
+  expect(await logo_cells()).toEqual([0, 1]);
+
+  // Split the bottom chart side by side: the logo stays on the bottom-left corner.
+  await page.evaluate(() => window.__grid.cells()[1].split("horizontal"));
+  await wait_cell_charts(page);
+  expect(await logo_cells()).toEqual([0, 1, 0]);
+
+  // A maximized chart is the only one visible, so it carries the logo meanwhile.
+  await page.evaluate(() => window.__grid.maximize(window.__grid.cells()[0]));
+  expect(await logo_cells()).toEqual([1, 0, 0]);
+  await page.evaluate(() => window.__grid.maximize(null));
+  expect(await logo_cells()).toEqual([0, 1, 0]);
+
+  // Removing the corner chart passes the logo to whatever takes over the corner.
+  await page.evaluate(() => window.__grid.cells()[1].remove());
+  expect(await logo_cells()).toEqual([0, 1]);
 });
 
 for (const backend of ["canvas2d", "auto"]) {

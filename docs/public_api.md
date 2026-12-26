@@ -293,7 +293,8 @@ series options, not a separate primitive or rendering implementation.
 bottom-left corner of the bottom pane while the chart has a financial pane (charts made only of
 general panes carry no logo), using the light- or dark-theme logo to match the selected
 theme, and the first chart on a page prints one license notice to the browser console. Both are
-required legal notices under [NOTICE](../NOTICE). Commercial licensees pass `licenseKey` to hide
+required legal notices under [NOTICE](../NOTICE). A `create_chart_grid` split grid shows one
+logo, on its bottom-left chart (or on the maximized chart). Commercial licensees pass `licenseKey` to hide
 them; the key is read at creation and never reaches the engine. `layout` contains only visual chart
 configuration. Worker (`create_offscreen_chart`) charts print the console notice but have no DOM
 logo.

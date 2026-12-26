@@ -1886,8 +1886,9 @@ impl InteractiveDemo {
             return;
         }
         let direction = match event.keystroke.key.as_str() {
-            "h" => Some(SplitDirection::Horizontal),
-            "v" => Some(SplitDirection::Vertical),
+            // Keys name the divider drawn; `SplitDirection` names how the charts are arranged.
+            "h" => Some(SplitDirection::Vertical),
+            "v" => Some(SplitDirection::Horizontal),
             _ => None,
         };
         if let Some(direction) = direction {

@@ -83,8 +83,8 @@
     },
     {
       "path": "theme.d.ts",
-      "bytes": 2766,
-      "sha256": "96454101f2121d090401f88b759c2c7d5d9d72ba6b0e14e8c88edc191b9ccdf0"
+      "bytes": 3002,
+      "sha256": "785ebb34bbf17c63f0d6118f51a68c8b108d666417e99950377561c5c70a804b"
     },
     {
       "path": "types.d.ts",

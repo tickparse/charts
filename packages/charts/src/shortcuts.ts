@@ -22,13 +22,15 @@ export interface shortcut_binding {
 
 /** The engine's default key table — edit here and rebuild to re-key globally. */
 export const DEFAULT_SHORTCUTS: Record<shortcut_action, shortcut_binding> = {
+  // Keys are named for the divider they draw; `split_direction` is named for how the two charts
+  // are arranged. So a "horizontal" (side by side) split draws a vertical divider: Ctrl+V.
   "grid.split_horizontal": {
-    combo: "ctrl+h",
-    description: "Split the active chart horizontally (side by side)",
+    combo: "ctrl+v",
+    description: "Split the active chart side by side (vertical divider)",
   },
   "grid.split_vertical": {
-    combo: "ctrl+v",
-    description: "Split the active chart vertically (stacked)",
+    combo: "ctrl+h",
+    description: "Split the active chart stacked (horizontal divider)",
   },
   "drawing.undo": {
     combo: "ctrl+z",
