@@ -82,7 +82,7 @@ mod workspace;
 
 /// Initial stretch for engine-created separate indicator panes across all hosts, relative to the
 /// main pane.
-pub(crate) const SEPARATE_INDICATOR_PANE_STRETCH: f64 = 0.15;
+pub(crate) const SEPARATE_INDICATOR_PANE_STRETCH: f64 = 0.5;
 /// Smallest pane height, relative to the main pane, that [`ChartEngine::set_pane_height_share`]
 /// applies.
 pub const MIN_PANE_HEIGHT_SHARE: f64 = 0.02;

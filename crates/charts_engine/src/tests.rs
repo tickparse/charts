@@ -7058,9 +7058,9 @@ fn a_recreated_indicator_pane_keeps_its_share_after_a_separator_drag() {
             < 1e-9
     );
     chart.layout_panes(400.0);
-    // 0.15 / 1.15 of the layout, less the separator.
+    // 0.5 / 1.5 of the layout, less the separator.
     assert!(
-        chart.panes[1].height > 400.0 * 0.12,
+        chart.panes[1].height > 400.0 * 0.3,
         "the recreated pane keeps its share of the layout: {}",
         chart.panes[1].height
     );
@@ -7529,7 +7529,7 @@ fn every_new_financial_pane_opens_at_the_indicator_pane_height() {
         .unwrap();
     add_pane_study(&mut chart, 2).expect("valid rsi");
     let indicator_share = chart.pane_height_share(1).unwrap();
-    assert!((indicator_share - crate::SEPARATE_INDICATOR_PANE_STRETCH).abs() < 1e-9);
+    assert!((indicator_share - 0.5).abs() < 1e-9, "half the main pane");
 
     // Host series placed into a new pane, moved into one, and an empty financial pane all open at
     // the same share as the engine's own indicator pane.

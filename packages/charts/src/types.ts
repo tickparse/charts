@@ -2628,7 +2628,7 @@ export interface series_options {
   pane: number;
   /**
    * Stretch factor of a newly-created pane. Default: the compact height every separate indicator
-   * pane opens at (0.15 of the main pane).
+   * pane opens at (half the main pane).
    */
   pane_stretch: number;
   /** Line/area join type (roadmap Phase B3). */
