@@ -208,6 +208,14 @@ export class offscreen_chart {
   private input_timer: ReturnType<typeof setTimeout> | null = null;
   /** Pending frame callback advancing kinetic scroll or animated zoom. */
   private input_frame: number | null = null;
+  /** Pending frame advancing the last-price pulse or a general transition. */
+  private anim_frame: number | null = null;
+  /** Pending second-aligned candle-close countdown tick; `null` while no countdown is shown. */
+  private countdown_timer: ReturnType<typeof setTimeout> | null = null;
+  /** Any live series has `countdown_visible`; refreshed by `sync_countdown_timer`. */
+  private countdown_series_present = false;
+  /** Primary pointers currently pressed; countdown ticks skip their repaint mid-gesture. */
+  private readonly pressed_pointers = new Set<number>();
   private readonly font_loading_done_handler = (): void => {
     if (this.removed) return;
     this.wasm.invalidate_text_metrics();
@@ -246,6 +254,7 @@ export class offscreen_chart {
     };
     globalThis.addEventListener("charts-backend-lost", this.backend_loss_handler);
     worker_fonts()?.addEventListener("loadingdone", this.font_loading_done_handler);
+    this.sync_countdown_timer();
   }
 
   backend(): "webgpu" | "canvas2d" {
@@ -330,6 +339,7 @@ export class offscreen_chart {
 
   private finish_add_series(id: number, options: Partial<any_series_options>): number {
     apply_series_options(this.wasm, id, options);
+    this.sync_countdown_timer();
     this.render();
     return id;
   }
@@ -345,6 +355,7 @@ export class offscreen_chart {
     if (!this.record_ingestion(this.wasm.set_series_data_typed(
       series_id, columns.times, columns.open, columns.high, columns.low, columns.close,
     ))) return;
+    this.sync_countdown_timer();
     this.render();
   }
 
@@ -359,6 +370,7 @@ export class offscreen_chart {
     if (!this.record_ingestion(this.wasm.update_series_bars_typed(
       series_id, columns.times, columns.open, columns.high, columns.low, columns.close,
     ))) return;
+    if (this.countdown_series_present && this.countdown_timer === null) this.sync_countdown_timer();
     this.render();
   }
 
@@ -367,6 +379,7 @@ export class offscreen_chart {
     this.assert_live();
     const converted = data.map((item) => ({ ...item, time: time_to_utc_seconds(item.time) }));
     if (!this.record_ingestion(this.wasm.set_feature_series_data(series_id, converted))) return;
+    this.sync_countdown_timer();
     this.render();
   }
 
@@ -377,6 +390,7 @@ export class offscreen_chart {
       series_id,
       { ...item, time: time_to_utc_seconds(item.time) },
     ))) return;
+    if (this.countdown_series_present && this.countdown_timer === null) this.sync_countdown_timer();
     this.render();
   }
 
@@ -396,6 +410,7 @@ export class offscreen_chart {
       columns.session_ids,
     );
     if (result !== "") throw new ChartError("invalid_data", result);
+    this.sync_countdown_timer();
     this.render();
   }
 
@@ -420,6 +435,7 @@ export class offscreen_chart {
     if (result !== "tip" && result !== "historical") {
       throw new ChartError("invalid_data", result);
     }
+    if (this.countdown_series_present && this.countdown_timer === null) this.sync_countdown_timer();
     this.render();
     return result;
   }
@@ -443,6 +459,7 @@ export class offscreen_chart {
     if (result !== "tip" && result !== "historical") {
       throw new ChartError("invalid_data", result);
     }
+    if (this.countdown_series_present && this.countdown_timer === null) this.sync_countdown_timer();
     this.render();
     return result;
   }
@@ -470,6 +487,7 @@ export class offscreen_chart {
   reset_style_to_defaults(): void {
     this.assert_live();
     this.wasm.reset_style_to_defaults(this.selected_theme === "light");
+    this.sync_countdown_timer();
     this.render();
   }
 
@@ -516,6 +534,64 @@ export class offscreen_chart {
         }
       }
     }
+    this.sync_animation();
+  }
+
+  /** Keep one frame loop armed exactly while the engine has animated content. */
+  private sync_animation(): void {
+    if (!this.wasm.wants_animation()) {
+      if (this.anim_frame !== null) cancel_frame(this.anim_frame);
+      this.anim_frame = null;
+      return;
+    }
+    if (this.anim_frame !== null) return;
+    this.anim_frame = request_frame(() => {
+      this.anim_frame = null;
+      if (this.removed || !this.wasm.wants_animation()) return;
+      this.wasm.set_animation_time(performance.now());
+      // Rendering re-arms the loop through `sync_animation` while something still animates.
+      this.render();
+    });
+  }
+
+  /**
+   * Run the second-aligned candle-close countdown tick exactly while a series with
+   * `countdown_visible` has data. Called after series structure, data, and style changes.
+   */
+  private sync_countdown_timer(): void {
+    if (this.removed) return;
+    let needed = false;
+    this.countdown_series_present = false;
+    for (const id of JSON.parse(this.wasm.series_order_json()) as number[]) {
+      const json = this.wasm.series_options_json(id);
+      if (json === "" || (JSON.parse(json) as { countdown_visible?: boolean }).countdown_visible !== true) {
+        continue;
+      }
+      this.countdown_series_present = true;
+      if (this.wasm.series_last_value_data(id, true) !== "") needed = true;
+    }
+    if (!needed) {
+      if (this.countdown_timer !== null) clearTimeout(this.countdown_timer);
+      this.countdown_timer = null;
+    } else if (this.countdown_timer === null) {
+      this.wasm.set_now_seconds(Date.now() / 1000);
+      this.schedule_countdown_tick();
+    }
+  }
+
+  /** Arm the next tick 1 ms past the next wall-clock second, matching the DOM chart. */
+  private schedule_countdown_tick(): void {
+    this.countdown_timer = setTimeout(() => {
+      this.countdown_timer = null;
+      if (this.removed) return;
+      // Re-check each second: pins the clock and re-arms only while a countdown is still shown.
+      this.sync_countdown_timer();
+      if (this.countdown_timer === null) return;
+      // A mid-gesture repaint shows as lag while moving the chart; the gesture's own frames
+      // already read the clock pinned above.
+      if (this.pressed_pointers.size > 0 || this.wasm.input_animating()) return;
+      this.render();
+    }, 1001 - (Date.now() % 1000));
   }
 
   /**
@@ -540,6 +616,7 @@ export class offscreen_chart {
       case "down":
         if (!primary) return;
         this.wasm.controller_pointer_down(id, x, y, timestamp, event.click_count ?? 1, flags);
+        this.pressed_pointers.add(id);
         break;
       case "move":
         if (event.buttons !== undefined && event.buttons !== 0 && (event.buttons & 1) === 0) return;
@@ -549,9 +626,11 @@ export class offscreen_chart {
       case "up":
         if (!primary) return;
         this.wasm.controller_pointer_up(id, x, y, timestamp, flags);
+        this.pressed_pointers.delete(id);
         break;
       case "cancel":
         this.wasm.controller_pointer_cancel_id(id);
+        this.pressed_pointers.delete(id);
         break;
       case "leave":
         this.wasm.controller_pointer_leave();
@@ -632,6 +711,7 @@ export class offscreen_chart {
       if (this.wasm.remove_series_tracked(event.id).length > 0 && event.id === 0) {
         this.primary_adopted = true;
       }
+      this.sync_countdown_timer();
     }
   }
 
@@ -696,6 +776,11 @@ export class offscreen_chart {
     this.input_timer = null;
     if (this.input_frame !== null) cancel_frame(this.input_frame);
     this.input_frame = null;
+    if (this.anim_frame !== null) cancel_frame(this.anim_frame);
+    this.anim_frame = null;
+    if (this.countdown_timer !== null) clearTimeout(this.countdown_timer);
+    this.countdown_timer = null;
+    this.pressed_pointers.clear();
     globalThis.removeEventListener("charts-backend-lost", this.backend_loss_handler);
     worker_fonts()?.removeEventListener("loadingdone", this.font_loading_done_handler);
     this.wasm.controller_pointer_cancel();

@@ -1143,7 +1143,12 @@ and wheel events at most once per display frame, and a synchronous render keeps 
 queries (pane geometry, coordinate conversion) current for the next event. Worker kinetic scroll
 and animated zoom advance on the worker's `requestAnimationFrame` (a 16 ms timer only where
 workers lack it), matching the main-thread host; engine wake deadlines such as long-press and
-tooltip dwell keep their exact timers.
+tooltip dwell keep their exact timers. The worker also runs the last-price pulse and general
+transitions on the same frame source while `wants_animation()` holds, and the candle-close
+countdown on a `setTimeout` armed 1 ms past each wall-clock second while a `countdown_visible`
+series has data. A countdown tick still pins the clock but skips its own repaint while a pointer
+is down or kinetic or animated input runs, as on the main thread. Both loops stop when nothing
+animates or no countdown is shown, and `remove()` cancels them.
 Volume-profile indicators are native series primitives rather than output series, so the
 controller hit-tests their painted rows itself (after drawings, before series). Hovering a row
 shows the pointer cursor and reports `volume_profile:{id}` as the hover object; a click selects the

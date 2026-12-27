@@ -6,7 +6,8 @@ let fallback_canvas = null;
 let timer = null;
 let frame = 0;
 
-function columns(count) {
+// `end` places the last bar there (a live tail); the default is a fixed 2020 history.
+function columns(count, end = 1_577_836_800 + (count - 1) * 60) {
   const times = new Float64Array(count);
   const open = new Float64Array(count);
   const high = new Float64Array(count);
@@ -15,7 +16,7 @@ function columns(count) {
   let price = 100;
   for (let i = 0; i < count; i += 1) {
     const next = price + Math.sin(i * 0.037) * 0.45;
-    times[i] = 1_577_836_800 + i * 60;
+    times[i] = end - (count - 1 - i) * 60;
     open[i] = price;
     high[i] = Math.max(price, next) + 0.2;
     low[i] = Math.min(price, next) - 0.2;
@@ -90,7 +91,10 @@ self.onmessage = async (event) => {
         options: { backend: message.backend },
         force_fallback_adapter: message.force_fallback_adapter,
       });
-      chart.set_data_typed(columns(message.bars ?? 5_000));
+      const bars = message.bars ?? 5_000;
+      // `live_bars`: 1-minute bars ending at the current minute, so the countdown is live.
+      chart.set_data_typed(message.live_bars
+        ? columns(bars, Math.floor(Date.now() / 60_000) * 60) : columns(bars));
       chart.fit_content();
       chart.subscribe_backend_change(() => state("backend_change"));
       state("ready");
@@ -107,12 +111,14 @@ self.onmessage = async (event) => {
       if (message.options) {
         postMessage({
           type: "series_options",
+          id,
           options: JSON.parse(chart.wasm.series_options_json(id)),
           pane: chart.wasm.series_pane_index(id),
         });
         return;
       }
     }
+    else if (message.type === "set_data") chart.set_data_typed(columns(message.bars), message.series_id);
     else if (message.type === "bar_spacing") chart.wasm.set_bar_spacing(message.value);
     else if (message.type === "price_range") chart.wasm.set_price_scale_visible_range(0, 0, message.from, message.to);
     else if (message.type === "resize") chart.resize(message.width, message.height, message.dpr);
@@ -188,6 +194,17 @@ self.onmessage = async (event) => {
       postMessage({
         type: "late_fonts", loads, steps: outbound.length, backend: chart.backend(), stats: chart.frame_stats(),
       });
+      return;
+    } else if (message.type === "axis_pixels") {
+      // Test fixture: a hash of the Canvas2D price-axis strip, so a spec can see the countdown
+      // text change without a main-thread screenshot of a transferred canvas.
+      const left = Math.ceil(chart.wasm.pane_left() + chart.wasm.time_scale_width());
+      const height = Math.floor(chart.wasm.pane_height(0));
+      const pixels = fallback_canvas.getContext("2d")
+        .getImageData(left, 0, fallback_canvas.width - left, height).data;
+      let hash = 2_166_136_261;
+      for (const byte of pixels) hash = Math.imul(hash ^ byte, 16_777_619) >>> 0;
+      postMessage({ type: "axis_pixels", hash, stats: chart.frame_stats() });
       return;
     } else if (message.type === "custom_study_unsupported") {
       const errors = [];

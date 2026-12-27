@@ -144,6 +144,9 @@ are now read at the slot where they are drawn.
   next frame.
 - After a web font finishes loading, WebGPU text no longer keeps the old text images in the label
   atlas. Before, a dense footprint pan then filled the atlas and redrew numbers it had just drawn.
+- Worker charts (`create_offscreen_chart`) now animate the last-price pulse and tick the
+  candle-close countdown every second on their own. Before, both stayed frozen until the next
+  input or data update.
 
 ### Size
 
