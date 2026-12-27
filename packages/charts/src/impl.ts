@@ -2171,6 +2171,14 @@ const SETTER_COLOR_KEYS = [
   "border_up_color", "border_down_color", "area_top_color", "area_bottom_color",
 ] as const;
 
+/** Throw unless `pane` is a pane index. The engine would truncate or coerce other values. */
+function require_pane_index(wasm: Chart, pane: unknown): void {
+  const max_pane = wasm.max_panes() - 1;
+  if (!Number.isInteger(pane) || (pane as number) < 0 || (pane as number) > max_pane) {
+    throw new ChartError("invalid_options", `pane must be a whole number from 0 to ${max_pane}`);
+  }
+}
+
 /**
  * Throw for every option `add_series` could reject, before either chart type creates or converts
  * anything. `adopts_primary` says the new series takes over series 0, with its pane and scale.
@@ -2194,12 +2202,7 @@ export function require_series_options(
   if (kind === "heatmap" && shader !== undefined && typeof shader !== "function") {
     throw new ChartError("invalid_options", "cell_shader must be a function");
   }
-  // The engine would truncate or coerce other values, and creates every pane up to the index.
-  const max_pane = wasm.max_panes() - 1;
-  const index: unknown = options.pane ?? 0;
-  if (!Number.isInteger(index) || (index as number) < 0 || (index as number) > max_pane) {
-    throw new ChartError("invalid_options", `pane must be a whole number from 0 to ${max_pane}`);
-  }
+  require_pane_index(wasm, options.pane ?? 0);
   // `null` keeps the current scale, as omitting it does.
   const requested = options.overlay ? "" : options.price_scale_id ?? undefined;
   if ((options.pane ?? requested) !== undefined) {
@@ -2636,6 +2639,7 @@ class series_impl implements series_api {
     options: Partial<any_series_options>,
     hooks: { max_points?: () => void; animation?: () => void } = {},
   ): void {
+    if (options.pane != null) require_pane_index(wasm, options.pane);
     if (options.max_points !== undefined) {
       // 0 (and anything below 1) clears the cap back to unbounded, matching the option's docs.
       wasm.set_series_max_points(id, options.max_points);
@@ -2784,6 +2788,7 @@ class series_impl implements series_api {
 
   move_to_pane(pane_index: number, stretch?: number): void {
     this.assert_live();
+    require_pane_index(this.chart.wasm, pane_index);
     if (!this.chart.wasm.try_set_series_pane(this.id, pane_index, stretch)) {
       throw new ChartError(
         "invalid_options",
@@ -6768,6 +6773,7 @@ export class chart_impl implements chart_api {
     if (volume_source && this.series_by_id.get(volume_source.id) !== volume_source) {
       throw new ChartError("invalid_handle", "custom study volume source must belong to this chart");
     }
+    if (series_options.pane != null) require_pane_index(this.wasm, series_options.pane);
     let document: string;
     try { document = JSON.stringify(params); }
     catch { throw new ChartError("invalid_options", "custom study parameters must be JSON-serializable"); }
@@ -6974,6 +6980,16 @@ export class chart_impl implements chart_api {
     return JSON.stringify(definition);
   }
 
+  /** Outputs are styled after the study exists, so a bad `pane` or a full chart is refused first. */
+  private require_study_pane(kind: indicator_kind, style?: Partial<series_options>): void {
+    if (style?.pane != null) require_pane_index(this.wasm, style.pane);
+    const max_panes = this.wasm.max_panes();
+    if (this.wasm.pane_count() >= max_panes
+      && this.indicator_schema(kind).catalog?.recommended_pane === "separate") {
+      throw new ChartError("resource_limit", `a chart holds at most ${max_panes} panes`);
+    }
+  }
+
   private create_indicator(
     source: series_api,
     kind: indicator_kind,
@@ -6993,6 +7009,7 @@ export class chart_impl implements chart_api {
       ? undefined
       : this.resolve_owned_series_id(volume_source, "add_indicator volume_source");
     if (typeof input !== "string") throw new ChartError("invalid_options", "invalid indicator input");
+    this.require_study_pane(kind, style);
     const ids = this.wasm.add_indicator(source_id, definition, input, volume_id);
     if (!ids.length) throw new ChartError("invalid_options", "invalid native study kind or sources");
     return Array.from(ids, id => this.indicator_series(id, style));
@@ -7557,6 +7574,7 @@ export class chart_impl implements chart_api {
     const volume_id = volume_source == null
       ? -1
       : this.resolve_owned_series_id(volume_source, "add_mtf_indicator volume_source");
+    this.require_study_pane(kind, options);
     let ids: Uint32Array;
     if (typeof interval_or_config === "number") {
       if (
@@ -8742,7 +8760,9 @@ export class chart_impl implements chart_api {
       return new pane_impl(this, pane);
     }
     const index = undef_to_null(this.wasm.add_pane(options ?? false));
-    if (index === null) throw new ChartError("resource_limit", "pane identity space is exhausted");
+    if (index === null) {
+      throw new ChartError("resource_limit", `a chart holds at most ${this.wasm.max_panes()} panes`);
+    }
     this.repaint();
     return new pane_impl(this, index);
   }

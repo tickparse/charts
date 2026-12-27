@@ -5366,9 +5366,13 @@ fn every_general_domain_variant_is_explicit_and_financial_series_cannot_enter() 
 }
 
 #[test]
-fn general_domain_capacity_failure_is_atomic_and_removal_releases_a_slot() {
-    let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
-    for _ in 0..MAX_GENERAL_HORIZONTAL_DOMAINS {
+fn a_full_chart_of_general_panes_refuses_another_atomically_and_removal_releases_a_slot() {
+    // The 64-pane limit and the general-domain registry limit are equal, so the pane limit
+    // refuses first here. The registry limit itself is covered in `domains.rs`.
+    let mut chart =
+        ChartEngine::new_with_initial_domain(800.0, 500.0, 1.0, HorizontalDomain::Temporal)
+            .unwrap();
+    for _ in 1..MAX_GENERAL_HORIZONTAL_DOMAINS {
         chart
             .add_pane_with_domain(true, HorizontalDomain::Temporal)
             .unwrap();
@@ -14016,4 +14020,215 @@ fn time_labels_are_clipped_to_the_pane_width() {
         .collect();
     assert!(!expected.is_empty());
     assert_eq!(clipped, expected);
+}
+
+/// Everything a refused pane operation must leave alone, including the ids it would have issued.
+fn pane_topology(chart: &ChartEngine) -> (usize, usize, usize, Vec<SeriesId>, u32, u32, bool) {
+    (
+        chart.panes.len(),
+        chart.series.len(),
+        chart.indicators.len(),
+        chart.series_order().to_vec(),
+        chart.next_pane_id,
+        chart.next_persistent_pane_id,
+        chart.can_undo(),
+    )
+}
+
+fn fill_panes(chart: &mut ChartEngine) {
+    while chart.panes.len() < PERSISTENCE_MAX_PANES {
+        chart.add_pane(true).expect("room for another pane");
+    }
+}
+
+#[test]
+fn the_pane_limit_refuses_every_way_to_a_65th_pane() {
+    let mut chart = ChartEngine::new(800.0, 4000.0, 1.0);
+    install_bars(&mut chart, 20);
+    let line = chart.add_series(SeriesKind::Line);
+    // The last index creates every pane up to it.
+    assert!(chart.try_set_series_pane(line, 63, None));
+    assert_eq!(chart.panes.len(), 64);
+
+    let before = pane_topology(&chart);
+    assert_eq!(chart.add_pane(true), None);
+    assert_eq!(
+        chart
+            .add_pane_with_domain(true, HorizontalDomain::Temporal)
+            .unwrap_err()
+            .code(),
+        ErrorCode::ResourceLimit
+    );
+    for index in [64, 1000, u32::MAX as usize, usize::MAX] {
+        assert!(!chart.try_set_series_pane(line, index, None), "{index}");
+        assert!(
+            !chart.try_set_series_pane_and_scale(line, index, None, "right"),
+            "{index}"
+        );
+        chart.set_series_pane(line, index, None);
+    }
+    assert_eq!(pane_topology(&chart), before);
+    assert_eq!(chart.series_entry(line).unwrap().pane_index, 63);
+}
+
+#[test]
+fn a_full_chart_refuses_studies_that_need_a_pane() {
+    let mut chart = ChartEngine::new(800.0, 4000.0, 1.0);
+    install_bars(&mut chart, 20);
+    let volume = chart.add_series(SeriesKind::Histogram);
+    let sma = chart.add_sma(0, 2).unwrap();
+    fill_panes(&mut chart);
+
+    let before = pane_topology(&chart);
+    assert!(
+        chart
+            .add_indicator_kind(0, IndicatorKind::Rsi { period: 2 }, None)
+            .is_empty()
+    );
+    assert!(chart.add_volume(0, volume, 2).is_empty());
+    assert!(
+        chart
+            .add_mtf_indicator(0, 60, IndicatorKind::Rsi { period: 2 }, None)
+            .is_empty()
+    );
+    assert!(!chart.set_indicator_binding_pane(sma, IndicatorPane::Separate));
+    assert_eq!(pane_topology(&chart), before);
+    assert_eq!(chart.series_entry(sma).unwrap().pane_index, 0);
+    // A study drawn over its source needs no pane.
+    assert!(chart.add_ema(0, 2).is_some());
+}
+
+#[test]
+fn a_full_chart_round_trips_through_saved_state() {
+    let mut chart = ChartEngine::new(800.0, 4000.0, 1.0);
+    install_bars(&mut chart, 20);
+    let rsi = chart.add_indicator_kind(0, IndicatorKind::Rsi { period: 2 }, None)[0];
+    fill_panes(&mut chart);
+    assert_eq!(chart.series_entry(rsi).unwrap().pane_index, 1);
+
+    let document = chart.export_state_json().unwrap();
+    let mut restored = ChartEngine::new(800.0, 4000.0, 1.0);
+    install_bars(&mut restored, 20);
+    assert_eq!(restored.import_state_json(&document).unwrap().panes, 64);
+    assert_eq!(restored.panes.len(), 64);
+    assert_eq!(restored.indicators.len(), 1);
+    assert_eq!(restored.add_pane(true), None);
+}
+
+#[test]
+fn undo_on_a_full_chart_brings_a_study_back_without_a_new_pane() {
+    let mut chart = ChartEngine::new(800.0, 4000.0, 1.0);
+    install_bars(&mut chart, 20);
+    let rsi = chart.add_indicator_kind(0, IndicatorKind::Rsi { period: 2 }, None)[0];
+    assert!(chart.remove_indicator_binding(rsi));
+    fill_panes(&mut chart);
+
+    assert!(chart.undo());
+    assert_eq!(chart.panes.len(), 64);
+    assert_eq!(chart.indicators.len(), 1);
+    // It shares the bottom pane on the overlay scale, leaving that pane's own scales alone.
+    let restored = chart.series_entry(chart.indicators[0].outputs[0]).unwrap();
+    assert_eq!(restored.pane_index, 63);
+    assert_eq!(restored.price_scale_target, PriceScaleTarget::Overlay);
+}
+
+fn fill_with_empty_panes(chart: &mut ChartEngine) {
+    while chart.panes.len() < PERSISTENCE_MAX_PANES {
+        chart.add_pane(false).expect("room for another pane");
+    }
+}
+
+fn pane_ids(chart: &ChartEngine) -> Vec<Option<PaneId>> {
+    (0..chart.panes.len())
+        .map(|index| chart.pane_stable_id(index))
+        .collect()
+}
+
+#[test]
+fn undo_on_a_full_chart_never_takes_over_an_empty_pane_the_user_made() {
+    let mut chart = ChartEngine::new(800.0, 4000.0, 1.0);
+    install_bars(&mut chart, 20);
+    let rsi = chart.add_indicator_kind(0, IndicatorKind::Rsi { period: 2 }, None)[0];
+    assert!(chart.set_indicator_binding_pane(rsi, IndicatorPane::Source));
+    assert!(chart.remove_indicator_binding(rsi));
+    fill_with_empty_panes(&mut chart);
+    let ids = pane_ids(&chart);
+
+    assert!(chart.undo());
+    assert_eq!(pane_ids(&chart), ids);
+    let binding = chart.indicators[0].outputs[0];
+    assert_eq!(
+        chart.indicator_binding_pane(binding),
+        Some(IndicatorPane::Source)
+    );
+    assert!(chart.redo());
+    assert!(chart.undo());
+    assert_eq!(pane_ids(&chart), ids);
+    assert_eq!(chart.indicators.len(), 1);
+}
+
+#[test]
+fn a_separate_study_restored_on_a_full_chart_leaves_no_pane_behind() {
+    let mut chart = ChartEngine::new(800.0, 4000.0, 1.0);
+    install_bars(&mut chart, 20);
+    let rsi = chart.add_indicator_kind(0, IndicatorKind::Rsi { period: 2 }, None)[0];
+    assert!(chart.remove_indicator_binding(rsi));
+    fill_with_empty_panes(&mut chart);
+
+    assert!(chart.undo());
+    let binding = chart.indicators[0].outputs[0];
+    // No pane of its own fits, so it draws over its source rather than in an empty user pane.
+    assert_eq!(chart.series_entry(binding).unwrap().pane_index, 0);
+    assert!(chart.remove_indicator_binding(binding));
+    assert_eq!(chart.panes.len(), PERSISTENCE_MAX_PANES);
+}
+
+#[test]
+fn volume_restored_over_its_source_on_a_full_chart_keeps_the_overlay_margins() {
+    let mut chart = ChartEngine::new(800.0, 4000.0, 1.0);
+    install_bars(&mut chart, 20);
+    let volume = chart.add_series(SeriesKind::Histogram);
+    let study = chart.add_volume(0, volume, 2)[0];
+    assert!(chart.set_indicator_binding_pane(study, IndicatorPane::Source));
+    let margins = chart.price_scale_margins_for(0, PriceScaleTarget::Overlay);
+    assert!(chart.remove_indicator_binding(study));
+    chart.set_price_scale_margins_for(0, PriceScaleTarget::Overlay, 0.1, 0.1);
+    fill_with_empty_panes(&mut chart);
+
+    assert!(chart.undo());
+    assert_eq!(chart.panes.len(), PERSISTENCE_MAX_PANES);
+    let binding = chart.indicators[0].outputs[0];
+    assert_eq!(
+        chart.indicator_binding_pane(binding),
+        Some(IndicatorPane::Source)
+    );
+    assert_eq!(
+        chart.price_scale_margins_for(0, PriceScaleTarget::Overlay),
+        margins
+    );
+}
+
+#[test]
+fn a_failed_study_import_never_leaves_the_restore_pane_cursor_set() {
+    let mut source = ChartEngine::new(800.0, 4000.0, 1.0);
+    install_bars(&mut source, 20);
+    source.add_indicator_kind(0, IndicatorKind::Rsi { period: 2 }, None);
+    let mut document: serde_json::Value =
+        serde_json::from_str(&source.export_state_json().unwrap()).unwrap();
+    document["general_transition_duration_ms"] = serde_json::json!(99_999.0);
+
+    let mut chart = ChartEngine::new(800.0, 4000.0, 1.0);
+    install_bars(&mut chart, 20);
+    fill_panes(&mut chart);
+    // Every error inside the study loop is validated first, so stand in for one that ran.
+    chart.study_restore_pane_cursor = Some(1);
+    assert!(chart.import_state_json(&document.to_string()).is_err());
+    assert_eq!(chart.study_restore_pane_cursor, None);
+    let before = pane_topology(&chart);
+    assert!(
+        chart
+            .add_indicator_kind(0, IndicatorKind::Rsi { period: 2 }, None)
+            .is_empty()
+    );
+    assert_eq!(pane_topology(&chart), before);
 }

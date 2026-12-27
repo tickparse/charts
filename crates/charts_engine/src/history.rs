@@ -681,6 +681,8 @@ impl ChartEngine {
             self.series_entry(volume)?;
         }
         let custom = matches!(snapshot.kind, IndicatorKind::Custom { .. });
+        // Without room for a pane the binding shares one, which keeps its stretch and position.
+        let pane_fits = self.has_pane_capacity();
         let outputs = if custom {
             self.restore_custom_study_with_panes(
                 snapshot.source,
@@ -725,8 +727,12 @@ impl ChartEngine {
         }
         if !custom && self.indicator_binding_pane(outputs[0]) != Some(snapshot.pane) {
             let _ = self.set_indicator_binding_pane(outputs[0], snapshot.pane);
+        } else if !custom && snapshot.pane == IndicatorPane::Source {
+            // A full chart can place a returning study over its source directly, which skips the
+            // move above. A Volume binding still needs the margins that move would set.
+            self.apply_volume_overlay_margins(outputs[0]);
         }
-        if let Some((index, stretch)) = snapshot.pane_slot {
+        if pane_fits && let Some((index, stretch)) = snapshot.pane_slot {
             self.restore_indicator_pane_slot(outputs[0], index, stretch);
         }
         self.reposition_indicator(outputs[0], snapshot.index);

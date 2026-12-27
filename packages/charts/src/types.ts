@@ -4317,6 +4317,7 @@ export interface series_api {
   /**
    * Move this series into stacked pane `pane_index` (0 = price pane), creating it if needed. A
    * created pane takes `stretch`, or the compact separate-pane height when omitted.
+   * `pane_index` is a whole number from 0 to 63; anything else throws `invalid_options`.
    */
   move_to_pane(pane_index: number, stretch?: number): void;
   /** Add a horizontal price line on this series; returns a handle with `.remove()`. */
@@ -5271,7 +5272,7 @@ export interface chart_api {
   /**
    * Add a stacked pane (reference `IChartApi.addPane`) and return the handle for the new (last) index.
    * `preserve_empty` keeps the pane alive while it has no series (reference `preserveEmptyPane`,
-   * default `false`).
+   * default `false`). A chart holds at most 64 panes; the next one throws `resource_limit`.
    */
   add_pane(preserve_empty?: boolean): pane_api;
   /** Add a pane bound to an explicit engine-owned horizontal domain. */

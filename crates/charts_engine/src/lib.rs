@@ -4222,6 +4222,12 @@ impl ChartEngine {
         preserve_empty: bool,
         domain: HorizontalDomain,
     ) -> Result<usize, ChartError> {
+        if !self.has_pane_capacity() {
+            return Err(ChartError::new(
+                ErrorCode::ResourceLimit,
+                format!("a chart holds at most {PERSISTENCE_MAX_PANES} panes"),
+            ));
+        }
         let (stable_id, persistent_id) = self.take_pane_ids().ok_or_else(|| {
             ChartError::new(ErrorCode::ResourceLimit, "pane identity space is exhausted")
         })?;
@@ -4249,6 +4255,12 @@ impl ChartEngine {
             .rebuild_panes(&self.drawings, self.panes.len());
         self.invalidate_frame_all();
         Ok(self.panes.len() - 1)
+    }
+
+    /// Whether another pane fits. A chart holds at most [`PERSISTENCE_MAX_PANES`] panes, so every
+    /// chart that can be built can also be saved and restored.
+    pub(crate) fn has_pane_capacity(&self) -> bool {
+        self.panes.len() < PERSISTENCE_MAX_PANES
     }
 
     fn take_pane_ids(&mut self) -> Option<(PaneId, u32)> {
@@ -4524,7 +4536,7 @@ impl ChartEngine {
     /// `moveSeriesToPane` with `_getOrCreatePane`. A newly-created pane takes `stretch_factor`, or
     /// the compact separate-pane height every engine indicator pane opens at when `None`. The pane
     /// the series left collapses when empty and not preserved (reference `_cleanupIfPaneIsEmpty`,
-    /// chart-model.ts:1135).
+    /// chart-model.ts:1135). An index of [`PERSISTENCE_MAX_PANES`] or above changes nothing.
     pub fn set_series_pane(
         &mut self,
         id: SeriesId,
@@ -4540,7 +4552,9 @@ impl ChartEngine {
         pane_index: usize,
         stretch_factor: Option<f64>,
     ) -> bool {
-        if pane_index < self.panes.len() && !self.pane_uses_financial_time(pane_index) {
+        if pane_index >= PERSISTENCE_MAX_PANES
+            || pane_index < self.panes.len() && !self.pane_uses_financial_time(pane_index)
+        {
             return false;
         }
         let Some((from, current_target)) = self
@@ -4603,7 +4617,9 @@ impl ChartEngine {
         stretch_factor: Option<f64>,
         price_scale_id: &str,
     ) -> bool {
-        if pane_index < self.panes.len() && !self.pane_uses_financial_time(pane_index) {
+        if pane_index >= PERSISTENCE_MAX_PANES
+            || pane_index < self.panes.len() && !self.pane_uses_financial_time(pane_index)
+        {
             return false;
         }
         let Some(from) = self.series_entry(id).map(|series| series.pane_index) else {

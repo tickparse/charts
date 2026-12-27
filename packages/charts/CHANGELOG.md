@@ -27,6 +27,12 @@ Stricter input.
 - `add_series` and `add_custom_series` throw `invalid_options` unless `pane` is omitted, `null`, or
   a whole number from 0 to 63. Before, `1.5`, `"1"` and `NaN` were accepted, a large index created
   that many panes, and `4294967295` left the chart unusable.
+- A chart holds at most 64 panes, the limit saved state already had. Before, a chart could grow past
+  it and then could not be restored. `add_pane` and studies that need their own pane throw
+  `resource_limit` on a full chart, and change nothing. Undo and state import on a full chart bring
+  a study back over its source or a pane that stays, never into an empty pane you made.
+- `series.move_to_pane`, and the `pane` option of `series.apply_options` and of study options, throw
+  `invalid_options` for anything but a whole number from 0 to 63.
 - A worker chart's `add_series` throws `invalid_options` for a heatmap `cell_shader` that is not a
   function, as a DOM chart already did.
 

@@ -2571,7 +2571,10 @@ impl ChartEngine {
                     format!("invalid study persistence document: {error}"),
                 )
             })?;
-            let mut result = self.import_state_v3(state)?;
+            let result = self.import_state_v3(state);
+            // A study that fails mid-import must not leave later studies reusing panes.
+            self.study_restore_pane_cursor = None;
+            let mut result = result?;
             result.skipped_indicators = skipped;
             return Ok(result);
         }
@@ -2830,7 +2833,6 @@ impl ChartEngine {
             }
             remapped_outputs.push(outputs);
         }
-        self.study_restore_pane_cursor = None;
         // Restored indicators are the document's state, not edits the user can undo.
         self.history.clear();
         self.general_transition_duration_ms = transition_duration_ms;

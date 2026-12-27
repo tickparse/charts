@@ -530,7 +530,7 @@ impl fmt::Display for ExternalStudyError {
             Self::MetadataTooLong => {
                 "study title or legend label exceeds the bounded metadata limit"
             }
-            Self::CapacityExceeded => "chart external-study output capacity is exhausted",
+            Self::CapacityExceeded => "chart external-study output or pane capacity is exhausted",
             Self::InstallationRejected => "chart rejected the study output",
         })
     }
@@ -603,7 +603,9 @@ impl ChartEngine {
                 set_series_data(self, existing.0, &columns)?;
                 existing
             } else {
-                if self.external_study_outputs.len() >= MAX_EXTERNAL_STUDY_OUTPUTS {
+                if self.external_study_outputs.len() >= MAX_EXTERNAL_STUDY_OUTPUTS
+                    || !self.external_study_pane_fits(study_id, descriptor.pane)
+                {
                     return Err(ExternalStudyError::CapacityExceeded);
                 }
                 // An output that first arrives while its study is hidden joins it hidden.
@@ -781,7 +783,9 @@ impl ChartEngine {
             .map_err(|_| ExternalStudyError::InstallationRejected)?;
             existing
         } else {
-            if self.external_study_outputs.len() >= MAX_EXTERNAL_STUDY_OUTPUTS {
+            if self.external_study_outputs.len() >= MAX_EXTERNAL_STUDY_OUTPUTS
+                || !self.external_study_pane_fits(study_id, pane)
+            {
                 return Err(ExternalStudyError::CapacityExceeded);
             }
             let study_visible = self.external_study_visible(study_id).unwrap_or(true);
@@ -877,6 +881,20 @@ impl ChartEngine {
         );
         Ok(true)
     }
+    /// Whether a new output for `target` has a pane to draw in. Checked before its series exists.
+    fn external_study_pane_fits(&self, study_id: u64, target: ExternalStudyPaneTarget) -> bool {
+        match target {
+            ExternalStudyPaneTarget::Price => true,
+            ExternalStudyPaneTarget::Dedicated { group } => {
+                self.has_pane_capacity()
+                    || self
+                        .external_study_panes
+                        .get(&(study_id, group))
+                        .is_some_and(|pane_id| self.pane_index_for_id(*pane_id).is_some())
+            }
+        }
+    }
+
     fn install_new_external_study_series(
         &mut self,
         study_id: u64,
@@ -3168,5 +3186,60 @@ mod tests {
 
         assert_eq!(chart.data.merged_times(), opens.as_slice());
         assert_eq!(study_rows(&chart, 10).0, opens);
+    }
+
+    #[test]
+    fn a_full_chart_refuses_an_external_study_that_needs_a_pane() {
+        let mut chart = ChartEngine::new(800.0, 4000.0, 1.0);
+        chart
+            .set_series_data(0, &[1.0, 2.0], &[1.0; 2], &[1.0; 2], &[1.0; 2], &[1.0; 2])
+            .unwrap();
+        let times = [1_000_000_000, 2_000_000_000];
+        let values = [Some(1.0), Some(2.0)];
+        let dedicated = ExternalStudyPaneTarget::Dedicated { group: 0 };
+        let install = |chart: &mut ChartEngine, study, output, pane| {
+            chart.install_external_study_output(
+                study,
+                output,
+                descriptor("A", pane),
+                1,
+                &times,
+                &values,
+            )
+        };
+        assert_eq!(install(&mut chart, 1, 0, dedicated), Ok(true));
+        for _ in chart.panes.len()..64 {
+            chart.add_pane(true).expect("room for another pane");
+        }
+        assert_eq!(chart.panes.len(), 64);
+
+        let before = (chart.series.len(), chart.panes.len(), chart.next_pane_id);
+        assert_eq!(
+            install(&mut chart, 2, 0, dedicated),
+            Err(ExternalStudyError::CapacityExceeded)
+        );
+        assert_eq!(
+            chart.set_external_study_candles(
+                3,
+                0,
+                "Candles",
+                dedicated,
+                ExternalStudyScaleTarget::Primary,
+                false,
+                1,
+                &[],
+            ),
+            Err(ExternalStudyError::CapacityExceeded)
+        );
+        assert_eq!(
+            (chart.series.len(), chart.panes.len(), chart.next_pane_id),
+            before
+        );
+        // A pane the study already owns, and the price pane, still take outputs.
+        assert_eq!(install(&mut chart, 1, 1, dedicated), Ok(true));
+        assert_eq!(
+            install(&mut chart, 2, 0, ExternalStudyPaneTarget::Price),
+            Ok(true)
+        );
     }
 }

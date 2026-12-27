@@ -455,6 +455,20 @@ impl ChartEngine {
                 "unknown custom study version",
             ));
         }
+        // Refused before any output exists. A restored study is placed instead.
+        if !restore
+            && !self.has_pane_capacity()
+            && def.as_ref().is_some_and(|def| {
+                def.outputs
+                    .iter()
+                    .any(|output| output.pane == CustomStudyPane::Dedicated)
+            })
+        {
+            return Err(ChartError::new(
+                ErrorCode::ResourceLimit,
+                format!("a chart holds at most {PERSISTENCE_MAX_PANES} panes"),
+            ));
+        }
         let ids = (0..*output_count)
             .map(|_| self.add_series(SeriesKind::Line))
             .collect::<Vec<_>>();
@@ -1408,6 +1422,63 @@ mod tests {
         assert_eq!(
             chart.data.series_data(dependent).unwrap().1[3],
             [1.5, 2.5, 3.5]
+        );
+    }
+
+    #[test]
+    fn a_full_chart_refuses_a_dedicated_custom_study_and_keeps_restored_ones() {
+        let mut chart = ChartEngine::new(800.0, 4000.0, 1.0);
+        let values = [10.0, 12.0];
+        chart
+            .set_series_data(0, &[1.0, 2.0], &values, &values, &values, &values)
+            .unwrap();
+        let mut dedicated = definition("average");
+        dedicated.outputs[0].pane = CustomStudyPane::Dedicated;
+        // A saved study whose definition is not registered yet sits on its source's pane.
+        let kind = IndicatorKind::Custom {
+            type_id: "average".into(),
+            version: 1,
+            parameters: BTreeMap::from([("period".into(), serde_json::json!(2))]),
+            output_count: 1,
+        };
+        let pending = chart
+            .restore_custom_study(0, IndicatorInputSource::Close, kind, None)
+            .unwrap()[0];
+        for _ in chart.panes.len()..PERSISTENCE_MAX_PANES {
+            chart.add_pane(true).expect("room for another pane");
+        }
+        assert_eq!(chart.panes.len(), 64);
+
+        // Registering it then finds no pane, so it joins the bottom pane's overlay scale.
+        chart
+            .register_custom_study(dedicated, factory(Arc::default()))
+            .unwrap();
+        let entry = chart.series_entry(pending).unwrap();
+        assert_eq!(entry.pane_index, 63);
+        assert_eq!(entry.price_scale_target, PriceScaleTarget::Overlay);
+
+        let before = (
+            chart.series.len(),
+            chart.indicators.len(),
+            chart.panes.len(),
+        );
+        let error = chart
+            .add_custom_study(
+                "average",
+                0,
+                IndicatorInputSource::Close,
+                None,
+                BTreeMap::new(),
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), ErrorCode::ResourceLimit);
+        assert_eq!(
+            (
+                chart.series.len(),
+                chart.indicators.len(),
+                chart.panes.len()
+            ),
+            before
         );
     }
 }

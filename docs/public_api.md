@@ -453,6 +453,14 @@ subscriber that runs after the series exists, such as a `series_added` handler, 
 caller, but the series stays on the chart. For financial and custom series, `pane` is omitted,
 `null`, or a whole number from 0 to 63.
 
+A chart holds at most 64 panes (indexes 0 to 63), the same limit saved state has. On a full chart
+`add_pane` and every study that needs its own pane throw `resource_limit` and change nothing.
+`move_to_pane` and the `pane` option throw `invalid_options` for anything but a whole number from 0
+to 63. Undo, state import and registering a saved custom study never fail for lack of a pane: an
+output that cannot get one stays over its source or draws on the overlay scale of the bottom
+financial pane that is preserved or holds other series or named scales. It never joins an empty pane
+the user made, so that pane is not removed when the study later leaves.
+
 Named price-scale creation rejects empty/reserved/duplicate/overlong IDs, missing panes, and the
 per-pane resource limit without partial mutation. Rebinding to an unknown scale throws
 `invalid_options`; removing a built-in or populated scale throws `unsupported_operation`. Named

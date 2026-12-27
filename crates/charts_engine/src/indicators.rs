@@ -1329,7 +1329,9 @@ impl ChartEngine {
         else {
             return false;
         };
-        if self.indicator_binding_pane(binding_id) == Some(pane) {
+        if self.indicator_binding_pane(binding_id) == Some(pane)
+            || pane == IndicatorPane::Separate && !self.has_pane_capacity()
+        {
             return false;
         }
         match pane {
@@ -1345,15 +1347,7 @@ impl ChartEngine {
                     }
                     self.set_series_price_scale(output, PriceScaleTarget::Overlay);
                 }
-                if volume && let Some(source_pane) = self.series_entry(source).map(|s| s.pane_index)
-                {
-                    self.set_price_scale_margins_for(
-                        source_pane,
-                        PriceScaleTarget::Overlay,
-                        VOLUME_OVERLAY_TOP_MARGIN,
-                        0.0,
-                    );
-                }
+                self.apply_volume_overlay_margins(binding_id);
             }
             IndicatorPane::Separate => {
                 self.place_outputs_in_oscillator_pane(&outputs);
@@ -1372,6 +1366,30 @@ impl ChartEngine {
         }
         self.invalidate_frame_layout_and_axis();
         self.indicator_binding_pane(binding_id) == Some(pane)
+    }
+
+    /// Keep a Volume binding drawn over its source in the bottom part of the source pane.
+    /// Does nothing for other bindings.
+    pub(crate) fn apply_volume_overlay_margins(&mut self, binding_id: SeriesId) {
+        let Some(source) = self
+            .indicators
+            .iter()
+            .find(|binding| {
+                binding.outputs.first() == Some(&binding_id)
+                    && matches!(binding.kind, IndicatorKind::Volume { .. })
+            })
+            .map(|binding| binding.source)
+        else {
+            return;
+        };
+        if let Some(source_pane) = self.series_entry(source).map(|s| s.pane_index) {
+            self.set_price_scale_margins_for(
+                source_pane,
+                PriceScaleTarget::Overlay,
+                VOLUME_OVERLAY_TOP_MARGIN,
+                0.0,
+            );
+        }
     }
 
     /// Remove one complete indicator binding by its stable binding identity.
@@ -1778,6 +1796,19 @@ impl ChartEngine {
         volume_source: Option<SeriesId>,
         mtf_config: Option<MtfConfig>,
     ) -> Vec<SeriesId> {
+        // A study that needs its own pane is refused before it creates anything. Undo and state
+        // import bring back studies that already existed, so they are placed instead.
+        if !self.has_pane_capacity()
+            && self.history.recording()
+            && self.study_restore_pane_cursor.is_none()
+            && !matches!(kind, IndicatorKind::Custom { .. })
+            && kind.valid_native_parameters()
+            && Self::indicator_schema(&kind)
+                .catalog
+                .is_some_and(|catalog| catalog.recommended_pane == IndicatorPane::Separate)
+        {
+            return Vec::new();
+        }
         let ids = self.add_indicator(
             source,
             source_input,
@@ -1793,8 +1824,9 @@ impl ChartEngine {
                     if let Some(series) = self.series_entry_mut(histogram) {
                         series.histogram_updown = true;
                     }
-                    self.place_outputs_in_oscillator_pane(&ids);
-                    if let Some(pane) = self.series_entry(histogram).map(|s| s.pane_index) {
+                    if self.place_outputs_in_oscillator_pane(&ids)
+                        && let Some(pane) = self.series_entry(histogram).map(|s| s.pane_index)
+                    {
                         self.set_price_scale_margins_for(
                             pane,
                             PriceScaleTarget::Right,
@@ -2397,26 +2429,50 @@ impl ChartEngine {
 
     /// Move output series into a fresh oscillator pane below everything (the public reference
     /// separate-pane default, reduced stretch).
-    pub(crate) fn place_outputs_in_oscillator_pane(&mut self, ids: &[SeriesId]) {
-        let restored_pane = self.study_restore_pane_cursor.take().and_then(|index| {
-            if index > 0 && index < self.panes.len() {
-                self.study_restore_pane_cursor = Some(index + 1);
-                Some(index)
-            } else {
-                None
-            }
+    /// Callers refuse a new study when no pane fits. A study that is being brought back then
+    /// joins the overlay scale of the bottom financial pane that stays when the study leaves it,
+    /// which leaves that pane's own scales alone and never takes over an empty pane the user
+    /// made. The source's pane always qualifies. Returns whether the outputs got a pane of their
+    /// own.
+    pub(crate) fn place_outputs_in_oscillator_pane(&mut self, ids: &[SeriesId]) -> bool {
+        let restored = self.study_restore_pane_cursor.and_then(|index| {
+            self.study_restore_pane_cursor = Some(index + 1);
+            (index > 0 && index < self.panes.len()).then_some(index)
         });
-        let restored = restored_pane.is_some();
-        let Some(pane) = restored_pane.or_else(|| self.add_pane(false)) else {
-            return;
+        let created = match restored {
+            Some(_) => None,
+            None => self.add_pane(false),
         };
-        let stretch = self.separate_pane_stretch();
-        if !restored && let Some(p) = self.panes.get_mut(pane) {
+        let own = restored.or(created);
+        let Some(pane) = own.or_else(|| {
+            (0..self.panes.len())
+                .rev()
+                .find(|&index| self.pane_outlives_outputs(index, ids))
+        }) else {
+            return false;
+        };
+        let stretch = created.map(|_| self.separate_pane_stretch());
+        if let (Some(stretch), Some(p)) = (stretch, self.panes.get_mut(pane)) {
             p.stretch_factor = stretch;
         }
         for &id in ids {
-            self.set_series_pane(id, pane, (!restored).then_some(stretch));
+            self.set_series_pane(id, pane, stretch);
+            if own.is_none() {
+                self.set_series_price_scale(id, PriceScaleTarget::Overlay);
+            }
         }
+        own.is_some()
+    }
+
+    /// Whether a financial pane keeps existing once `ids` leave it again: it is preserved, holds
+    /// named scales, or holds another live series. Mirrors `cleanup_if_pane_is_empty`.
+    fn pane_outlives_outputs(&self, index: usize, ids: &[SeriesId]) -> bool {
+        self.pane_uses_financial_time(index)
+            && (self.panes[index].preserve_empty
+                || !self.panes[index].named_scales.is_empty()
+                || self.series.iter().any(|series| {
+                    !series.removed && series.pane_index == index && !ids.contains(&series.id)
+                }))
     }
 
     /// Drop every indicator binding that reads from or writes to `id`, returning the output series

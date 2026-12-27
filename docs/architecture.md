@@ -381,6 +381,13 @@ and pay no retained-memory cost for these foundations.
 
 ### `charts_engine` general-chart domain
 
+A chart holds at most `PERSISTENCE_MAX_PANES` (64) panes, the same constant saved state is validated
+against, so every live topology can be restored. The engine refuses a new study or output that needs a
+pane of its own before creating its series. A study brought back by undo, state import or a late
+custom-study registration on a full chart shares a financial pane instead: the bottom one that
+survives the study leaving again (preserved, holding named scales or other live series), never an
+empty pane the user made.
+
 Each pane has one immutable horizontal-domain binding. Absence of a general binding means
 `financial_time` and continues to use the chart's established `TimeScaleCore`; it is the default
 initial pane and the domain used by every legacy `add_pane` call. The constructor can instead create
