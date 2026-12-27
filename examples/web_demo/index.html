@@ -1179,7 +1179,7 @@ if (last_bar !== undefined) {
   market_price.dataset.direction = last_bar.close >= last_bar.open ? "up" : "down";
 }
 const main = chart.add_series("candlestick", {
-  ...(requested_left_scale ? { priceScaleId: "left" } : {}),
+  ...(requested_left_scale ? { price_scale_id: "left" } : {}),
   ...(parity_fixture !== null ? {
     countdown_visible: false,
     up_color: "#0b9981",
@@ -1874,10 +1874,13 @@ function add_icon_picker_button(container, name, label, svg) {
 for (const icon of chart.builtin_drawing_icons()) {
   add_icon_picker_button(document.getElementById("icon_picker"), icon.name, icon.name.replaceAll("-", " "), icon.svg);
 }
-active_chart_router.set_drawing_tool_listener((tool) => {
+function on_drawing_tool_change(tool) {
   sync_drawing_tool_buttons(tool);
   sync_icon_picker(tool);
-});
+}
+// The grid reports its active cell; a lone chart is subscribed directly. Never both.
+if (grid !== null) grid.set_drawing_tool_listener(on_drawing_tool_change);
+else chart.subscribe_drawing_tool_change(on_drawing_tool_change);
 // The toolbar follows the common selection-settings model: clicking a drawing loads
 // its style into the inputs, so a later change applies on top of the drawing's current style
 // instead of resetting the rest. (#rrggbb needed for the color inputs; other CSS forms skip.)

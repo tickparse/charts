@@ -7751,7 +7751,7 @@ impl ChartEngine {
     /// behavioral `timeScale` keys routed to the core scale through the same setters as the
     /// public time-scale API. Returns the parse error for a malformed patch.
     pub fn apply_options(&mut self, patch_json: &str) -> Result<(), serde_json::Error> {
-        let patch: serde_json::Value = serde_json::from_str(patch_json)?;
+        let mut patch: serde_json::Value = serde_json::from_str(patch_json)?;
         let layout = patch.get("layout");
         if layout
             .and_then(|layout| layout.get("background"))
@@ -7786,8 +7786,15 @@ impl ChartEngine {
         {
             self.crosshair_color_follows_theme = false;
         }
-        if let Some(time_zone) = patch.get("timezone").and_then(serde_json::Value::as_str) {
-            let _ = self.set_time_zone(time_zone);
+        // A rejected zone must not reach the store, or `options()` would report one the axis
+        // does not use.
+        if let Some(value) = patch.get("timezone")
+            && value
+                .as_str()
+                .is_none_or(|zone| self.set_time_zone(zone).is_err())
+            && let Some(object) = patch.as_object_mut()
+        {
+            object.remove("timezone");
         }
         let market = self.market_colors();
         self.options.apply(&patch);

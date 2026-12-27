@@ -37,8 +37,6 @@ export type series_kind =
   | "baseline"
   | "footprint"
   | "tpo"
-  /** @deprecated Use an ordinary `"area"` series with `enable_brushable_area_interaction()`. */
-  | "brushable_area"
   | feature_series_kind
   | "custom";
 
@@ -1359,8 +1357,6 @@ export interface whitespace_data {
   time: time;
 }
 
-/** @deprecated Brushable Area now uses ordinary scalar Area data (`single_value_data`). */
-export interface brushable_area_data { time: time; value: number }
 export interface grouped_bars_data { time: time; values: readonly number[] }
 export interface heatmap_cell { low: number; high: number; amount: number }
 export interface heatmap_data { time: time; cells: readonly heatmap_cell[] }
@@ -1379,7 +1375,6 @@ export interface whisker_box_data {
 }
 
 export type feature_series_data =
-  | brushable_area_data
   | grouped_bars_data
   | heatmap_data
   | hlc_area_data
@@ -2560,7 +2555,42 @@ export interface chart_options {
    * raw `theme` key is never forwarded to the engine.
    */
   theme: "light" | "dark";
+  /**
+   * IANA time zone of the time axis and crosshair labels, for example `"America/New_York"`
+   * (default `"UTC"`). An identifier the engine does not know is ignored;
+   * {@link chart_api.supported_time_zones} lists the built-in ones.
+   */
+  timezone: string;
 }
+
+/**
+ * What `chart.options()` returns: the engine's option store. Package-level settings (`theme`,
+ * gestures, `localization`, `accessibility`, `branding`, `licenseKey`, `initialPane`, `backend` and
+ * `layout.panes.enableResize`) are not kept there. Optional fields appear only once applied.
+ */
+export interface chart_options_snapshot extends Pick<
+  chart_options,
+  "watermark" | "autoSize" | "hoveredSeriesOnTop" | "generalTooltip" | "generalLegend" | "timeScale"
+> {
+  layout: Omit<chart_options["layout"], "background" | "panes"> & {
+    background: { type: string; color: string; topColor: string; bottomColor: string };
+    panes: Omit<chart_options["layout"]["panes"], "enableResize">;
+  };
+  grid: chart_options["grid"];
+  crosshair: Omit<chart_options["crosshair"], "vertLine" | "horzLine"> & {
+    vertLine: Required<crosshair_line_options>;
+    horzLine: Required<crosshair_line_options>;
+    doNotSnapToHiddenSeriesIndices: boolean;
+  };
+  leftPriceScale: chart_price_scale_options_snapshot;
+  rightPriceScale: chart_price_scale_options_snapshot;
+  timezone?: string;
+}
+
+/** One price scale in {@link chart_options_snapshot}. `textColor: null` follows `layout.textColor`. */
+export type chart_price_scale_options_snapshot =
+  Required<Omit<chart_price_scale_options, "textColor" | "boldRoundLabels">>
+  & { textColor: string | null; boldRoundLabels?: boolean };
 
 /** Options accepted when adding a series. */
 export interface series_options {
@@ -2639,8 +2669,6 @@ export interface series_options {
   overlay: boolean;
   /** Pane-local price-scale id; `left`/`right` are built-ins and `""` is the overlay scale. */
   price_scale_id: string;
-  /** Camel-case reference alias of `price_scale_id`. */
-  priceScaleId: string;
   /** Overlay band as fractions of pane height (default `{ top: 0.8, bottom: 0 }` ⇒ bottom fifth). */
   scale_margins: { top: number; bottom: number };
   /** Stacked pane index (0 = top/price pane). A new pane is created on demand (roadmap Phase B1). */
@@ -2654,8 +2682,8 @@ export interface series_options {
   line_type: "simple" | "stepped" | "curved";
   /** Draw a disc at each data point (shown when bars are spaced enough), roadmap Phase B3. */
   point_markers: boolean;
-  /** Baseline price for a baseline series (omit for auto = visible-range midpoint). */
-  baseline_value: number;
+  /** Baseline price for a baseline series; omit or `null` for auto (visible-range midpoint). */
+  baseline_value: number | null;
   /**
    * Pulse an expanding ring at the last value (drives an rAF loop while visible). Default `true`
    * for line and area series and `false` for every other type; set `false` to disable. A value
@@ -2719,7 +2747,7 @@ export interface series_options {
   /** Draw the line itself on line/area/baseline series (reference `lineVisible`, default `true`). */
   line_visible?: boolean;
   /** Point-marker disc radius in CSS px (reference `pointMarkersRadius`); unset = auto. */
-  point_markers_radius?: number;
+  point_markers_radius?: number | null;
   /** Show the crosshair marker on this series or indicator output (engine default `false`). */
   crosshair_marker_visible?: boolean;
   /** Crosshair marker radius in CSS px (reference `crosshairMarkerRadius`, default 4). */
@@ -2737,7 +2765,7 @@ export interface series_options {
   /** Baseline: line color above the baseline (reference `topLineColor`). */
   top_line_color?: string;
   /** Baseline: line width above the baseline in CSS px (reference `topLineWidth`). */
-  top_line_width?: number;
+  top_line_width?: number | null;
   /** Baseline: line style above the baseline, a `LINE_STYLE_TO_U8` value (reference `topLineStyle`). */
   top_line_style?: number;
   /** Baseline: first gradient fill color below the baseline (reference `bottomFillColor1`). */
@@ -2747,7 +2775,7 @@ export interface series_options {
   /** Baseline: line color below the baseline (reference `bottomLineColor`). */
   bottom_line_color?: string;
   /** Baseline: line width below the baseline in CSS px (reference `bottomLineWidth`). */
-  bottom_line_width?: number;
+  bottom_line_width?: number | null;
   /** Baseline: line style below the baseline, a `LINE_STYLE_TO_U8` value (reference `bottomLineStyle`). */
   bottom_line_style?: number;
   /** Histogram base value the bars grow from (reference `base`, default 0). */
@@ -2852,12 +2880,6 @@ export interface feature_brush_style {
   line_width: number;
 }
 
-export interface feature_brush_range {
-  /** Logical range; `from` is inclusive and `to` is exclusive. */
-  range: logical_range;
-  style: feature_brush_style;
-}
-
 /** Rust-engine options shared by the advanced financial series. Irrelevant keys are ignored. */
 export interface feature_series_options {
   colors: readonly string[] | readonly { line: string; area: string }[];
@@ -2865,11 +2887,6 @@ export interface feature_series_options {
   top_color: string;
   bottom_color: string;
   base_price: number;
-  /**
-   * @deprecated Brush ranges are transient presentation state owned by
-   * `enable_brushable_area_interaction()` on an ordinary Area series.
-   */
-  brush_ranges: readonly feature_brush_range[];
   cell_border_width: number;
   cell_border_color: string;
   /** Official Heat Map `cellShader`; evaluated at the host boundary and retained as engine color. */
@@ -3002,6 +3019,26 @@ export interface synthetic_bar {
 
 export type any_series_options = series_options & Partial<feature_series_options> & Partial<footprint_series_options>;
 
+/**
+ * What `series.options()` returns: every option the engine reports, plus the live `bid`/`ask`.
+ * Creation-only and retention options are not reported, and a custom price format comes back
+ * without its `formatter`.
+ */
+export type series_options_snapshot = Required<Omit<
+  series_options,
+  "max_points" | "render_before_time" | "overlay" | "scale_margins" | "pane_stretch" | "price_format"
+>> & {
+  bid: number | null;
+  ask: number | null;
+  price_format:
+    | series_options_price_format_built_in
+    | series_options_price_format_fractional
+    | Omit<series_options_price_format_custom, "formatter">;
+};
+
+export type any_series_options_snapshot =
+  series_options_snapshot & Partial<feature_series_options> & Partial<footprint_series_options>;
+
 export const LINE_TYPE_TO_U8: Record<NonNullable<series_options["line_type"]>, number> = {
   simple: 0,
   stepped: 1,
@@ -3082,8 +3119,6 @@ export const KIND_TO_U8: Record<series_kind, number> = {
   baseline: 5,
   footprint: 8,
   tpo: 9,
-  // Compatibility alias only: brushable area is an ordinary Area series in the engine.
-  brushable_area: 3,
   grouped_bars: 7,
   heatmap: 7,
   hlc_area: 7,
@@ -4276,7 +4311,7 @@ export interface series_api {
   /** Apply series options (currently: `color`). */
   apply_options(options: Partial<any_series_options>): void;
   /** The current (deep-merged) options of this series (reference `ISeriesApi.options`). */
-  options(): any_series_options;
+  options(): any_series_options_snapshot;
   /** Change how the primary series is drawn (candlestick/bar/line/area/histogram). */
   set_type(kind: series_kind): void;
   /**
@@ -4356,7 +4391,7 @@ export interface footprint_series_api extends series_api {
    */
   set_history_series(series: series_api | null): void;
   apply_options(options: Partial<any_series_options> & Partial<footprint_series_options>): void;
-  options(): any_series_options & footprint_series_options;
+  options(): any_series_options_snapshot & footprint_series_options;
   series_type(): "footprint";
 }
 
@@ -5224,7 +5259,7 @@ export interface chart_api {
    * removes the indicator. Distribution handles are runtime-only, not V1 scalar bindings. */
   add_volume_profile(source: series_api, volume_source: series_api, options?: Partial<volume_profile_indicator_options>): volume_profile_indicator_api;
   apply_options(options: deep_partial<chart_options>): void;
-  options(): unknown;
+  options(): chart_options_snapshot;
   time_scale(): time_scale_api;
   price_scale(price_scale_id?: string, pane_index?: number): price_scale_api;
   add_price_scale(options: price_scale_create_options, pane_index?: number): price_scale_api;
@@ -5501,7 +5536,7 @@ export interface chart_api {
    * pending anchor, Backspace removes the latest path vertex, and Escape cancels. `options`
    * templates the drawing created this way. Most tools are one-shot and disarm after each commit;
    * freehand tools (brush, highlighter) stay armed for further strokes. A secondary click or Escape
-   * disarms any tool (listen with {@link chart_api.set_drawing_tool_listener} to sync a toolbar).
+   * disarms any tool (listen with {@link chart_api.subscribe_drawing_tool_change} to sync a toolbar).
    * {@link chart_api.set_keep_drawing_mode} changes both rules.
    */
   set_drawing_tool(
@@ -5520,9 +5555,7 @@ export interface chart_api {
   set_keep_drawing_mode(keep: boolean): boolean;
   /** Whether keep-drawing mode is on. */
   keep_drawing_mode(): boolean;
-  /** Register a listener for armed-tool changes, including engine-side disarms. */
-  set_drawing_tool_listener(listener: ((tool: drawing_kind | null) => void) | null): void;
-  /** Additive drawing-tool state subscription used by toolbar/controller features. */
+  /** Subscribe to armed-tool changes, including engine-side disarms. */
   subscribe_drawing_tool_change(handler: drawing_tool_change_handler): void;
   unsubscribe_drawing_tool_change(handler: drawing_tool_change_handler): void;
   /** Fire after each committed drawing change, in commit order. */

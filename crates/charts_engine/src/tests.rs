@@ -11857,6 +11857,21 @@ fn e03_mtf_confirmed_vs_partial_policy_replay_and_persistence() {
 }
 
 #[test]
+fn a_rejected_time_zone_is_not_reported_by_the_options_store() {
+    let mut engine = ChartEngine::new(900.0, 500.0, 1.0);
+    let zone = |engine: &ChartEngine| engine.options.value().get("timezone").cloned();
+    engine.apply_options(r#"{"timezone":"Mars/Base"}"#).unwrap();
+    assert_eq!(zone(&engine), None);
+    engine
+        .apply_options(r#"{"timezone":"America/New_York"}"#)
+        .unwrap();
+    for rejected in [r#"{"timezone":"Mars/Base"}"#, r#"{"timezone":5}"#] {
+        engine.apply_options(rejected).unwrap();
+        assert_eq!(zone(&engine), Some("America/New_York".into()), "{rejected}");
+    }
+}
+
+#[test]
 fn e03_display_timezone_and_session_zones_never_change_aggregation() {
     let mut engine = ChartEngine::new(900.0, 500.0, 1.0);
     let source = engine.add_series(SeriesKind::Candlestick);

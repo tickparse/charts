@@ -28,7 +28,7 @@ import type {
   alert_api, alert_condition, alert_frequency, alert_line, alert_price_scale,
   alert_remove_request, alert_remove_request_handler, alert_snapshot,
   crosshair_action_request, crosshair_action_request_handler,
-  any_series_options, backend_status, bars_info, chart_api, chart_branding_icon, chart_branding_options, chart_context_handler, chart_context_params, chart_options, chart_state, chart_value_snapshot, comparison_legend_entry, data_changed_handler, dbl_click_handler,
+  any_series_options, any_series_options_snapshot, series_options_snapshot, feature_series_options, backend_status, bars_info, chart_api, chart_branding_icon, chart_branding_options, chart_context_handler, chart_context_params, chart_options, chart_options_snapshot, chart_state, chart_value_snapshot, comparison_legend_entry, data_changed_handler, dbl_click_handler,
   deep_partial, drawing_api, drawing_change, drawing_change_handler, drawing_created_handler, drawing_info, drawing_kind, drawing_options,
     drawing_point, drawing_tool_change_handler, drawing_interval, drawing_property_schema, drawing_kind_options, drawing_template, builtin_drawing_icon,
   session_zones_config, session_zones_input,
@@ -2147,10 +2147,17 @@ export function apply_series_options(wasm: Chart, id: number, options: Partial<a
   series_impl.apply_to(wasm, id, options);
 }
 
+/** An unknown name would reach the engine as 0 and silently draw candlesticks. */
+export function require_series_kind(kind: series_kind): void {
+  if (!Object.hasOwn(KIND_TO_U8, kind)) {
+    throw new ChartError("invalid_options", `unknown series kind '${kind}'`);
+  }
+}
+
 /** Footprint creation cannot be undone by a later option error, so both chart types check the
  * requested price scale first. */
 export function require_price_scale(wasm: Chart, options: Partial<any_series_options>): void {
-  const scale = options.overlay ? "" : options.priceScaleId ?? options.price_scale_id;
+  const scale = options.overlay ? "" : options.price_scale_id;
   const pane = options.pane ?? 0;
   if (scale !== undefined
     && !["left", "right", ""].includes(scale)
@@ -2608,7 +2615,7 @@ class series_impl implements series_api {
     }
     const requested_scale = options.overlay
       ? ""
-      : options.priceScaleId ?? options.price_scale_id;
+      : options.price_scale_id;
     if (options.pane !== undefined || requested_scale !== undefined) {
       const pane = options.pane ?? wasm.series_pane_index(id) ?? 0;
       const scale = requested_scale ?? wasm.series_price_scale_name(id);
@@ -2691,13 +2698,14 @@ class series_impl implements series_api {
     this.chart.repaint();
   }
 
-  options(): any_series_options {
+  options(): any_series_options_snapshot {
     this.assert_live();
-    return JSON.parse(this.chart.wasm.series_options_json(this.id)) as series_options;
+    return JSON.parse(this.chart.wasm.series_options_json(this.id)) as series_options_snapshot;
   }
 
   set_type(kind: series_kind): void {
     this.assert_live();
+    require_series_kind(kind);
     if (
       kind === "custom"
       || is_feature_series_kind(kind)
@@ -3641,10 +3649,10 @@ class feature_series_impl extends series_impl {
     this.chart.repaint();
   }
 
-  options(): any_series_options {
+  options(): any_series_options_snapshot {
     const options = {
       ...super.options(),
-      ...(JSON.parse(this.chart.wasm.feature_series_options_json(this.id)) as Partial<any_series_options>),
+      ...(JSON.parse(this.chart.wasm.feature_series_options_json(this.id)) as Partial<feature_series_options>),
     };
     return this.heatmap_shader === null ? options : { ...options, cell_shader: this.heatmap_shader };
   }
@@ -3894,7 +3902,7 @@ class footprint_series_impl extends series_impl implements footprint_series_api 
     this.chart.repaint();
   }
 
-  options(): any_series_options & footprint_series_options {
+  options(): any_series_options_snapshot & footprint_series_options {
     return {
       ...super.options(),
       ...(JSON.parse(this.chart.wasm.footprint_options_json(this.id)) as footprint_series_options),
@@ -3943,7 +3951,7 @@ class tpo_series_impl extends series_impl implements tpo_series_api {
     this.chart.repaint();
   }
 
-  options(): any_series_options & tpo_series_options {
+  options(): any_series_options_snapshot & tpo_series_options {
     return {
       ...super.options(),
       ...(JSON.parse(this.chart.wasm.tpo_series_options_json(this.id)) as tpo_series_options),
@@ -4914,7 +4922,6 @@ export class chart_impl implements chart_api {
   } | null = null;
   /** Host-side serialization cache for the engine-owned armed drawing template. */
   private tool_options_json = "{}";
-  private tool_listener: ((tool: drawing_kind | null) => void) | null = null;
   /** The armed tool last reported to listeners; the engine may disarm on its own. */
   private reported_tool: drawing_kind | null = null;
   private readonly tool_change_subs = new Set<drawing_tool_change_handler>();
@@ -6464,6 +6471,7 @@ export class chart_impl implements chart_api {
       this.repaint();
       return series;
     }
+    require_series_kind(kind);
     if (kind === "custom") {
       throw new ChartError(
         "invalid_options",
@@ -7796,7 +7804,6 @@ export class chart_impl implements chart_api {
 
   private notify_drawing_tool(tool: drawing_kind | null): void {
     this.reported_tool = tool;
-    this.tool_listener?.(tool);
     for (const handler of this.tool_change_subs) handler(tool);
   }
 
@@ -7809,10 +7816,6 @@ export class chart_impl implements chart_api {
   active_drawing_tool(): drawing_kind | null {
     const wire = Number(this.wasm.active_drawing_tool());
     return DRAWING_KIND_FROM_U8.get(wire) ?? null;
-  }
-
-  set_drawing_tool_listener(listener: ((tool: drawing_kind | null) => void) | null): void {
-    this.tool_listener = listener;
   }
 
   subscribe_drawing_tool_change(handler: drawing_tool_change_handler): void {
@@ -8282,6 +8285,9 @@ export class chart_impl implements chart_api {
     if (branding !== undefined) this.set_branding(branding);
     let engine_options: Record<string, unknown> = rest;
     delete engine_options.licenseKey;
+    // Creation-only choices; the store must not keep them.
+    delete engine_options.initialPane;
+    delete engine_options.backend;
     // layout.panes.enableResize (reference) drives the separator drag here, not the engine; strip it
     // alongside the other gesture keys before forwarding.
     const panes = (rest.layout as { panes?: { enableResize?: boolean } } | undefined)?.panes;
@@ -8542,8 +8548,8 @@ export class chart_impl implements chart_api {
     }
   }
 
-  options(): unknown {
-    return JSON.parse(this.wasm.options_json());
+  options(): chart_options_snapshot {
+    return JSON.parse(this.wasm.options_json()) as chart_options_snapshot;
   }
 
   /**
@@ -8555,7 +8561,7 @@ export class chart_impl implements chart_api {
     if (this.removed) return;
     if (retain) {
       if (this.dom_general_tooltips++ > 0) return;
-      this.engine_general_tooltip_visible = (this.options() as chart_options).generalTooltip.visible;
+      this.engine_general_tooltip_visible = this.options().generalTooltip.visible;
       this.set_engine_general_tooltip(false);
     } else if (this.dom_general_tooltips > 0 && --this.dom_general_tooltips === 0) {
       this.set_engine_general_tooltip(this.engine_general_tooltip_visible);
@@ -9349,7 +9355,6 @@ export class chart_impl implements chart_api {
     this.delta_tooltip_range_listeners.clear();
     this.general_brush_change_subs.clear();
     this.general_legend_change_subs.clear();
-    this.tool_listener = null;
     this.tool_change_subs.clear();
     this.replay_change_subs.clear();
     this.drawing_change_subs.clear();

@@ -26,6 +26,7 @@ import type {
   deep_partial,
   drawing_kind,
   drawing_options,
+  drawing_tool_change_handler,
 } from "./types.js";
 
 /** `horizontal` places the two charts side by side; `vertical` stacks them. */
@@ -153,6 +154,8 @@ interface cell_record {
   created_at: number;
   host_chart_identity: string | null;
   handle: handle_record;
+  /** The grid's own tool subscription on this cell; hosts subscribe beside it. */
+  tool_handler?: drawing_tool_change_handler;
 }
 
 // The public handle's `chart` is read-only externally but assigned once the chart resolves
@@ -275,9 +278,7 @@ export async function create_chart_grid(
   const resolve_divider_color = (): string => {
     if (divider_color !== null) return divider_color;
     const first = cells.values().next().value as cell_record | undefined;
-    const border = (
-      first?.chart.options() as { rightPriceScale?: { borderColor?: string } } | undefined
-    )?.rightPriceScale?.borderColor;
+    const border = first?.chart.options().rightPriceScale.borderColor;
     return border ?? theme_palette(default_theme_name).axis_border!;
   };
 
@@ -456,11 +457,12 @@ export async function create_chart_grid(
     sync_attribution_holder();
     if (state !== undefined) record.chart.import_state(state);
     record.chart.set_keep_drawing_mode(keep_drawing);
-    record.chart.set_drawing_tool_listener((tool) => {
+    record.tool_handler = (tool) => {
       if (id !== active_id) return;
       workspace_tool = tool;
       workspace_tool_listener?.(tool);
-    });
+    };
+    record.chart.subscribe_drawing_tool_change(record.tool_handler);
     // The divider follows the first chart's axis border token live: any apply_options on any
     // cell (theme switch, explicit borderColor) repaints the dividers without a topology change.
     record.chart.subscribe_options_change(restyle_dividers);
@@ -576,7 +578,7 @@ export async function create_chart_grid(
       activate(next_id);
     }
     cell.chart.unsubscribe_options_change(restyle_dividers);
-    cell.chart.set_drawing_tool_listener(null);
+    if (cell.tool_handler) cell.chart.unsubscribe_drawing_tool_change(cell.tool_handler);
     cell.chart.remove();
     cell.slot.remove();
     cells.delete(cell.id);
@@ -715,7 +717,7 @@ export async function create_chart_grid(
       detach_shortcuts?.();
       for (const cell of cells.values()) {
         cell.chart.unsubscribe_options_change(restyle_dividers);
-        cell.chart.set_drawing_tool_listener(null);
+        if (cell.tool_handler) cell.chart.unsubscribe_drawing_tool_change(cell.tool_handler);
         cell.chart.remove();
       }
       cells.clear();

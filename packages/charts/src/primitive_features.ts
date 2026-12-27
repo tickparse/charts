@@ -16,15 +16,12 @@ import {
   attach_native_volume_profile,
 } from "./impl.js";
 import type {
-  chart_options,
   chart_api,
   drawing_api,
   drawing_kind,
   drawing_options,
   drawing_point,
   mouse_event_params,
-  price_line_api,
-  price_line_options,
   price_scale_api,
   series_api,
   time,
@@ -390,11 +387,6 @@ export function create_vertical_line(
   );
 }
 
-/** Engine-owned user price line. */
-export function create_user_price_line(series: series_api, options: price_line_options): price_line_api {
-  return series.create_price_line(options);
-}
-
 /** Move a series to the pane's independent overlay scale and return that scale. */
 export function use_overlay_price_scale(series: series_api): price_scale_api {
   series.apply_options({ price_scale_id: "" });
@@ -430,28 +422,6 @@ export function create_overlay_price_scale(
     },
     price_scale: () => scale,
     detach: native.detach,
-  };
-}
-
-/**
- * Compatibility helper for the now-default native partial live-price line.
- * Prefer `series.apply_options({ price_line_extent: "partial" })` for new code.
- */
-export function create_partial_price_line(
-  series: series_api,
-): detachable_feature {
-  const previous = series.options();
-  series.apply_options({ price_line_visible: true, price_line_extent: "partial" });
-  let attached = true;
-  return {
-    detach() {
-      if (!attached) return;
-      attached = false;
-      series.apply_options({
-        price_line_visible: previous.price_line_visible ?? true,
-        price_line_extent: previous.price_line_extent ?? "partial",
-      });
-    },
   };
 }
 
@@ -753,7 +723,7 @@ export function create_tooltip(chart: chart_api, options: tooltip_options = {}):
     element.style.setProperty("--charts-tooltip-muted", next.text_secondary);
   };
   const apply_theme = (): void => {
-    const resolved = chart.options() as chart_options;
+    const resolved = chart.options();
     element.style.setProperty("--charts-tooltip-font-family", resolved.layout.fontFamily);
     apply_popover();
   };

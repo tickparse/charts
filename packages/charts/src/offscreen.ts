@@ -5,7 +5,8 @@
 import { create_offscreen_chart as wasm_create_offscreen_chart, Chart } from "../pkg/charts_wasm.js";
 
 import {
-  announce_license, apply_series_options, ensure_init, require_price_scale, time_to_utc_seconds,
+  announce_license, apply_series_options, ensure_init, require_price_scale, require_series_kind,
+  time_to_utc_seconds,
 } from "./impl.js";
 import { controller_pointer_flags } from "./gestures.js";
 import { ChartError } from "./errors.js";
@@ -193,11 +194,11 @@ export interface offscreen_key_event {
  */
 export class offscreen_chart {
   register_custom_study(): never {
-    throw new ChartError("unsupported", "custom studies require a main-thread chart");
+    throw new ChartError("unsupported_operation", "custom studies require a main-thread chart");
   }
 
   add_custom_study(): never {
-    throw new ChartError("unsupported", "custom studies require a main-thread chart");
+    throw new ChartError("unsupported_operation", "custom studies require a main-thread chart");
   }
   private readonly stats_scratch = new Float64Array(Chart.frame_stats_len());
   private readonly backend_change_handlers = new Set<(backend: "webgpu" | "canvas2d") => void>();
@@ -281,6 +282,7 @@ export class offscreen_chart {
   /** Adopt the primary series on the first call; later calls append independent series. */
   add_series(kind: series_kind, options: Partial<any_series_options> = {}): number {
     this.assert_live();
+    require_series_kind(kind);
     if (kind === "custom") {
       throw new ChartError("unsupported_operation", "custom series need a DOM host renderer");
     }
@@ -718,6 +720,9 @@ export async function create_offscreen_chart(
   fallback_canvas: OffscreenCanvas,
   init: offscreen_chart_init,
 ): Promise<offscreen_chart> {
+  // Checked before anything binds the canvases, so a bad kind leaves them reusable.
+  const initial_kind = init.series_kind ?? "candlestick";
+  require_series_kind(initial_kind);
   await ensure_init();
   const width = Math.max(init.width, 1);
   const height = Math.max(init.height, 1);
@@ -740,7 +745,6 @@ export async function create_offscreen_chart(
   if (Object.keys(engine_options).length > 0) {
     wasm.apply_options(JSON.stringify(engine_options));
   }
-  const initial_kind = init.series_kind ?? "candlestick";
   if (initial_kind === "footprint") {
     if (wasm.add_footprint_series(true, "{}") === 0xffffffff) {
       throw new ChartError("invalid_options", "default footprint series was rejected");

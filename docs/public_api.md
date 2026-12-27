@@ -327,8 +327,14 @@ The built-in series live-price line is engine-owned. `price_line_extent` default
 (tracked bar/value to the pane's right edge); `"full"` preserves the conventional pane-wide line.
 Both extents use the same `price_line_source`, color, width, and line-style options, including solid,
 dotted, and dashed modes. Indicator outputs inherit the same default because they are ordinary engine
-series. `create_partial_price_line()` remains only as a compatibility controller over these canonical
-series options, not a separate primitive or rendering implementation.
+series.
+
+`series.options()` returns every option the engine reports, plus the live `bid` and `ask`. It leaves
+out `max_points`, `render_before_time`, `overlay`, `scale_margins`, `pane_stretch` and a custom price
+format's `formatter`. `chart.options()` returns the engine's option store
+(`chart_options_snapshot`). Package settings such as `theme`, gestures, `localization`,
+`accessibility`, `branding` and `licenseKey` are not in it, and `timezone` appears only after one is
+applied.
 
 `create_chart` adds a small Tickparse logo link (to https://tickparse.com/) in the
 bottom-left corner of the bottom pane while the chart has a financial pane (charts made only of
@@ -386,8 +392,8 @@ exact types may change in a pre-1.0 minor release.
 `create_delta_tooltip()` is intentionally unavailable on candlestick series; candles use the normal
 hover `create_tooltip()` instead. Delta Tooltip remains available on non-candlestick series such as
 area/line/bar and is composed directly into the brushable-area interaction. Brushable Area is a
-composition over the ordinary `area` series rather than a separate data-bearing series kind; the
-legacy `brushable_area` input spelling remains a compatibility alias that normalizes to `area`.
+composition over the ordinary `area` series rather than a separate data-bearing series kind. An
+unknown series kind, including the removed `brushable_area`, throws `invalid_options`.
 The helper reserves primary mouse/pen pane-drag for the comparison brush while it is attached; axis
 drags keep their ordinary auto/manual-scale behavior and the helper does not globally disable chart
 scroll or scale options. Removing the helper restores the ordinary Area pane-drag path immediately.

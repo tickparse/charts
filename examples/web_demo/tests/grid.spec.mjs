@@ -842,6 +842,47 @@ test("drawing tools and history route only to the stable active cell", async ({ 
   expect(await page.evaluate(() => window.__grid.active_cell().chart.drawings()[0].kind())).toBe("rectangle");
 });
 
+const armed_buttons = (page) => page.evaluate(() =>
+  [...document.querySelectorAll("#drawings_group [data-tool]")]
+    .filter((button) => button.style.background !== "")
+    .map((button) => button.dataset.tool));
+
+test("a host and the grid listener both hear a cell's tool changes", async ({ page }) => {
+  await page.goto("/");
+  await wait_grid(page);
+  await page.evaluate(async () => {
+    const created = await window.__grid.active_cell().split("horizontal");
+    if (created === null) throw new Error("split rejected");
+  });
+  await wait_cell_charts(page);
+  await page.evaluate(() => {
+    const grid = window.__grid;
+    window.__heard = grid.cells().map(() => []);
+    grid.cells().forEach((cell, index) => {
+      cell.chart.subscribe_drawing_tool_change((tool) => window.__heard[index].push(tool));
+    });
+    grid.set_active_cell(grid.cells()[1]);
+    grid.cells()[1].chart.set_drawing_tool("trend_line");
+  });
+  expect(await page.evaluate(() => window.__heard)).toEqual([[], ["trend_line"]]);
+  expect(await armed_buttons(page)).toEqual(["trend_line"]);
+
+  // The inactive cell still reports to its host but leaves the workspace toolbar alone.
+  await page.evaluate(() => window.__grid.cells()[0].chart.set_drawing_tool("rectangle"));
+  expect(await page.evaluate(() => window.__heard)).toEqual([["rectangle"], ["trend_line"]]);
+  expect(await armed_buttons(page)).toEqual(["trend_line"]);
+});
+
+test("the demo toolbar follows a chart without a grid", async ({ page }) => {
+  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d&forceFallbackAdapter=1");
+  await wait_for_chart(page);
+  expect(await page.evaluate(() => window.__grid)).toBeUndefined();
+  await page.evaluate(() => window.__chart.set_drawing_tool("trend_line"));
+  expect(await armed_buttons(page)).toEqual(["trend_line"]);
+  await page.evaluate(() => window.__chart.set_drawing_tool(null));
+  expect(await armed_buttons(page)).toEqual([]);
+});
+
 test("reset view targets only the active chart", async ({ page }) => {
   await page.goto("/");
   await wait_grid(page);

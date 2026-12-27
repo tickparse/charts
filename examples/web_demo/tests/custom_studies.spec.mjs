@@ -429,7 +429,7 @@ test("definitions, parameters, and worker API reject invalid input", async ({ pa
     }
     return { errors, count: chart.series_order().length };
   });
-  expect(result.errors).toEqual([...Array(8).fill("invalid_options"), "unsupported", "unsupported"]);
+  expect(result.errors).toEqual([...Array(8).fill("invalid_options"), "unsupported_operation", "unsupported_operation"]);
   expect(result.count).toBeGreaterThan(0);
 });
 
@@ -463,7 +463,7 @@ test("live offscreen worker rejects custom studies without mutating its chart", 
       worker.terminate();
     }
   });
-  expect(result.response.errors).toEqual(Array(2).fill({ name: "ChartError", code: "unsupported" }));
+  expect(result.response.errors).toEqual(Array(2).fill({ name: "ChartError", code: "unsupported_operation" }));
   expect(result.response.series_ids).toEqual(result.before);
 });
 

@@ -7,7 +7,35 @@ Changes to `@tickparse/charts`. Versions follow the policy in
 
 ### Breaking changes since 0.1.1
 
-TypeScript types. No exported type was removed.
+Removed.
+
+- The `brushable_area` series kind and `brushable_area_data`. Add an `"area"` series and call
+  `enable_brushable_area_interaction()`. An unknown series kind now throws `invalid_options`
+  instead of drawing candlesticks.
+- `chart.set_drawing_tool_listener`. Use `subscribe_drawing_tool_change` and
+  `unsubscribe_drawing_tool_change`. A subscription adds a listener; it does not replace the last
+  one. The grid's `set_drawing_tool_listener` is unchanged.
+- `create_partial_price_line()`. The partial line is the default; set
+  `price_line_extent: "partial"` to restore it. `create_user_price_line()`: call
+  `series.create_price_line()`.
+- The `priceScaleId` series option. Use `price_scale_id`.
+- `feature_series_options.brush_ranges` and `feature_brush_range`, which had no effect.
+- The `"unsupported"` error code. Those calls throw `unsupported_operation`.
+
+Return types that now describe what is returned.
+
+- `chart.options()` was `unknown` and is now `chart_options_snapshot`. Package settings such as
+  `theme`, gestures and `localization` are not part of it.
+- `series.options()` is now `any_series_options_snapshot`. `max_points`, `render_before_time`,
+  `overlay`, `scale_margins` and `pane_stretch` were never returned.
+- Passing that result back to `apply_options` or `add_series` no longer type-checks, because a
+  custom `price_format` is returned without its `formatter`. Set `price_format` yourself, with the
+  formatter.
+- `baseline_value`, `point_markers_radius`, `top_line_width` and `bottom_line_width` can be `null`.
+- `chart_options` has a typed `timezone`.
+- `apply_options` no longer stores the creation-only `initialPane` and `backend`.
+
+TypeScript types.
 
 - `resampled_bar.open`, `high`, `low` and `close` are now `number | null`. They are `null` on gap
   bars, which `gapPolicy: "whitespace"` produces. The default, `"omit"`, produces none.

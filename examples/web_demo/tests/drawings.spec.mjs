@@ -1744,10 +1744,12 @@ test("brush: a click without a drag discards the stroke", async ({ page }) => {
 test("brush and highlighter stay armed between strokes until a right click", async ({ page }) => {
   await goto_fixture(page);
   const s = await anchor_spots(page);
+  await page.evaluate(() => {
+    window.__chart.subscribe_drawing_tool_change((armed) => window.__tool_reports.push(armed));
+  });
   for (const kind of ["brush", "highlighter"]) {
     await page.evaluate((tool) => {
       window.__tool_reports = [];
-      window.__chart.set_drawing_tool_listener((armed) => window.__tool_reports.push(armed));
       window.__chart.set_drawing_tool(tool);
     }, kind);
     const before = (await drawings(page)).length;

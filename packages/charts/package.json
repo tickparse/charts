@@ -69,7 +69,7 @@
     "./dist/charts.css"
   ],
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p type_tests",
     "check:namespace": "bun scripts/namespace_guard.mjs",
     "check:api": "bun scripts/api_surface.mjs",
     "update:api": "bun scripts/api_surface.mjs --update",

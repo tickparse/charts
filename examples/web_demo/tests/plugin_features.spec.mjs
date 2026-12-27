@@ -185,8 +185,7 @@ test("primitive feature helpers compose existing engine and host boundaries", as
     api.create_rectangle_drawing(chart, [{ logical: 14, price: start.low }, { logical: 20, price: end.high }]);
     handles.push(api.create_trend_line(series, [{ time: start.time, price: start.low }, { time: end.time, price: end.high }]));
     handles.push(api.create_vertical_line(series, bars[24].time, { label_text: "Event", show_label: true }));
-    api.create_user_price_line(series, { price: start.close, title: "Level" });
-    handles.push(api.create_partial_price_line(series));
+    series.create_price_line({ price: start.close, title: "Level" });
     handles.push(api.create_session_highlighting(series, { start_hour_utc: 0, end_hour_utc: 24 }));
     handles.push(api.create_highlight_bar_crosshair(chart, series));
     const profile = bars.slice(0, 15).map((bar, index) => ({ price: bar.close, vol: index + 1 }));
@@ -241,19 +240,40 @@ test("primitive feature helpers compose existing engine and host boundaries", as
   expect(page_errors).toEqual([]);
 });
 
-test("legacy brushable_area input normalizes to the built-in Area series", async ({ page }) => {
+test("an unknown series kind is rejected instead of drawing candlesticks", async ({ page }) => {
   await open_chart(page);
   expect(await page.evaluate(() => {
-    const legacy = window.__chart.add_series("brushable_area", {
-      price_line_visible: false,
-      last_value_visible: false,
-    });
-    legacy.set_data(window.__data.slice(0, 20).map((bar) => ({ time: bar.time, value: bar.close })));
-    return {
-      kind: legacy.series_type(),
-      data: legacy.data().length,
-    };
-  })).toEqual({ kind: "area", data: 20 });
+    const chart = window.__chart;
+    const before = chart.series_order().length;
+    const codes = [];
+    for (const attempt of [
+      () => chart.add_series("brushable_area"),
+      () => chart.add_series("toString"),
+      () => window.__main.set_type("brushable_area"),
+    ]) {
+      try { attempt(); codes.push("accepted"); } catch (error) { codes.push(error.code); }
+    }
+    return { codes, added: chart.series_order().length - before, kind: window.__main.series_type() };
+  })).toEqual({ codes: Array(3).fill("invalid_options"), added: 0, kind: "candlestick" });
+});
+
+test("a worker chart rejects an unknown initial kind before binding its canvases", async ({ page }) => {
+  await open_chart(page);
+  expect(await page.evaluate(async () => {
+    const api = await import("/dist/charts_financial.js");
+    const gpu = new OffscreenCanvas(320, 200);
+    const fallback = new OffscreenCanvas(320, 200);
+    let code = "accepted";
+    try {
+      await api.create_offscreen_chart(gpu, fallback, {
+        width: 320, height: 200, dpr: 1, series_kind: "brushable_area", options: { backend: "canvas2d" },
+      });
+    } catch (error) {
+      code = error.code;
+    }
+    // A canvas with a 2D context cannot take another kind, so this proves nothing bound it.
+    return { code, unbound: fallback.getContext("bitmaprenderer") !== null };
+  })).toEqual({ code: "invalid_options", unbound: true });
 });
 
 test("Delta Tooltip rejects candlesticks, normal Tooltip still works, and type conversion removes Delta Tooltip", async ({ page }) => {
