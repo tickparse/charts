@@ -512,6 +512,9 @@ struct ChartInner {
     axis_dirty: bool,
     gpu_groups: Vec<DrawGroup>,
     gpu_atlas_epoch: u64,
+    /// Atlas epoch at the end of this chart's last WebGPU frame, after any reset during
+    /// lowering. A font-load reset request compares against it.
+    gpu_atlas_seen_epoch: u64,
     gpu_image_atlas_epoch: u64,
     /// Pane-primitive registry (plugin platform Phase C-a): host-retained JS plugin objects,
     /// drawn into the pane layers during `render`. Ids are never reused within a chart.
@@ -799,6 +802,7 @@ pub async fn create_chart(
         axis_dirty: true,
         gpu_groups: Vec::new(),
         gpu_atlas_epoch: 0,
+        gpu_atlas_seen_epoch: 0,
         gpu_image_atlas_epoch: 0,
         primitives: Vec::new(),
         series_primitives: Vec::new(),
@@ -936,6 +940,7 @@ pub async fn create_offscreen_chart(
         axis_dirty: true,
         gpu_groups: Vec::new(),
         gpu_atlas_epoch: 0,
+        gpu_atlas_seen_epoch: 0,
         gpu_image_atlas_epoch: 0,
         primitives: Vec::new(),
         series_primitives: Vec::new(),
@@ -6544,13 +6549,22 @@ impl Chart {
     }
 
     /// Test-only instrumentation for the `Prim::Text` texture cache: `{"entries":n,
-    /// "rasterizations":n}` — identical text runs must rasterize once. Absent from the public
+    /// "rasterizations":n,"atlas_epoch":n,"atlas_rows":n}` — identical text runs must rasterize
+    /// once, and a web font load must free the label atlas once. Absent from the public
     /// TypeScript API (reached as `chart.wasm.text_cache_debug()` in the browser specs).
     #[doc(hidden)]
     pub fn text_cache_debug(&self) -> String {
-        self.inner.borrow().text_runs.as_ref().map_or(
-            "{\"entries\":0,\"rasterizations\":0}".to_string(),
-            |store| store.debug_stats(),
+        let inner = self.inner.borrow();
+        let (entries, rasterizations) = inner
+            .text_runs
+            .as_ref()
+            .map_or((0, 0), |store| (store.entries(), store.rasterizations()));
+        let (atlas_epoch, atlas_rows) = inner.gfx.as_ref().map_or((0, 0), |gfx| {
+            let atlas = gfx.shared.atlas.borrow();
+            (atlas.epoch(), atlas.used_height())
+        });
+        format!(
+            "{{\"entries\":{entries},\"rasterizations\":{rasterizations},\"atlas_epoch\":{atlas_epoch},\"atlas_rows\":{atlas_rows}}}"
         )
     }
 }

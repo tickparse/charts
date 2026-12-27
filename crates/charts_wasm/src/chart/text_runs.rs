@@ -290,13 +290,9 @@ impl TextRunStore {
         })
     }
 
-    /// Test instrumentation (the prim-text cache spec): live entries and total rasterizations.
-    pub(super) fn debug_stats(&self) -> String {
-        format!(
-            "{{\"entries\":{},\"rasterizations\":{}}}",
-            self.cache.len(),
-            self.cache.rasterizations()
-        )
+    /// Test instrumentation (the prim-text cache spec): live cache entries.
+    pub(super) fn entries(&self) -> usize {
+        self.cache.len()
     }
 
     pub(super) fn rasterizations(&self) -> u64 {

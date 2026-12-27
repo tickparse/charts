@@ -321,6 +321,29 @@ test("runtime WebGPU loss notifies the owner to reveal the warm Canvas2D surface
   expect(visibility).toEqual(["hidden", "visible"]);
 });
 
+test("worker font loads in a row re-rasterize WebGPU text from a freed atlas", async ({ page }) => {
+  const ready = await create_worker_chart(page, undefined);
+  expect(ready.backend).toBe("webgpu");
+  const result = await send(page, { type: "late_fonts", count: 3 });
+  expect(result.type).toBe("late_fonts");
+  expect(result.backend).toBe("webgpu");
+  expect(result.loads).toHaveLength(3);
+  for (const [load, item] of result.loads.entries()) {
+    expect(item.entries, `before font load ${load}, the dense frame's runs stay cached`).toBeGreaterThan(256);
+    expect(
+      item.revisit,
+      `before font load ${load}, revisiting already-painted bars must not re-rasterize their numbers`,
+    ).toBeLessThan(result.steps * 4);
+    expect(item.redrawn, `font load ${load} re-rasterizes the visible text`).toBeGreaterThan(0);
+    expect(item.epoch_steps, `font load ${load} resets the atlas exactly once`).toBe(1);
+    expect(
+      item.rows_after,
+      `font load ${load} releases the stale rasters' atlas rows`,
+    ).toBeLessThan(item.rows_before);
+  }
+  expect(result.stats.canvas2d_ops).toBe(0);
+});
+
 test("OffscreenCanvas keeps the Canvas2D fallback path renderable", async ({ page }) => {
   const ready = await create_worker_chart(page, "canvas2d");
   expect(ready.backend).toBe("canvas2d");

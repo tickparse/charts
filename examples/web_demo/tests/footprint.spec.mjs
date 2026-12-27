@@ -159,6 +159,48 @@ test("panning a dense footprint reuses cached WebGPU text runs", async ({ page }
   ).toBeLessThan(outbound.length * 4);
 });
 
+test("late web font loads free the WebGPU text atlas before a dense footprint pan", async ({ page }) => {
+  await page.goto("/?forceFallbackAdapter=1&feature=footprint");
+  await page.waitForFunction(() => window.__demo_catalogs?.series.active_id() === "footprint" && window.__chart?.backend?.() === "webgpu");
+  const frames = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const cache = () => page.evaluate(() => JSON.parse(window.__chart.wasm.text_cache_debug()));
+  const pan = async (positions) => {
+    for (const position of positions) {
+      await page.evaluate((value) => window.__chart.time_scale().scroll_to_position(value, false), position);
+      await frames();
+    }
+  };
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(1500);
+  const outbound = Array.from({ length: 12 }, (_, index) => -index * 2);
+  // Each late font load drops the cached rasters of the settled frame; their atlas space must be
+  // released too, or the pan below fills the atlas and compaction evicts the runs it revisits.
+  for (let load = 0; load < 3; load += 1) {
+    const before = await cache();
+    await page.evaluate(async (index) => {
+      const face = new FontFace(`ChartsLateFootprint${index}`, "local('Arial'), local('Liberation Sans')");
+      document.fonts.add(face);
+      await face.load();
+      await document.fonts.ready;
+    }, load);
+    await frames();
+    const reloaded = await cache();
+    expect(reloaded.rasterizations, `font load ${load} re-rasterizes the visible text`).toBeGreaterThan(before.rasterizations);
+    expect(await page.evaluate(() => window.__chart.backend())).toBe("webgpu");
+    await pan(outbound);
+    const warmed = await cache();
+    expect(warmed.entries, "the dense frame's runs stay cached").toBeGreaterThan(256);
+    await pan([...outbound].reverse());
+    await pan(outbound);
+    const revisited = await cache();
+    expect(
+      revisited.rasterizations - warmed.rasterizations,
+      `after font load ${load}, revisiting already-painted bars must not re-rasterize their numbers`,
+    ).toBeLessThan(outbound.length * 4);
+    await pan([0]);
+  }
+});
+
 test("footprint shared-frame semantics execute through WebGPU", async ({ page }) => {
   await open_chart(page, "webgpu");
   const result = await page.evaluate(() => {

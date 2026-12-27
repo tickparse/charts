@@ -2208,8 +2208,12 @@ Browser text measurement crosses into JavaScript only on a miss: canvas `measure
 alignment, and text, sized like the run cache) sit in two-generation memos, so labels that repeat every frame stay
 resident while a churning crosshair price ages out without per-entry bookkeeping.
 A `document.fonts` (or worker `self.fonts`) `loadingdone` event clears both memos, the text-run
-cache, and the engine's drawing text measurements, bumps the WebGPU atlas epoch, and relayouts, so
-axis widths and labels measured against a fallback face re-measure once the web font arrives.
+cache, and the engine's drawing text measurements, requests the label atlas's deferred reset, and
+relayouts, so axis widths and labels measured against a fallback face re-measure once the web font
+arrives. The reset runs at the next frame's compaction or `begin_frame`, before any quad resolves:
+it frees the stale rasters' space and advances the atlas epoch once, so every retained WebGPU group
+and every chart sharing the atlas re-resolves its text. A chart whose last frame predates an atlas
+reset skips its own request, so one font load resets a shared atlas once.
 The browser Canvas2D target tracks the context state it last set (fill, stroke, line width, dash,
 font, alignment, baseline, join/cap) and skips redundant setters; `restore` and rotated text reset
 that knowledge because the context state they return to was not tracked. The package's plugin

@@ -142,6 +142,8 @@ are now read at the slot where they are drawn.
 - Time labels are clipped to the pane instead of running over the price axis.
 - General-chart hit testing matches what is painted right after a layout pass, not only after the
   next frame.
+- After a web font finishes loading, WebGPU text no longer keeps the old text images in the label
+  atlas. Before, a dense footprint pan then filled the atlas and redrew numbers it had just drawn.
 
 ### Size
 

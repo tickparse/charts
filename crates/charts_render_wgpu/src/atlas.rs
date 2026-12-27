@@ -57,6 +57,14 @@ impl AtlasPacker {
         reset
     }
 
+    /// Free every slot before the next frame resolves a quad, unless the atlas already reset
+    /// after `seen_epoch`: that reset freed every slot the caller knew of.
+    fn request_reset(&mut self, seen_epoch: u64) {
+        if self.epoch == seen_epoch {
+            self.reset_before_next_frame = true;
+        }
+    }
+
     fn reset(&mut self) {
         self.cursor_x = 0;
         self.cursor_y = 0;
@@ -174,6 +182,11 @@ impl LabelAtlas {
         self.packer.epoch
     }
 
+    /// Rows the current shelf layout occupies.
+    pub fn used_height(&self) -> u32 {
+        self.packer.used_height()
+    }
+
     pub fn get(&self, key: &str) -> Option<AtlasSlot> {
         self.entries.get(key).copied()
     }
@@ -184,6 +197,17 @@ impl LabelAtlas {
         if self.packer.begin_frame() {
             self.entries.clear();
         }
+    }
+
+    /// Release every slot before the next frame: the texels describe glyphs that no cache
+    /// still references (a web font finished loading). The next frame's compaction or
+    /// [`Self::begin_frame`] applies it, so the epoch advances once and every retained group
+    /// and cache entry re-resolves. `seen_epoch` is the epoch of the caller's last frame; when
+    /// the atlas has reset since then (another chart on the shared atlas handled the same font
+    /// load first), the caller's texels are already free and the request is skipped, so those
+    /// earlier charts do not re-rasterize again.
+    pub fn request_reset(&mut self, seen_epoch: u64) {
+        self.packer.request_reset(seen_epoch);
     }
 
     /// Whether every text run resolved during the current frame remains valid for submission.
@@ -428,6 +452,54 @@ mod tests {
             !packer.begin_frame(),
             "a compaction replaces the deferred reset"
         );
+    }
+
+    #[test]
+    fn requested_reset_frees_the_atlas_at_the_next_frame_only() {
+        let mut packer = AtlasPacker::default();
+        packer.begin_frame();
+        packer.allocate(ATLAS_SIZE, ATLAS_SIZE / 8 * 7).unwrap();
+        assert!(packer.used_height() >= COMPACT_AT_HEIGHT);
+        packer.request_reset(0);
+        packer.request_reset(0);
+        // The current frame's slots stay valid until the frame ends.
+        assert_eq!(packer.epoch, 0);
+        assert!(!packer.frame_overflowed);
+        assert!(packer.begin_frame());
+        assert_eq!(packer.epoch, 1, "repeated requests reset once");
+        assert_eq!(packer.used_height(), 0);
+        assert!(!packer.begin_frame());
+        assert_eq!(packer.epoch, 1);
+
+        // A compaction that runs first consumes the request with the same single epoch step.
+        packer.request_reset(1);
+        packer.repack(&[], COMPACT_BUDGET_HEIGHT);
+        assert_eq!(packer.epoch, 2);
+        assert!(!packer.begin_frame());
+        assert_eq!(packer.epoch, 2);
+    }
+
+    #[test]
+    fn one_font_load_resets_a_shared_atlas_once_for_every_chart() {
+        let mut packer = AtlasPacker::default();
+        packer.begin_frame();
+        packer.allocate(ATLAS_SIZE, ATLAS_SIZE / 2).unwrap();
+        // Both charts last drew at epoch 0. The first chart's handler resets the atlas and
+        // that chart renders before the second chart's handler runs.
+        packer.request_reset(0);
+        assert!(packer.begin_frame());
+        assert_eq!(packer.epoch, 1);
+        packer.allocate(ATLAS_SIZE, ATLAS_SIZE / 4).unwrap();
+        packer.request_reset(0);
+        assert!(
+            !packer.reset_before_next_frame,
+            "the second chart's texels are already free"
+        );
+        assert!(!packer.begin_frame());
+        // The first chart's new rasters stay; the second chart still re-resolves its groups
+        // because its last epoch (0) differs from the atlas epoch.
+        assert_eq!(packer.epoch, 1);
+        assert_eq!(packer.used_height(), ATLAS_SIZE / 4);
     }
 
     #[test]

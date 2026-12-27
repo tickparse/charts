@@ -295,6 +295,9 @@ impl ChartInner {
             if let Some(runs) = self.text_runs.as_mut() {
                 runs.flush_uploads(&atlas, queue);
             }
+            // Lowering can reset the atlas on this frame's first insertion; record the epoch the
+            // frame ended with so a later font-load request is not skipped as already handled.
+            self.gpu_atlas_seen_epoch = atlas.epoch();
             let atlas_valid = atlas.frame_valid() && image_atlas.frame_valid() && !text_failed;
             drop(atlas);
             drop(image_atlas);
@@ -423,8 +426,16 @@ impl ChartInner {
         if let Some(runs) = self.text_runs.as_mut() {
             runs.invalidate_fonts();
         }
-        // Retained WebGPU groups still reference the stale rasters; force every group to re-lower.
-        self.gpu_atlas_epoch = self.gpu_atlas_epoch.wrapping_add(1);
+        // No cache references the old rasters, so their atlas space is released before the next
+        // frame. The reset advances the atlas epoch, which makes every retained WebGPU group
+        // re-lower; a local epoch bump here could land on the new epoch and hide that change.
+        // A chart sharing the atlas that already reset for this load skips the second reset.
+        if let Some(gfx) = self.gfx.as_ref() {
+            gfx.shared
+                .atlas
+                .borrow_mut()
+                .request_reset(self.gpu_atlas_seen_epoch);
+        }
         self.engine.invalidate_text_measurements();
         self.engine.invalidate_axis_frame();
         self.axis_dirty = true;
