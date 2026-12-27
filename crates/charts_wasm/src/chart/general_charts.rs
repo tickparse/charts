@@ -5063,14 +5063,6 @@ impl ChartInner {
             )
     }
 
-    pub fn select_general_hovered(&mut self) -> bool {
-        self.engine.select_general_hovered()
-    }
-
-    pub fn clear_general_selection(&mut self) {
-        self.engine.clear_general_selection();
-    }
-
     pub fn set_general_accessibility_focus(&mut self, series: u32, row: usize) -> bool {
         let Some(series) = GeneralSeriesId::from_raw(series) else {
             return false;

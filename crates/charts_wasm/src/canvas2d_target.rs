@@ -76,15 +76,6 @@ struct ContextState {
 }
 
 impl<'a> WasmCanvas2d<'a> {
-    pub fn new(ctx: &'a CanvasRenderingContext2d) -> Self {
-        Self {
-            ctx,
-            image_store: None,
-            ops: 0,
-            state: ContextState::default(),
-        }
-    }
-
     pub(crate) fn with_images(
         ctx: &'a CanvasRenderingContext2d,
         image_store: &'a mut CanvasImageStore,

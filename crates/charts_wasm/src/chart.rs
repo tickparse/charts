@@ -52,7 +52,6 @@ use crate::backend_policy::{
 };
 use crate::telemetry::{FRAME_STATS_LEN, FrameTelemetry};
 use charts_core::model::data_layer::SeriesId;
-use charts_core::model::data_validation::sanitize_ohlc;
 use charts_core::model::plot_list::MismatchDirection;
 use charts_core::options::{ChartOptions, ChartTheme};
 use charts_core::scale::price_scale_core::PriceScaleMode;
@@ -63,8 +62,7 @@ use charts_engine::{
     InstrumentMetadata, Marker, OrderId, PaneId, PositionId, PriceFormatterFn, PriceScaleId,
     PriceScaleSide, PriceScaleTarget, PrimitiveAutoscaleContribution, SeriesKind,
     TickMarkFormatterFn, TimeFormatterFn, TradingExecution, TradingPosition, TradingSnapshot,
-    TradingStyleOptions, WorkingOrder, crosshair_mode_from_u8, line_style_from_u8, marker_pos,
-    marker_shape,
+    TradingStyleOptions, WorkingOrder, line_style_from_u8, marker_pos, marker_shape,
 };
 use charts_render::canvas2d::{Canvas2d, Viewport as CanvasViewport, execute as execute_canvas2d};
 use charts_render::color::Color;
@@ -371,15 +369,6 @@ fn price_scale_mode_from_u8(mode: u8) -> PriceScaleMode {
         2 => PriceScaleMode::Percentage,
         3 => PriceScaleMode::IndexedTo100,
         _ => PriceScaleMode::Normal,
-    }
-}
-
-fn price_scale_mode_to_u8(mode: PriceScaleMode) -> u8 {
-    match mode {
-        PriceScaleMode::Normal => 0,
-        PriceScaleMode::Logarithmic => 1,
-        PriceScaleMode::Percentage => 2,
-        PriceScaleMode::IndexedTo100 => 3,
     }
 }
 
@@ -1294,25 +1283,12 @@ impl Chart {
         }
     }
 
-    pub fn trading_hover_at(&mut self, x_css: f64, y_css: f64) -> bool {
-        self.inner
-            .borrow_mut()
-            .engine
-            .set_trading_hover(x_css, y_css)
-    }
-
     pub fn trading_cursor_at(&self, x_css: f64, y_css: f64) -> u8 {
         match self.inner.borrow().engine.trading_cursor_at(x_css, y_css) {
             None => 0,
             Some(charts_engine::TradingCursor::Pointer) => 1,
             Some(charts_engine::TradingCursor::Grab) => 2,
         }
-    }
-
-    /// Reveal the hovered trading control's action tooltip once the host's hover dwell elapses.
-    /// Returns whether the frame changed, so the caller can skip the repaint.
-    pub fn arm_trading_tooltip(&mut self) -> bool {
-        self.inner.borrow_mut().engine.arm_trading_tooltip()
     }
 
     pub fn clear_trading_hover(&mut self) -> bool {
@@ -2243,47 +2219,12 @@ impl Chart {
         self.inner.borrow_mut().remove_native_primitive(id)
     }
 
-    /// Remove a series (and any indicators derived from it). Returns true if a live series
-    /// was removed; any id may be removed (reference `removeSeries`) — "primary series" consumers
-    /// fall back to the first visible non-removed series.
-    pub fn remove_series(&mut self, id: u32) -> bool {
-        self.inner.borrow_mut().remove_series(id)
-    }
-
-    /// `remove_series` reporting every tombstoned id (the series plus derived indicator
-    /// outputs) for the host's per-series removal events; empty = nothing removed.
+    /// Remove a series (and any indicators derived from it), reporting every tombstoned id (the
+    /// series plus derived indicator outputs) for the host's per-series removal events; empty =
+    /// nothing removed. Any id may be removed (reference `removeSeries`) — "primary series"
+    /// consumers fall back to the first visible non-removed series.
     pub fn remove_series_tracked(&mut self, id: u32) -> Vec<u32> {
         self.inner.borrow_mut().remove_series_tracked(id)
-    }
-
-    pub fn options_volume_visible(&self, study_id: u32) -> bool {
-        self.inner
-            .borrow()
-            .engine
-            .external_study_visible(u64::from(study_id))
-            .unwrap_or(false)
-    }
-
-    pub fn set_options_volume_visible(&mut self, study_id: u32, visible: bool) -> bool {
-        self.inner
-            .borrow_mut()
-            .engine
-            .set_external_study_visible(u64::from(study_id), visible)
-    }
-
-    pub fn open_interest_visible(&self, study_id: u32) -> bool {
-        self.inner
-            .borrow()
-            .engine
-            .external_study_visible(u64::from(study_id))
-            .unwrap_or(false)
-    }
-
-    pub fn set_open_interest_visible(&mut self, study_id: u32, visible: bool) -> bool {
-        self.inner
-            .borrow_mut()
-            .engine
-            .set_external_study_visible(u64::from(study_id), visible)
     }
 
     /// JSON lineage of an indicator output series (`{"kind","period","deviation","source",
@@ -2917,35 +2858,6 @@ impl Chart {
             .unwrap_or_else(|_| "null".into())
     }
 
-    /// Sets the main series' data (series 0). `times` are ascending UTC seconds.
-    pub fn set_data(
-        &mut self,
-        times: &[f64],
-        open: &[f64],
-        high: &[f64],
-        low: &[f64],
-        close: &[f64],
-    ) {
-        self.inner
-            .borrow_mut()
-            .set_data(times, open, high, low, close);
-    }
-
-    /// Sets a series' data by id.
-    pub fn set_series_data(
-        &mut self,
-        id: u32,
-        times: &[f64],
-        open: &[f64],
-        high: &[f64],
-        low: &[f64],
-        close: &[f64],
-    ) {
-        self.inner
-            .borrow_mut()
-            .set_series_data(id, times, open, high, low, close);
-    }
-
     /// Typed-array ingestion path: wasm-bindgen passes the JS views as externrefs and the engine
     /// takes one owned copy, avoiding the temporary slice copy generated for `&[f64]` methods.
     pub fn set_series_data_typed(
@@ -3089,28 +3001,6 @@ impl Chart {
         self.inner.borrow().rings.len() as u32
     }
 
-    /// Streaming update of the main series (append new time or replace last).
-    pub fn update_bar(&mut self, time: f64, open: f64, high: f64, low: f64, close: f64) {
-        self.inner
-            .borrow_mut()
-            .update_bar(time, open, high, low, close);
-    }
-
-    /// Streaming update of an arbitrary series by id (append new time or replace last).
-    pub fn update_series_bar(
-        &mut self,
-        series_id: u32,
-        time: f64,
-        open: f64,
-        high: f64,
-        low: f64,
-        close: f64,
-    ) {
-        self.inner
-            .borrow_mut()
-            .update_series_bar(series_id, time, open, high, low, close);
-    }
-
     /// Per-data-point color overrides (reference data-item colors). Each channel is a `Uint32Array`
     /// of packed RGBA values — `0xRRGGBBAA` (e.g. opaque red = `0xFF0000FF`, half-alpha green
     /// = `0x00FF0080`) — or `undefined`/`null`/empty for absent. Within a present channel, a
@@ -3118,8 +3008,8 @@ impl Chart {
     /// so 0 is reserved as the absent marker). Channels: `body` = candle/bar body, line/area
     /// stroke + point marker, histogram column; `wick`/`border` = candlestick parts. Lengths
     /// must equal the series' row count or the whole call is rejected (console warning, no
-    /// partial state). `set_series_data` resets all point colors for the series — call this
-    /// right after it.
+    /// partial state). `set_series_data_typed` resets all point colors for the series — call
+    /// this right after it.
     pub fn set_series_point_colors(
         &mut self,
         id: u32,
@@ -3132,11 +3022,10 @@ impl Chart {
             .set_series_point_colors(id, body, wick, border);
     }
 
-    /// Streaming update like [`update_series_bar`] that also sets the target bar's three
-    /// per-point color channels (`undefined` = no custom color for that channel; packed RGBA
-    /// `0xRRGGBBAA` as in [`set_series_point_colors`]). Append-new-time vs replace-last
-    /// semantics mirror the plain update.
-    #[allow(clippy::too_many_arguments)] // mirrors update_series_bar plus the three reference color slots
+    /// Streaming update of the series with `id` (append a new time or replace the last) that
+    /// also sets the target bar's three per-point color channels (`undefined` = no custom color
+    /// for that channel; packed RGBA `0xRRGGBBAA` as in [`set_series_point_colors`]).
+    #[allow(clippy::too_many_arguments)] // one series id, time, OHLC, and the three reference color slots
     pub fn update_series_bar_styled(
         &mut self,
         id: u32,
@@ -3157,16 +3046,9 @@ impl Chart {
     /// Apply a per-series `priceFormat` (reference PriceFormat) as JSON:
     /// `{"type":"price"|"volume"|"percent", "precision"?, "min_move"?, "increment"?, "rounding"?}`
     /// or `{"type":"custom", "min_move"?, "increment"?, "rounding"?}` (keeps a formatter installed
-    /// via [`set_series_price_formatter`]; switching to a non-custom type clears it). Malformed
-    /// JSON or an unknown type/id is ignored with a console warning.
-    pub fn series_apply_price_format_json(&mut self, id: u32, json: &str) {
-        self.inner
-            .borrow_mut()
-            .series_apply_price_format_json(id, json);
-    }
-
-    /// Checked variant of [`Self::series_apply_price_format_json`] that rejects invalid patches
-    /// atomically with a descriptive `JsValue` error for structured TS `ChartError` translation.
+    /// via [`set_series_price_formatter`]; switching to a non-custom type clears it). Rejects an
+    /// invalid patch atomically with a descriptive `JsValue` error for structured TS `ChartError`
+    /// translation.
     pub fn try_series_apply_price_format_json(
         &mut self,
         id: u32,
@@ -3192,13 +3074,8 @@ impl Chart {
             .set_series_price_formatter(id, formatter);
     }
 
-    /// Sets a series' line/area color (overrides the kind default).
-    pub fn set_series_color(&mut self, id: u32, r: u8, g: u8, b: u8) {
-        self.inner.borrow_mut().set_series_color(id, r, g, b);
-    }
-
-    /// Sets a series' line/area/histogram stroke color from a CSS string, preserving alpha
-    /// (the r/g/b `set_series_color` form is opaque-only). Unparseable strings are ignored.
+    /// Sets a series' line/area/histogram stroke color from a CSS string, preserving alpha.
+    /// Unparseable strings are ignored.
     pub fn set_series_color_css(&mut self, id: u32, css: &str) {
         self.inner.borrow_mut().set_series_color_css(id, css);
     }
@@ -3225,11 +3102,6 @@ impl Chart {
         self.inner
             .borrow_mut()
             .set_series_max_points(id, max_points);
-    }
-
-    /// This series' retention ceiling, or `undefined` when unbounded.
-    pub fn series_max_points(&self, id: u32) -> Option<f64> {
-        self.inner.borrow().series_max_points(id)
     }
 
     /// Set candlestick/bar body colors per direction; same keep/clear/pin contract as the wick
@@ -3405,12 +3277,7 @@ impl Chart {
 
     /// Move a series into stacked pane `pane_index` (0 = top/price pane), creating panes as needed;
     /// `stretch_factor` sizes a newly-created pane relative to the others; `undefined` gives it the
-    /// compact separate-pane height. Call `render()` after (roadmap Phase B1).
-    pub fn set_series_pane(&mut self, id: u32, pane_index: usize, stretch_factor: Option<f64>) {
-        self.inner
-            .borrow_mut()
-            .set_series_pane(id, pane_index, stretch_factor);
-    }
+    /// compact separate-pane height. Returns false when the move is rejected. Call `render()` after.
     pub fn try_set_series_pane(
         &mut self,
         id: u32,
@@ -3452,20 +3319,12 @@ impl Chart {
     pub fn pane_index_for_id(&self, stable_id: u32) -> Option<u32> {
         self.inner.borrow().pane_index_for_id(stable_id)
     }
-    /// CSS Y of each pane boundary (for the host to hit-test separators).
-    pub fn pane_separator_ys(&self) -> Vec<f64> {
-        self.inner.borrow().pane_separator_ys()
-    }
     /// JSON `{left, top, width, height}` of pane `i`'s content area in CSS px relative to the
     /// chart container — the anchor for platform-rendered per-pane chrome (indicator chips).
     pub fn pane_geometry_json(&self, i: usize) -> String {
         self.inner.borrow().pane_geometry_json(i)
     }
 
-    /// Drag the separator below pane `i` by `delta_css`. Call `render()` after (roadmap Phase B1).
-    pub fn drag_pane_separator(&mut self, i: usize, delta_css: f64) {
-        self.inner.borrow_mut().drag_pane_separator(i, delta_css);
-    }
     /// CSS height of pane `i` from the last layout pass (0 if out of range).
     pub fn pane_height(&self, i: usize) -> f64 {
         self.inner.borrow().pane_height(i)
@@ -4725,14 +4584,6 @@ impl Chart {
         self.inner.borrow().general_accessibility_focused_hit_json()
     }
 
-    pub fn select_general_hovered(&mut self) -> bool {
-        self.inner.borrow_mut().select_general_hovered()
-    }
-
-    pub fn clear_general_selection(&mut self) {
-        self.inner.borrow_mut().clear_general_selection();
-    }
-
     pub fn set_general_accessibility_focus(&mut self, series: u32, row: usize) -> bool {
         self.inner
             .borrow_mut()
@@ -4949,12 +4800,6 @@ impl Chart {
             .set_tick_mark_max_character_length(n);
     }
 
-    /// Set the hovered pane separator for the `layout.panes.separatorHoverColor` band
-    /// (reference pane-separator.ts hover handle; -1 = none). Call `render()` to repaint.
-    pub fn set_separator_hover(&mut self, index: i32) {
-        self.inner.borrow_mut().set_separator_hover(index);
-    }
-
     /// reference `timeScale.secondsVisible`: include seconds in time labels.
     pub fn set_seconds_visible(&mut self, visible: bool) {
         self.inner.borrow_mut().set_seconds_visible(visible);
@@ -4964,11 +4809,6 @@ impl Chart {
     /// axis/crosshair calendar boundaries and labels are localized with DST-aware rules.
     pub fn set_time_zone(&mut self, time_zone: &str) -> bool {
         self.inner.borrow_mut().set_time_zone(time_zone)
-    }
-
-    /// Current IANA chart display time-zone identifier.
-    pub fn time_zone(&self) -> String {
-        self.inner.borrow().time_zone().to_string()
     }
 
     /// Format a canonical UTC-second timestamp exactly as the shared crosshair time label.
@@ -5107,11 +4947,6 @@ impl Chart {
     /// reference `localization.timeFormatter`: `(timeSeconds: number) => string`. Pass `null` to clear.
     pub fn set_time_formatter(&mut self, f: Option<js_sys::Function>) {
         self.inner.borrow_mut().set_time_formatter(f);
-    }
-
-    /// 0 = normal, 1 = magnet (reference default), 2 = hidden, 3 = magnet OHLC.
-    pub fn set_crosshair_mode(&mut self, mode: u8) {
-        self.inner.borrow_mut().set_crosshair_mode(mode);
     }
 
     /// Deep-merge a JSON options patch (reference `applyOptions` semantics) — e.g.
@@ -5557,15 +5392,6 @@ impl Chart {
             (ask.is_finite()).then_some(ask),
         );
     }
-    /// One normalized notch scales the range like a 15 px price-axis drag. Call `render()` after.
-    pub fn price_axis_wheel_zoom(&mut self, pane: usize, target: u32, y_css: f64, scale: f64) {
-        self.inner.borrow_mut().engine.price_axis_wheel_zoom(
-            pane,
-            price_scale_target_from_u32(target),
-            y_css,
-            scale,
-        );
-    }
     /// Eased scroll-to-position (the engine owns the cubic ease-out and applies each tick).
     pub fn start_scroll_animation(&mut self, target: f64, duration_ms: f64, now_ms: f64) {
         self.inner
@@ -5597,17 +5423,8 @@ impl Chart {
     pub fn set_bar_spacing(&mut self, spacing: f64) {
         self.inner.borrow_mut().set_bar_spacing(spacing);
     }
-    pub fn set_right_offset(&mut self, offset: f64) {
-        self.inner.borrow_mut().set_right_offset(offset);
-    }
     pub fn set_crosshair(&mut self, x_css: f64, y_css: f64) {
         self.inner.borrow_mut().set_crosshair(x_css, y_css);
-    }
-    /// the public reference's Ctrl-held magnet: the gesture layer forwards the live modifier state; a
-    /// Normal-mode crosshair then snaps to the hovered bar's rendered prices on the next
-    /// `render()` (OHLC for candles/bars, close/value for scalar series).
-    pub fn set_crosshair_ohlc_magnet(&mut self, enabled: bool) {
-        self.inner.borrow_mut().engine.crosshair_ohlc_magnet = enabled;
     }
 
     /// Whether the OHLC crosshair magnet is currently engaged.
@@ -5740,17 +5557,9 @@ impl Chart {
     pub fn drawing_point_to_coordinate(&self, id: u32, index: usize) -> Vec<f64> {
         self.inner.borrow().drawing_point_to_coordinate(id, index)
     }
-    /// Exact text-run anchor `[x, y]` in overlay CSS px for inline drawing editing.
-    pub fn drawing_text_coordinate(&self, id: u32) -> Vec<f64> {
-        self.inner.borrow().drawing_text_coordinate(id)
-    }
     /// Exact text-run transform `[x, y, clockwise_radians]` in overlay CSS px.
     pub fn drawing_text_transform(&self, id: u32) -> Vec<f64> {
         self.inner.borrow().drawing_text_transform(id)
-    }
-    /// Trend-line label/placeholder hit identity, or zero when the point misses.
-    pub fn drawing_text_hit_at(&self, x_css: f64, y_css: f64) -> u32 {
-        self.inner.borrow().drawing_text_hit_at(x_css, y_css)
     }
     /// Every drawing as a JSON array in z-order (`{id, kind, pane_index, points, ...options}`).
     pub fn drawings_json(&self) -> String {
@@ -5786,15 +5595,6 @@ impl Chart {
     }
     pub fn move_drawing_z_order(&mut self, id: u32, delta: i32) -> bool {
         self.inner.borrow_mut().move_drawing_z_order(id, delta)
-    }
-    pub fn set_drawing_visibility(&mut self, id: u32, visible: bool) -> bool {
-        self.inner.borrow_mut().set_drawing_visibility(id, visible)
-    }
-    pub fn set_drawing_locked(&mut self, id: u32, locked: bool) -> bool {
-        self.inner.borrow_mut().set_drawing_locked(id, locked)
-    }
-    pub fn set_drawing_group(&mut self, id: u32, group_json: &str) -> bool {
-        self.inner.borrow_mut().set_drawing_group(id, group_json)
     }
     pub fn set_drawing_group_visibility(&mut self, group_id: &str, visible: bool) -> u32 {
         self.inner
@@ -5862,19 +5662,8 @@ impl Chart {
     pub fn clear_drawings(&mut self) {
         self.inner.borrow_mut().clear_drawings();
     }
-    /// Click-to-select arbitration: selects the drawing under the point (clears on a miss) and
-    /// reports whether one was hit, so the host skips its series-selection path.
-    pub fn select_drawing_at(&mut self, x_css: f64, y_css: f64) -> bool {
-        self.inner.borrow_mut().select_drawing_at(x_css, y_css)
-    }
     pub fn set_selected_drawing(&mut self, id: Option<u32>) {
         self.inner.borrow_mut().set_selected_drawing(id);
-    }
-    /// Mark the drawing whose dedicated host editor currently owns text input. Frame
-    /// construction retains committed glyphs for the overlay caret and preserves an empty
-    /// trend label's measured middle gap. Clear (`undefined`) when the editor closes.
-    pub fn set_editing_drawing(&mut self, id: Option<u32>) {
-        self.inner.borrow_mut().engine.set_editing_drawing(id);
     }
     /// Open the engine-owned typing session for a text drawing or trend label. The browser keeps
     /// its native editable surface (IME, clipboard, accessibility) and paints its own caret, so it
@@ -5943,10 +5732,6 @@ impl Chart {
     pub fn selected_drawing(&self) -> Option<u32> {
         self.inner.borrow().selected_drawing()
     }
-    /// Delete/Backspace: remove every selected drawing. False while nothing is selected.
-    pub fn remove_selected_drawing(&mut self) -> bool {
-        self.inner.borrow_mut().remove_selected_drawing()
-    }
     /// Remove every selected drawing as one undo step; returns how many were removed.
     pub fn remove_selected_drawings(&mut self) -> u32 {
         self.inner.borrow_mut().remove_selected_drawings()
@@ -5983,13 +5768,6 @@ impl Chart {
     pub fn drawing_drag_start_at(&mut self, x_css: f64, y_css: f64) -> bool {
         self.inner.borrow_mut().drawing_drag_start_at(x_css, y_css)
     }
-    pub fn drawing_drag_start_at_device(&mut self, x_css: f64, y_css: f64, device: u8) -> bool {
-        let profile = charts_engine::HitProfile::for_device(input_device_from_u8(device));
-        self.inner
-            .borrow_mut()
-            .engine
-            .drawing_drag_start_at_with_profile(x_css, y_css, profile)
-    }
     pub fn drawing_drag_to(&mut self, x_css: f64, y_css: f64, magnet: bool, straighten: bool) {
         self.inner
             .borrow_mut()
@@ -5997,9 +5775,6 @@ impl Chart {
     }
     pub fn drawing_drag_end(&mut self) {
         self.inner.borrow_mut().drawing_drag_end();
-    }
-    pub fn drawing_drag_cancel(&mut self) {
-        self.inner.borrow_mut().engine.drawing_drag_cancel();
     }
     pub fn drawing_drag_active(&self) -> bool {
         self.inner.borrow().drawing_drag_active()
@@ -6139,10 +5914,6 @@ impl Chart {
             .borrow_mut()
             .measure_pointer_up(x_css, y_css, magnet)
     }
-    /// Dismiss the transient measure. Returns whether one existed.
-    pub fn cancel_measure(&mut self) -> bool {
-        self.inner.borrow_mut().cancel_measure()
-    }
     pub fn measure_active(&self) -> bool {
         self.inner.borrow().measure_active()
     }
@@ -6151,94 +5922,14 @@ impl Chart {
         self.inner.borrow().measure_points_json()
     }
 
-    /// Arm interactive creation of a tool kind ("" options = defaults): the next clicks place
-    /// anchors through `drawing_create_click`, moves preview through `drawing_create_move`.
-    pub fn drawing_create_begin(&mut self, kind: u8, options_json: &str) -> bool {
-        self.inner
-            .borrow_mut()
-            .drawing_create_begin(kind, options_json)
-    }
-    pub fn drawing_create_apply_options(&mut self, options_json: &str) -> bool {
-        self.inner
-            .borrow_mut()
-            .drawing_create_apply_options(options_json)
-    }
-    /// Place the next creation anchor: 0 unarmed, -1 pending more anchors, > 0 the committed
-    /// drawing's id (left selected, industry-standard). `magnet` snaps the anchor to the nearest
-    /// rendered bar price (OHLC for candles/bars, close/value for scalar series); `straighten`
-    /// constrains a second anchor to 0°/45°/90° (a rectangle to a square).
-    pub fn drawing_create_click(
-        &mut self,
-        x_css: f64,
-        y_css: f64,
-        magnet: bool,
-        straighten: bool,
-    ) -> i64 {
-        self.inner
-            .borrow_mut()
-            .drawing_create_click(x_css, y_css, magnet, straighten)
-    }
-    pub fn drawing_create_move(&mut self, x_css: f64, y_css: f64, magnet: bool, straighten: bool) {
-        self.inner
-            .borrow_mut()
-            .drawing_create_move(x_css, y_css, magnet, straighten);
-    }
-    /// Finish an active multi-click path. Returns the committed drawing id, or 0 when the
-    /// pending creation is not a valid path.
-    pub fn drawing_create_finish(&mut self) -> u32 {
-        self.inner.borrow_mut().drawing_create_finish()
-    }
-    /// Remove the latest placed vertex from an active multi-click path.
-    pub fn drawing_create_pop_anchor(&mut self) -> bool {
-        self.inner.borrow_mut().drawing_create_pop_anchor()
-    }
-    pub fn drawing_create_cancel(&mut self) {
-        self.inner.borrow_mut().drawing_create_cancel();
-    }
+    /// Whether an interactive drawing creation is armed.
     pub fn drawing_create_active(&self) -> bool {
         self.inner.borrow().drawing_create_active()
-    }
-
-    // --- freehand brush (press-drag-release capture; engine owns input decimation) ---
-
-    /// Begin a brush stroke (pointer-down with the brush tool armed; "" options = defaults).
-    /// False off the panes/data.
-    pub fn brush_create_start(&mut self, options_json: &str, x_css: f64, y_css: f64) -> bool {
-        self.inner
-            .borrow_mut()
-            .brush_create_start(options_json, x_css, y_css)
-    }
-    /// Capture the next stroke point from a pointer move (engine-decimated by distance).
-    pub fn brush_create_add(&mut self, x_css: f64, y_css: f64) {
-        self.inner.borrow_mut().brush_create_add(x_css, y_css);
-    }
-    /// Commit the stroke (pointer-up): the captured path is stored as-is (input decimation
-    /// already bounded it) and rendered as a smooth curved polyline, left selected. 0 =
-    /// degenerate stroke discarded (a click without a drag).
-    pub fn brush_create_end(&mut self) -> u32 {
-        self.inner.borrow_mut().brush_create_end()
-    }
-    pub fn brush_create_cancel(&mut self) {
-        self.inner.borrow_mut().brush_create_cancel();
-    }
-    pub fn brush_create_active(&self) -> bool {
-        self.inner.borrow().brush_create_active()
     }
     /// industry-standard reset view: default bar spacing/right offset plus autoscale restored
     /// on every pane's price scales; the next `render()` recalculates the visible ranges.
     pub fn reset_view(&mut self) {
         self.inner.borrow_mut().engine.reset_view();
-    }
-    /// Restore autoscale on every pane-local built-in, named, hidden, and overlay price scale.
-    pub fn reset_price_scales(&mut self) {
-        self.inner.borrow_mut().engine.reset_price_scales();
-    }
-    /// Restore autoscale only on the exact pane-local price scale under an axis double-click.
-    pub fn reset_price_scale(&mut self, pane: usize, target: u32) {
-        self.inner
-            .borrow_mut()
-            .engine
-            .reset_price_scale(pane, price_scale_target_from_u32(target));
     }
     /// reference `chart.setCrosshairPosition(price, time, series)`: position the crosshair at a
     /// data point with no DOM event — `time` must resolve exactly to a bar (false
@@ -6295,9 +5986,6 @@ impl Chart {
     pub fn bar_spacing(&self) -> f64 {
         self.inner.borrow().bar_spacing()
     }
-    pub fn right_offset(&self) -> f64 {
-        self.inner.borrow().right_offset()
-    }
     pub fn scroll_position(&self) -> f64 {
         self.inner.borrow().scroll_position()
     }
@@ -6335,32 +6023,20 @@ impl Chart {
             .borrow_mut()
             .set_price_scale_visible_range(pane, target, from, to);
     }
-    pub fn price_scale_auto_scale(&self, pane: usize, target: u32) -> Option<bool> {
-        self.inner.borrow().price_scale_auto_scale(pane, target)
-    }
     pub fn set_price_scale_auto_scale(&mut self, pane: usize, target: u32, enabled: bool) {
         self.inner
             .borrow_mut()
             .set_price_scale_auto_scale(pane, target, enabled);
-    }
-    pub fn price_scale_inverted(&self, pane: usize, target: u32) -> Option<bool> {
-        self.inner.borrow().price_scale_inverted(pane, target)
     }
     pub fn set_price_scale_inverted(&mut self, pane: usize, target: u32, inverted: bool) {
         self.inner
             .borrow_mut()
             .set_price_scale_inverted(pane, target, inverted);
     }
-    pub fn price_scale_margins(&self, pane: usize, target: u32) -> Vec<f64> {
-        self.inner.borrow().price_scale_margins(pane, target)
-    }
     pub fn set_price_scale_margins(&mut self, pane: usize, target: u32, top: f64, bottom: f64) {
         self.inner
             .borrow_mut()
             .set_price_scale_margins(pane, target, top, bottom);
-    }
-    pub fn price_scale_mode(&self, pane: usize, target: u32) -> Option<u8> {
-        self.inner.borrow().price_scale_mode(pane, target)
     }
     pub fn set_price_scale_mode(&mut self, pane: usize, target: u32, mode: u8) {
         self.inner
@@ -6370,12 +6046,6 @@ impl Chart {
     pub fn series_pane_index(&self, id: u32) -> Option<usize> {
         self.inner.borrow().series_pane_index(id)
     }
-    pub fn series_is_overlay(&self, id: u32) -> Option<bool> {
-        self.inner.borrow().series_is_overlay(id)
-    }
-    pub fn series_price_scale_id(&self, id: u32) -> Option<u32> {
-        self.inner.borrow().series_price_scale_id(id)
-    }
     pub fn series_price_scale_name(&self, id: u32) -> String {
         self.inner.borrow().series_price_scale_name(id)
     }
@@ -6383,9 +6053,6 @@ impl Chart {
         self.inner
             .borrow_mut()
             .set_series_price_scale_by_name(id, name)
-    }
-    pub fn set_series_price_scale(&mut self, id: u32, target: u32) {
-        self.inner.borrow_mut().set_series_price_scale(id, target);
     }
     pub fn series_price_to_coordinate(&self, id: u32, price: f64) -> Option<f64> {
         self.inner.borrow().series_price_to_coordinate(id, price)

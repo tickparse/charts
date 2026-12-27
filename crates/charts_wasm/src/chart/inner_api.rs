@@ -310,27 +310,17 @@ impl ChartInner {
         self.engine.add_series(SeriesKind::from_u8(kind))
     }
 
-    /// Remove a series and any indicators derived from it. Returns true if a live, non-primary
-    /// series was removed. The primary series (id 0) cannot be removed.
-    pub fn remove_series(&mut self, id: u32) -> bool {
-        let removed = self.engine.remove_series(id as SeriesId);
-        if removed {
+    /// Remove a series and any indicators derived from it, reporting every tombstoned id (the
+    /// series plus its derived indicator outputs) so the host can fire one removal event per
+    /// series; empty = nothing removed.
+    pub fn remove_series_tracked(&mut self, id: u32) -> Vec<u32> {
+        let dropped = self.engine.remove_series_tracked(id as SeriesId);
+        if !dropped.is_empty() {
             // Series primitives bound to the removed series (or to indicator outputs
             // tombstoned with it) auto-detach (reference `removeSeries` drops them with the series).
             self.detach_orphaned_series_primitives();
             // Custom series drop their entry with the series, firing the pane view's
             // `destroy` hook (reference `ICustomSeriesPaneView.destroy`).
-            self.drop_orphaned_custom_series();
-        }
-        removed
-    }
-
-    /// `remove_series` that reports every tombstoned id (the series plus its derived indicator
-    /// outputs) so the host can fire one removal event per series; empty = nothing removed.
-    pub fn remove_series_tracked(&mut self, id: u32) -> Vec<u32> {
-        let dropped = self.engine.remove_series_tracked(id as SeriesId);
-        if !dropped.is_empty() {
-            self.detach_orphaned_series_primitives();
             self.drop_orphaned_custom_series();
             // A removed series must not keep the engine holding views over its ring's shared
             // buffer, or a `remove_series` would leak the whole buffer for the chart's lifetime.
@@ -468,54 +458,6 @@ impl ChartInner {
             self.engine
                 .set_indicator_input_source(id as SeriesId, source_input)
         })
-    }
-
-    /// Sets the main series' data (series 0). `times` are ascending UTC seconds.
-    pub fn set_data(
-        &mut self,
-        times: &[f64],
-        open: &[f64],
-        high: &[f64],
-        low: &[f64],
-        close: &[f64],
-    ) {
-        self.set_series_data(0, times, open, high, low, close);
-    }
-
-    /// Sets a series' data by id.
-    pub fn set_series_data(
-        &mut self,
-        id: u32,
-        times: &[f64],
-        open: &[f64],
-        high: &[f64],
-        low: &[f64],
-        close: &[f64],
-    ) {
-        // Repair messy feed data (out-of-order, duplicate times, NaN/Inf, length mismatch) at the
-        // boundary so the DataLayer's ascending-unique-finite contract always holds — a malformed
-        // feed yields a warning and a rendered chart, never a wasm panic (roadmap Phase A3).
-        let s = match sanitize_ohlc(times, open, high, low, close) {
-            Ok(s) => s,
-            Err(e) => {
-                web_sys::console::warn_1(&format!("charts: set_series_data rejected — {e}").into());
-                return;
-            }
-        };
-        if !s.report.is_clean() {
-            web_sys::console::warn_1(
-                &format!(
-                    "charts: set_series_data sanitized data — accepted {}, dropped {} invalid, {} duplicate{}",
-                    s.report.accepted,
-                    s.report.dropped_invalid,
-                    s.report.dropped_duplicate,
-                    if s.report.reordered { ", reordered" } else { "" },
-                )
-                .into(),
-            );
-        }
-        self.engine
-            .install_series_data(id as SeriesId, s.times, s.open, s.high, s.low, s.close);
     }
 
     pub fn set_series_data_typed(
@@ -888,42 +830,6 @@ impl ChartInner {
         total
     }
 
-    /// Streaming update of the main series (append new time or replace last).
-    pub fn update_bar(&mut self, time: f64, open: f64, high: f64, low: f64, close: f64) {
-        self.update_series_bar(0, time, open, high, low, close);
-    }
-
-    /// Streaming update of the series with `series_id` (append a new time or replace the last).
-    pub fn update_series_bar(
-        &mut self,
-        series_id: u32,
-        time: f64,
-        open: f64,
-        high: f64,
-        low: f64,
-        close: f64,
-    ) {
-        // Ignore updates to an unknown series rather than corrupting the data layer.
-        if !self.series.iter().any(|s| s.id == series_id as SeriesId) {
-            web_sys::console::warn_1(&"charts: update_bar for unknown series id".into());
-            return;
-        }
-        if let Err(error) = charts_core::model::data_validation::validate_timestamp(time) {
-            web_sys::console::warn_1(
-                &format!("charts: update_bar rejected — invalid timestamp: {error}").into(),
-            );
-            return;
-        }
-        if !self
-            .engine
-            .update_series_bar(series_id as SeriesId, time, [open, high, low, close])
-        {
-            web_sys::console::warn_1(
-                &"charts: update_bar rejected invalid or out-of-range values".into(),
-            );
-        }
-    }
-
     /// Per-data-point color overrides (reference data-item colors; packed RGBA `0xRRGGBBAA`, 0 = no
     /// override at that row). Delegates to the engine; a rejection (unknown/removed id or a
     /// channel length that does not match the row count) warns and leaves no partial state.
@@ -944,9 +850,10 @@ impl ChartInner {
         }
     }
 
-    /// Streaming update like [`update_series_bar`] that also sets the target bar's per-point
-    /// color channels (None = no custom color for that channel).
-    #[allow(clippy::too_many_arguments)] // mirrors update_series_bar plus the three reference color slots
+    /// Streaming update of the series with `series_id` (append a new time or replace the last)
+    /// that also sets the target bar's per-point color channels (None = no custom color for
+    /// that channel).
+    #[allow(clippy::too_many_arguments)] // one series id, time, OHLC, and the three reference color slots
     pub fn update_series_bar_styled(
         &mut self,
         series_id: u32,
@@ -991,24 +898,8 @@ impl ChartInner {
             .map_err(|err| JsValue::from_str(err.message()))
     }
 
-    /// Apply a per-series `priceFormat` JSON patch (reference PriceFormat). Malformed JSON, an
-    /// unknown type, or an unknown/removed id warns and is ignored.
-    pub fn series_apply_price_format_json(&mut self, id: u32, json: &str) {
-        if let Err(err) = self
-            .engine
-            .series_apply_price_format_checked(id as SeriesId, json)
-        {
-            web_sys::console::warn_1(
-                &format!(
-                    "charts: series_apply_price_format_json ignored ({})",
-                    err.message()
-                )
-                .into(),
-            );
-        }
-    }
-
-    /// Checked variant returning a descriptive error for structured TS `ChartError` translation.
+    /// Apply a per-series `priceFormat` JSON patch (reference PriceFormat), returning a
+    /// descriptive error for structured TS `ChartError` translation.
     pub fn try_series_apply_price_format_json(
         &mut self,
         id: u32,
@@ -1039,17 +930,8 @@ impl ChartInner {
         }
     }
 
-    /// Sets a series' line/area color (overrides the kind default). The numeric r/g/b form
-    /// stores the computed CSS string so `series_options_json` round-trips it exactly.
-    pub fn set_series_color(&mut self, id: u32, r: u8, g: u8, b: u8) {
-        if let Some(s) = self.series.iter_mut().find(|s| s.id == id as SeriesId) {
-            s.line_color = Some(Color::rgb(r, g, b).to_css());
-        }
-    }
-
-    /// Sets a series' line/area/histogram stroke color from a CSS string, preserving alpha
-    /// (the r/g/b `set_series_color` form is opaque-only). Stored verbatim (reference `options()`
-    /// returns the applied string); parsed at render time.
+    /// Sets a series' line/area/histogram stroke color from a CSS string, preserving alpha.
+    /// Stored verbatim (reference `options()` returns the applied string); parsed at render time.
     pub fn set_series_color_css(&mut self, id: u32, css: &str) {
         if let Some(s) = self.series.iter_mut().find(|s| s.id == id as SeriesId) {
             s.line_color = Some(css.to_string());
@@ -1071,13 +953,6 @@ impl ChartInner {
                 &"charts: set_series_max_points ignored (unknown or removed series id)".into(),
             );
         }
-    }
-
-    /// This series' retention ceiling, or `None` when unbounded.
-    pub fn series_max_points(&self, id: u32) -> Option<f64> {
-        self.engine
-            .series_max_points(id as SeriesId)
-            .map(|n| n as f64)
     }
 
     /// Set candlestick/bar body colors per direction, stored verbatim (reference `options()`
@@ -1329,13 +1204,6 @@ impl ChartInner {
         }
     }
 
-    /// Move a series into pane `pane_index`, creating panes (with the given stretch factor, or the
-    /// compact separate-pane height when `None`) as needed. Pane 0 is the top/price pane.
-    pub fn set_series_pane(&mut self, id: u32, pane_index: usize, stretch_factor: Option<f64>) {
-        self.engine
-            .set_series_pane(id as SeriesId, pane_index, stretch_factor);
-    }
-
     pub fn try_set_series_pane(
         &mut self,
         id: u32,
@@ -1384,12 +1252,6 @@ impl ChartInner {
         self.engine
             .pane_index_for_id(stable_id)
             .map(|index| index as u32)
-    }
-
-    /// CSS Y of each pane boundary (top edge of panes 1..n), for separator hit-testing by the host.
-    /// Reflects the last layout pass.
-    pub fn pane_separator_ys(&self) -> Vec<f64> {
-        self.panes.iter().skip(1).map(|p| p.top).collect()
     }
 
     /// Drag the separator below pane `i` by `delta_css` (positive grows pane `i`, shrinks `i+1`),
@@ -1880,13 +1742,6 @@ impl ChartInner {
         self.engine.set_tick_mark_max_character_length(n);
     }
 
-    /// Set/clear the hovered pane separator (reference pane-separator.ts hover; -1 = none). The
-    /// host repaints; the next axis frame carries the band position.
-    pub fn set_separator_hover(&mut self, index: i32) {
-        self.engine
-            .set_separator_hover((index >= 0).then_some(index as usize));
-    }
-
     /// reference `timeScale.secondsVisible`: include seconds in time labels when the time is shown.
     pub fn set_seconds_visible(&mut self, visible: bool) {
         self.engine.set_seconds_visible(visible);
@@ -1900,10 +1755,6 @@ impl ChartInner {
                 false
             }
         }
-    }
-
-    pub fn time_zone(&self) -> &'static str {
-        self.engine.time_zone_id()
     }
 
     /// reference `timeScale.minBarSpacing`.
@@ -2187,16 +2038,6 @@ impl ChartInner {
         }));
     }
 
-    /// 0 = normal, 1 = magnet (reference default), 2 = hidden, 3 = magnet OHLC.
-    pub fn set_crosshair_mode(&mut self, mode: u8) {
-        self.crosshair_mode = crosshair_mode_from_u8(mode);
-        // keep the options store consistent so `options()` reflects it
-        self.options.apply(&charts_core::options::patch(
-            "crosshair",
-            serde_json::json!({ "mode": mode }),
-        ));
-    }
-
     /// Deep-merge a JSON options patch and apply the runtime-affecting fields (crosshair mode,
     /// plus any behavioral `timeScale` keys routed to the core scale by the engine). Colors
     /// (grid/crosshair/background) are read from the store during `render`. Call `render()`
@@ -2404,20 +2245,12 @@ impl ChartInner {
             to,
         );
     }
-    pub fn price_scale_auto_scale(&self, pane: usize, target: u32) -> Option<bool> {
-        self.engine
-            .price_scale_auto_scale_for(pane, price_scale_target_from_u32(target))
-    }
     pub fn set_price_scale_auto_scale(&mut self, pane: usize, target: u32, enabled: bool) {
         self.engine.set_price_scale_auto_scale_for(
             pane,
             price_scale_target_from_u32(target),
             enabled,
         );
-    }
-    pub fn price_scale_inverted(&self, pane: usize, target: u32) -> Option<bool> {
-        self.engine
-            .price_scale_inverted_for(pane, price_scale_target_from_u32(target))
     }
     pub fn set_price_scale_inverted(&mut self, pane: usize, target: u32, inverted: bool) {
         self.engine.set_price_scale_inverted_for(
@@ -2426,12 +2259,6 @@ impl ChartInner {
             inverted,
         );
     }
-    pub fn price_scale_margins(&self, pane: usize, target: u32) -> Vec<f64> {
-        self.engine
-            .price_scale_margins_for(pane, price_scale_target_from_u32(target))
-            .map(|(top, bottom)| vec![top, bottom])
-            .unwrap_or_default()
-    }
     pub fn set_price_scale_margins(&mut self, pane: usize, target: u32, top: f64, bottom: f64) {
         self.engine.set_price_scale_margins_for(
             pane,
@@ -2439,11 +2266,6 @@ impl ChartInner {
             top,
             bottom,
         );
-    }
-    pub fn price_scale_mode(&self, pane: usize, target: u32) -> Option<u8> {
-        self.engine
-            .price_scale_mode_for(pane, price_scale_target_from_u32(target))
-            .map(price_scale_mode_to_u8)
     }
     pub fn set_price_scale_mode(&mut self, pane: usize, target: u32, mode: u8) {
         self.engine.set_price_scale_mode_for(
@@ -2460,16 +2282,6 @@ impl ChartInner {
         self.engine
             .series_price_scale(id as SeriesId)
             .map(|(pane, _)| pane)
-    }
-    pub fn series_is_overlay(&self, id: u32) -> Option<bool> {
-        self.engine
-            .series_price_scale(id as SeriesId)
-            .map(|(_, target)| target == PriceScaleTarget::Overlay)
-    }
-    pub fn series_price_scale_id(&self, id: u32) -> Option<u32> {
-        self.engine
-            .series_price_scale(id as SeriesId)
-            .map(|(_, target)| price_scale_target_to_u32(target))
     }
     pub fn series_price_scale_name(&self, id: u32) -> String {
         let Some((pane, target)) = self.engine.series_price_scale(id as SeriesId) else {
@@ -2490,11 +2302,6 @@ impl ChartInner {
         self.engine.set_series_price_scale(id as SeriesId, target);
         self.recompute_layout(true);
         true
-    }
-    pub fn set_series_price_scale(&mut self, id: u32, target: u32) {
-        self.engine
-            .set_series_price_scale(id as SeriesId, price_scale_target_from_u32(target));
-        self.recompute_layout(true);
     }
     pub fn series_price_to_coordinate(&self, id: u32, price: f64) -> Option<f64> {
         self.engine
@@ -2670,20 +2477,11 @@ impl ChartInner {
             .map(|(x, y)| vec![x + self.pane_left, y])
             .unwrap_or_default()
     }
-    pub fn drawing_text_coordinate(&self, id: u32) -> Vec<f64> {
-        self.engine
-            .drawing_text_coordinate(id)
-            .map(|(x, y)| vec![x + self.pane_left, y])
-            .unwrap_or_default()
-    }
     pub fn drawing_text_transform(&self, id: u32) -> Vec<f64> {
         self.engine
             .drawing_text_transform(id)
             .map(|(x, y, angle)| vec![x + self.pane_left, y, angle])
             .unwrap_or_default()
-    }
-    pub fn drawing_text_hit_at(&self, x_css: f64, y_css: f64) -> u32 {
-        self.engine.drawing_text_hit_at(x_css, y_css).unwrap_or(0)
     }
     pub fn drawings_json(&self) -> String {
         self.engine.drawings_json()
@@ -2736,16 +2534,6 @@ impl ChartInner {
     pub fn move_drawing_z_order(&mut self, id: u32, delta: i32) -> bool {
         self.engine.move_drawing_z_order(id, delta)
     }
-    pub fn set_drawing_visibility(&mut self, id: u32, visible: bool) -> bool {
-        self.engine.set_drawing_visibility(id, visible)
-    }
-    pub fn set_drawing_locked(&mut self, id: u32, locked: bool) -> bool {
-        self.engine.set_drawing_locked(id, locked)
-    }
-    pub fn set_drawing_group(&mut self, id: u32, group_json: &str) -> bool {
-        let group = serde_json::from_str::<Option<String>>(group_json).unwrap_or(None);
-        self.engine.set_drawing_group(id, group)
-    }
     pub fn set_drawing_group_visibility(&mut self, group_id: &str, visible: bool) -> u32 {
         self.engine.set_drawing_group_visibility(group_id, visible) as u32
     }
@@ -2795,20 +2583,11 @@ impl ChartInner {
     pub fn clear_drawings(&mut self) {
         self.engine.clear_drawings();
     }
-    /// Click-to-select arbitration: selects the drawing under the point (clearing on a miss) and
-    /// reports whether one was hit, so the host can skip its series-selection path.
-    pub fn select_drawing_at(&mut self, x_css: f64, y_css: f64) -> bool {
-        self.engine.select_drawing_at(x_css, y_css)
-    }
     pub fn set_selected_drawing(&mut self, id: Option<u32>) {
         self.engine.set_selected_drawing(id);
     }
     pub fn selected_drawing(&self) -> Option<u32> {
         self.engine.selected_drawing()
-    }
-    /// Delete/Backspace: remove every selected drawing. False while nothing is selected.
-    pub fn remove_selected_drawing(&mut self) -> bool {
-        self.engine.remove_selected_drawing()
     }
     pub fn remove_selected_drawings(&mut self) -> u32 {
         self.engine.remove_selected_drawings() as u32
@@ -2869,8 +2648,7 @@ impl ChartInner {
         self.engine.can_redo()
     }
 
-    // Canonical drawing-tool controller. These are the host-facing interaction methods; the
-    // lower-level drawing_create_*/brush_create_* methods below remain as compatibility/test seams.
+    // Canonical drawing-tool controller. These are the host-facing interaction methods.
     pub fn set_drawing_tool(&mut self, kind: i32, options_json: &str, pane: i32) -> bool {
         let kind = if kind < 0 {
             None
@@ -3038,10 +2816,6 @@ impl ChartInner {
         )
     }
 
-    pub fn cancel_measure(&mut self) -> bool {
-        self.engine.cancel_measure()
-    }
-
     pub fn measure_active(&self) -> bool {
         self.engine.measure_active()
     }
@@ -3053,66 +2827,8 @@ impl ChartInner {
             .unwrap_or_else(|| "null".to_string())
     }
 
-    /// Arm interactive creation of a tool kind ("" options = defaults).
-    pub fn drawing_create_begin(&mut self, kind: u8, options_json: &str) -> bool {
-        let Some(kind) = DrawingKind::from_u8(kind) else {
-            return false;
-        };
-        let options = (!options_json.is_empty()).then_some(options_json);
-        self.engine.drawing_create_begin(kind, options)
-    }
-    pub fn drawing_create_apply_options(&mut self, options_json: &str) -> bool {
-        self.engine.drawing_create_apply_options(options_json)
-    }
-    /// Place the next creation anchor (modifiers snap it): 0 unarmed, -1 pending more anchors,
-    /// > 0 the committed id.
-    pub fn drawing_create_click(
-        &mut self,
-        x_css: f64,
-        y_css: f64,
-        magnet: bool,
-        straighten: bool,
-    ) -> i64 {
-        self.engine
-            .drawing_create_click(x_css, y_css, DrawingModifiers { magnet, straighten })
-    }
-    pub fn drawing_create_move(&mut self, x_css: f64, y_css: f64, magnet: bool, straighten: bool) {
-        self.engine
-            .drawing_create_move(x_css, y_css, DrawingModifiers { magnet, straighten });
-    }
-    pub fn drawing_create_finish(&mut self) -> u32 {
-        self.engine.drawing_create_finish()
-    }
-    pub fn drawing_create_pop_anchor(&mut self) -> bool {
-        self.engine.drawing_create_pop_anchor()
-    }
-    pub fn drawing_create_cancel(&mut self) {
-        self.engine.drawing_create_cancel();
-    }
     pub fn drawing_create_active(&self) -> bool {
         self.engine.drawing_create_active()
-    }
-
-    /// Begin a freehand brush stroke (pointer-down with the brush tool armed; "" options =
-    /// defaults). False off the panes/data.
-    pub fn brush_create_start(&mut self, options_json: &str, x_css: f64, y_css: f64) -> bool {
-        let options = (!options_json.is_empty()).then_some(options_json);
-        self.engine.brush_create_start(options, x_css, y_css)
-    }
-    /// Capture the next stroke point (engine-decimated by distance).
-    pub fn brush_create_add(&mut self, x_css: f64, y_css: f64) {
-        self.engine.brush_create_add(x_css, y_css);
-    }
-    /// Commit the stroke (pointer-up): the captured path is stored as-is as a selected
-    /// drawing. 0 = degenerate stroke discarded.
-    pub fn brush_create_end(&mut self) -> u32 {
-        self.engine.brush_create_end()
-    }
-    pub fn brush_create_cancel(&mut self) {
-        self.engine.brush_create_cancel();
-    }
-    pub fn brush_create_active(&self) -> bool {
-        self.engine.brush_create_active()
     }
     pub fn price_axis_width(&self) -> f64 {
         self.axis_w
