@@ -1127,15 +1127,12 @@ impl ChartInner {
     }
 
     /// Set an area series' fill gradient colors (top at the line, bottom at the base), stored
-    /// verbatim like the other color slots (`""` clears back to the engine default; parsed at
-    /// render time).
-    pub fn set_series_area_colors(&mut self, id: u32, top: &str, bottom: &str) {
+    /// verbatim like the other color slots (`None` keeps, `""` clears back to the engine
+    /// default; parsed at render time).
+    pub fn set_series_area_colors(&mut self, id: u32, top: Option<String>, bottom: Option<String>) {
         if let Some(s) = self.series.iter_mut().find(|s| s.id == id as SeriesId) {
-            crate::color_policy::update_color_slot(&mut s.area_top_color, Some(top.to_string()));
-            crate::color_policy::update_color_slot(
-                &mut s.area_bottom_color,
-                Some(bottom.to_string()),
-            );
+            crate::color_policy::update_color_slot(&mut s.area_top_color, top);
+            crate::color_policy::update_color_slot(&mut s.area_bottom_color, bottom);
         }
     }
 

@@ -341,3 +341,28 @@ test("OffscreenCanvas exposes atomic timestamp rejection diagnostics", async ({ 
   expect(result.diagnostics).toMatchObject({ status: "rejected", accepted: 0 });
   expect(result.diagnostics.reason).toContain("milliseconds");
 });
+
+test("worker series keep the options they are added with", async ({ page }) => {
+  await create_worker_chart(page, "canvas2d");
+  const options = { title: "Fast", color: "#ff0000", line_width: 4, price_line_visible: false };
+  // The first series adopts the primary; the second is appended.
+  for (const kind of ["line", "area", "footprint", "tpo", "hlc_area"]) {
+    const result = await send(page, { type: "add_series", kind, options });
+    expect(result.options, kind).toMatchObject(options);
+  }
+  const placed = await send(page, { type: "add_series", kind: "line", options: { pane: 1 } });
+  expect(placed.pane).toBe(1);
+});
+
+test("worker rejects a footprint price scale before creating the series", async ({ page }) => {
+  await create_worker_chart(page, "canvas2d");
+  // Adopt the primary first, so a footprint that got through would be a new series.
+  await send(page, { type: "add_series", kind: "line", options: {} });
+  const before = await send(page, { type: "state" });
+  await page.evaluate(() => window.__offscreen_worker.worker.postMessage({
+    type: "add_series", kind: "footprint", options: { price_scale_id: "missing" },
+  }));
+  await page.waitForFunction(() => window.__offscreen_worker.messages.at(-1).type === "error");
+  const state = await send(page, { type: "state" });
+  expect(state.series_ids).toEqual(before.series_ids);
+});

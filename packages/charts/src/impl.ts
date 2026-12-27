@@ -2142,6 +2142,23 @@ class general_series_impl implements general_series_api {
   }
 }
 
+/** Worker-chart entry to {@link series_impl.apply_to}. */
+export function apply_series_options(wasm: Chart, id: number, options: Partial<any_series_options>): void {
+  series_impl.apply_to(wasm, id, options);
+}
+
+/** Footprint creation cannot be undone by a later option error, so both chart types check the
+ * requested price scale first. */
+export function require_price_scale(wasm: Chart, options: Partial<any_series_options>): void {
+  const scale = options.overlay ? "" : options.priceScaleId ?? options.price_scale_id;
+  const pane = options.pane ?? 0;
+  if (scale !== undefined
+    && !["left", "right", ""].includes(scale)
+    && undef_to_null(wasm.price_scale_target_by_id(pane, scale)) === null) {
+    throw new ChartError("invalid_options", `price scale '${scale}' does not exist in pane ${pane}`);
+  }
+}
+
 class series_impl implements series_api {
   setData(...args: Parameters<series_api["set_data"]>): void { this.set_data(...args); }
   setDataTyped(...args: Parameters<series_api["set_data_typed"]>): void { this.set_data_typed(...args); }
@@ -2506,26 +2523,44 @@ class series_impl implements series_api {
 
   apply_options(options: Partial<any_series_options>): void {
     this.assert_live();
+    series_impl.apply_to(this.chart.wasm, this.id, options, {
+      max_points: () => {
+        this.chart.repaint();
+        for (const handler of this.data_changed_subs) handler("full");
+      },
+      animation: () => this.chart.sync_animation(),
+    });
+    this.chart.sync_countdown_timer();
+    this.chart.repaint();
+  }
+
+  /** Write series options to the engine. DOM and worker charts share it; `hooks` are the DOM
+   * chart's follow-ups. */
+  static apply_to(
+    wasm: Chart,
+    id: number,
+    options: Partial<any_series_options>,
+    hooks: { max_points?: () => void; animation?: () => void } = {},
+  ): void {
     if (options.max_points !== undefined) {
       // 0 (and anything below 1) clears the cap back to unbounded, matching the option's docs.
-      this.chart.wasm.set_series_max_points(this.id, options.max_points);
+      wasm.set_series_max_points(id, options.max_points);
       // Applying a cap may evict points, so this is a full-range data change even though it
       // arrived as an option. Emitted unconditionally rather than only when rows actually left:
       // over-notifying is safe (handlers re-read), and this is a configuration call, not a hot
       // path, so it is not worth a round trip to find out.
-      this.chart.repaint();
-      for (const handler of this.data_changed_subs) handler("full");
+      hooks.max_points?.();
     }
     if (options.color !== undefined) {
       // CSS string passed through verbatim so the engine keeps any alpha channel.
-      this.chart.wasm.set_series_color_css(this.id, options.color);
+      wasm.set_series_color_css(id, options.color);
     }
     if (options.visible !== undefined) {
-      this.chart.wasm.set_series_visible(this.id, options.visible);
+      wasm.set_series_visible(id, options.visible);
     }
     if (options.render_before_time !== undefined) {
-      this.chart.wasm.set_series_render_before_time(
-        this.id,
+      wasm.set_series_render_before_time(
+        id,
         options.render_before_time ?? undefined,
       );
     }
@@ -2533,52 +2568,52 @@ class series_impl implements series_api {
       // Pass each direction through unchanged: undefined = keep, "" = clear, CSS = pin (alpha
       // preserved, so "transparent" yields a hollow body). A plain `?? ""` here would wrongly
       // reset the direction the caller left unspecified back to the engine default.
-      this.chart.wasm.set_series_updown_colors(this.id, options.up_color, options.down_color);
+      wasm.set_series_updown_colors(id, options.up_color, options.down_color);
     }
     if (options.wick_up_color !== undefined || options.wick_down_color !== undefined) {
       // Pass each direction through unchanged: undefined = keep, "" = clear (follow body), CSS = pin.
       // (A plain `?? ""` here would wrongly clear the direction the caller left unspecified.)
-      this.chart.wasm.set_series_wick_colors(this.id, options.wick_up_color, options.wick_down_color);
+      wasm.set_series_wick_colors(id, options.wick_up_color, options.wick_down_color);
     }
     if (options.border_up_color !== undefined || options.border_down_color !== undefined) {
-      this.chart.wasm.set_series_border_colors(this.id, options.border_up_color, options.border_down_color);
+      wasm.set_series_border_colors(id, options.border_up_color, options.border_down_color);
     }
     if (options.wick_visible !== undefined) {
-      this.chart.wasm.set_series_wick_visible(this.id, options.wick_visible);
+      wasm.set_series_wick_visible(id, options.wick_visible);
     }
     if (options.border_visible !== undefined) {
-      this.chart.wasm.set_series_border_visible(this.id, options.border_visible);
+      wasm.set_series_border_visible(id, options.border_visible);
     }
     if (options.line_width !== undefined) {
-      this.chart.wasm.set_series_line_width(this.id, options.line_width);
+      wasm.set_series_line_width(id, options.line_width);
     }
     if (options.area_top_color !== undefined || options.area_bottom_color !== undefined) {
-      this.chart.wasm.set_series_area_colors(this.id, options.area_top_color ?? "", options.area_bottom_color ?? "");
+      wasm.set_series_area_colors(id, options.area_top_color, options.area_bottom_color);
     }
     if (options.histogram_updown !== undefined) {
-      this.chart.wasm.set_series_histogram_updown(this.id, options.histogram_updown);
+      wasm.set_series_histogram_updown(id, options.histogram_updown);
     }
     if (options.line_type !== undefined) {
-      this.chart.wasm.set_series_line_type(this.id, LINE_TYPE_TO_U8[options.line_type]);
+      wasm.set_series_line_type(id, LINE_TYPE_TO_U8[options.line_type]);
     }
     if (options.point_markers !== undefined) {
-      this.chart.wasm.set_series_point_markers(this.id, options.point_markers);
+      wasm.set_series_point_markers(id, options.point_markers);
     }
     if (options.close_visible !== undefined) {
-      this.chart.wasm.set_series_close_visible(this.id, options.close_visible);
+      wasm.set_series_close_visible(id, options.close_visible);
     }
     if (options.baseline_value !== undefined) {
       // `options()` reports an unset baseline as `null`, which a number argument would turn into 0.
-      this.chart.wasm.set_series_baseline(this.id, options.baseline_value ?? Number.NaN);
+      wasm.set_series_baseline(id, options.baseline_value ?? Number.NaN);
     }
     const requested_scale = options.overlay
       ? ""
       : options.priceScaleId ?? options.price_scale_id;
     if (options.pane !== undefined || requested_scale !== undefined) {
-      const pane = options.pane ?? this.pane_index();
-      const scale = requested_scale ?? this.price_scale_id();
-      if (!this.chart.wasm.try_set_series_pane_and_scale(
-        this.id,
+      const pane = options.pane ?? wasm.series_pane_index(id) ?? 0;
+      const scale = requested_scale ?? wasm.series_price_scale_name(id);
+      if (!wasm.try_set_series_pane_and_scale(
+        id,
         pane,
         options.pane_stretch,
         scale,
@@ -2590,12 +2625,12 @@ class series_impl implements series_api {
       }
       if (scale === "") {
         const m = options.scale_margins ?? { top: 0.8, bottom: 0 };
-        this.chart.wasm.set_series_overlay(this.id, m.top, m.bottom);
+        wasm.set_series_overlay(id, m.top, m.bottom);
       }
     }
     if (options.last_price_animation !== undefined) {
-      this.chart.wasm.set_series_last_price_animation(this.id, options.last_price_animation);
-      this.chart.sync_animation();
+      wasm.set_series_last_price_animation(id, options.last_price_animation);
+      hooks.animation?.();
     }
     if (options.price_format !== undefined) {
       const pf = options.price_format;
@@ -2629,13 +2664,13 @@ class series_impl implements series_api {
             tick_table: pf.tick_table,
           };
       try {
-        this.chart.wasm.try_series_apply_price_format_json(this.id, JSON.stringify(patch));
+        wasm.try_series_apply_price_format_json(id, JSON.stringify(patch));
       } catch (error) {
         const message = typeof error === "string" ? error : error instanceof Error ? error.message : String(error);
         throw new ChartError("invalid_options", message);
       }
       if (pf.type === "custom") {
-        this.chart.wasm.set_series_price_formatter(this.id, pf.formatter);
+        wasm.set_series_price_formatter(id, pf.formatter);
       }
     }
     // Style keys without a dedicated setter go to the engine as a single JSON patch.
@@ -2645,10 +2680,8 @@ class series_impl implements series_api {
       if (value !== undefined) json_patch[key] = value;
     }
     if (Object.keys(json_patch).length > 0) {
-      this.chart.wasm.series_apply_options_json(this.id, JSON.stringify(json_patch));
+      wasm.series_apply_options_json(id, JSON.stringify(json_patch));
     }
-    this.chart.sync_countdown_timer();
-    this.chart.repaint();
   }
 
   /** Push the current bid/ask quotes (`bid_ask_visible` renders them); `null` hides a side. */
@@ -6439,18 +6472,7 @@ export class chart_impl implements chart_api {
     }
     if (is_footprint_series_kind(kind)) {
       const financial_options = options as (Partial<any_series_options> & Partial<footprint_series_options>) | undefined;
-      const requested_scale = financial_options?.overlay
-        ? ""
-        : financial_options?.priceScaleId ?? financial_options?.price_scale_id;
-      const pane = financial_options?.pane ?? 0;
-      if (requested_scale !== undefined
-        && !["left", "right", ""].includes(requested_scale)
-        && undef_to_null(this.wasm.price_scale_target_by_id(pane, requested_scale)) === null) {
-        throw new ChartError(
-          "invalid_options",
-          `price scale '${requested_scale}' does not exist in pane ${pane}`,
-        );
-      }
+      require_price_scale(this.wasm, financial_options ?? {});
       const adopt_primary = !this.next_extra_series && this.wasm.series_kind(0) !== undefined;
       const id = this.wasm.add_footprint_series(adopt_primary, JSON.stringify(financial_options ?? {}));
       if (id === 0xffffffff) {

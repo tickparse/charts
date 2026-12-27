@@ -369,3 +369,22 @@ test("Heikin Ashi is a presentation projection while data stays raw", async ({ p
     { time: 2, open: 12, high: 16, low: 10, close: 14 },
   ]);
 });
+
+test("changing one area color keeps the other", async ({ page }) => {
+  await open_chart(page);
+  const colors = await page.evaluate(() => {
+    const series = window.__chart.add_series("area", { area_top_color: "#ff0000", area_bottom_color: "#0000ff" });
+    const read = () => [series.options().area_top_color, series.options().area_bottom_color];
+    series.apply_options({ area_top_color: "#00ff00" });
+    const top_changed = read();
+    series.apply_options({ area_bottom_color: "#ffff00" });
+    const bottom_changed = read();
+    series.apply_options({ area_top_color: "" });
+    return { top_changed, bottom_changed, top_cleared: read() };
+  });
+  expect(colors).toEqual({
+    top_changed: ["#00ff00", "#0000ff"],
+    bottom_changed: ["#00ff00", "#ffff00"],
+    top_cleared: ["", "#ffff00"],
+  });
+});

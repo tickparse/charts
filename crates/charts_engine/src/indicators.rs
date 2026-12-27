@@ -326,7 +326,7 @@ impl IndicatorKind {
     /// Studies that cannot compute on higher-timeframe bucket starts: session windows are tested
     /// against source bar times, and a displacement in higher-timeframe bars has no fixed bar
     /// count on the chart.
-    fn requires_source_bars(&self) -> bool {
+    pub(crate) fn requires_source_bars(&self) -> bool {
         matches!(self, Self::SessionVwap { sessions, .. } if !sessions.is_empty())
             || matches!(self, Self::Ichimoku { .. })
     }

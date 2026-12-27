@@ -47,6 +47,11 @@
       "sha256": "f1fdffe95a5816572687444ee781378efe716b81ef45ce4bf55112c63e35dd98"
     },
     {
+      "path": "general_components.d.ts",
+      "bytes": 2082,
+      "sha256": "5ac632c204ff4dcd28fb5eaa39de9ea993f878073dd298958b9cfe85a51caaf7"
+    },
+    {
       "path": "grid.d.ts",
       "bytes": 6627,
       "sha256": "ca4d7f3656778d87ba65b28ae7fbc0ac469e41871d767e111d3caa4965a1838b"
@@ -58,8 +63,8 @@
     },
     {
       "path": "offscreen.d.ts",
-      "bytes": 7991,
-      "sha256": "89f6f9f816cb6924b1b81efb70017ace65cbb6bb0174ab22911348ab63f3ee0e"
+      "bytes": 8022,
+      "sha256": "1a5c8b9bcecd55a30254cc45c741ca0a29a97eaa0633b74ae9c0885065125183"
     },
     {
       "path": "primitive_features.d.ts",

@@ -3252,7 +3252,8 @@ impl Chart {
     }
 
     /// Set an area series' fill gradient colors (top at the line, bottom at the base; CSS strings).
-    pub fn set_series_area_colors(&mut self, id: u32, top: &str, bottom: &str) {
+    /// `undefined` = keep current, `""` = clear the override.
+    pub fn set_series_area_colors(&mut self, id: u32, top: Option<String>, bottom: Option<String>) {
         self.inner
             .borrow_mut()
             .set_series_area_colors(id, top, bottom);

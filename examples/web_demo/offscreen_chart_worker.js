@@ -72,7 +72,17 @@ self.onmessage = async (event) => {
     else if (message.type === "key") chart.inject_key_event(message.event);
     else if (message.type === "options") chart.apply_options(message.options);
     else if (message.type === "select_series") chart.wasm.set_selected_series(message.id);
-    else if (message.type === "add_series") chart.add_series(message.kind);
+    else if (message.type === "add_series") {
+      const id = chart.add_series(message.kind, message.options);
+      if (message.options) {
+        postMessage({
+          type: "series_options",
+          options: JSON.parse(chart.wasm.series_options_json(id)),
+          pane: chart.wasm.series_pane_index(id),
+        });
+        return;
+      }
+    }
     else if (message.type === "bar_spacing") chart.wasm.set_bar_spacing(message.value);
     else if (message.type === "price_range") chart.wasm.set_price_scale_visible_range(0, 0, message.from, message.to);
     else if (message.type === "resize") chart.resize(message.width, message.height, message.dpr);

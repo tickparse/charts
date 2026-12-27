@@ -583,6 +583,12 @@ fn invalid(message: impl Into<String>) -> ChartError {
     ChartError::new(ErrorCode::InvalidData, message)
 }
 
+fn transform_not_restored(id: SeriesId, error: crate::SyntheticBarError) -> ChartError {
+    invalid(format!(
+        "price transform for series {id} could not be restored: {error}"
+    ))
+}
+
 fn resource(message: impl Into<String>) -> ChartError {
     ChartError::new(ErrorCode::ResourceLimit, message)
 }
@@ -2698,6 +2704,26 @@ impl ChartEngine {
                     invalid(format!("indicator {study} output {output}: {message}"))
                 })?;
             }
+            if indicator.mtf_interval_seconds == Some(0) {
+                return Err(invalid(format!(
+                    "indicator {study} has invalid MTF interval 0"
+                )));
+            }
+            if indicator
+                .mtf_config
+                .as_ref()
+                .is_some_and(|config| !config.validate())
+            {
+                return Err(invalid(format!("indicator {study} has invalid MTF config")));
+            }
+            if (indicator.mtf_config.is_some() || indicator.mtf_interval_seconds.is_some())
+                && !matches!(indicator.kind, IndicatorKind::Custom { .. })
+                && indicator.kind.requires_source_bars()
+            {
+                return Err(invalid(format!(
+                    "indicator {study} cannot use a higher timeframe"
+                )));
+            }
             resolved.push((
                 source,
                 indicator.source_input,
@@ -2708,9 +2734,9 @@ impl ChartEngine {
         }
         // Validate transforms before any state installs. The owner itself is attached after the
         // base install; its projection stays empty until the host installs the canonical source.
-        let mut transform = None;
+        let mut seen = None;
         for definition in &state.price_transforms {
-            if transform.replace(definition.series_id).is_some() {
+            if seen.replace(definition.series_id).is_some() {
                 return Err(invalid(
                     "a chart can persist only one independent non-time bar sequence",
                 ));
@@ -2722,6 +2748,16 @@ impl ChartEngine {
                 )));
             }
         }
+        let transform = state
+            .price_transforms
+            .first()
+            .map(|definition| {
+                let id = definition.series_id;
+                self.prepare_synthetic_bar_series(id, definition.options)
+                    .map(|aggregator| (id, aggregator))
+                    .map_err(|error| transform_not_restored(id, error))
+            })
+            .transpose()?;
         if let Some(zones) = state.session_zones.as_ref() {
             zones
                 .validate()
@@ -2729,14 +2765,9 @@ impl ChartEngine {
         }
         let mut result = self.install_validated_state(validated)?;
         self.session_zones = state.session_zones;
-        if let Some(definition) = state.price_transforms.first() {
-            self.configure_synthetic_bar_series(definition.series_id, definition.options)
-                .map_err(|error| {
-                    invalid(format!(
-                        "price transform for series {} could not be restored: {error}",
-                        definition.series_id
-                    ))
-                })?;
+        if let Some((id, aggregator)) = transform {
+            self.attach_synthetic_bar_series(id, aggregator)
+                .map_err(|error| transform_not_restored(id, error))?;
         }
         let mut remapped_outputs = Vec::with_capacity(resolved.len());
         self.study_restore_pane_cursor = Some(1);
@@ -2755,16 +2786,6 @@ impl ChartEngine {
                         volume_source.unwrap_or_default(),
                     )
                 });
-            if state.indicators[study].mtf_interval_seconds == Some(0) {
-                return Err(invalid(format!(
-                    "indicator {study} has invalid MTF interval 0"
-                )));
-            }
-            if let Some(config) = state.indicators[study].mtf_config.as_ref()
-                && !config.validate()
-            {
-                return Err(invalid(format!("indicator {study} has invalid MTF config")));
-            }
             let outputs = if matches!(kind, IndicatorKind::Custom { .. }) {
                 self.restore_custom_study_with_panes(
                     source,
@@ -5403,6 +5424,114 @@ mod tests {
             assert_eq!(error.code(), code);
             assert_eq!(chart.export_state_json().unwrap(), before);
         }
+    }
+
+    #[test]
+    fn invalid_study_documents_are_atomic() {
+        let mut source = settled_chart();
+        source.add_sma(0, 2).unwrap();
+        // A partial install would leave this drawing behind.
+        let point = DrawingPoint {
+            logical: 1.0,
+            price: 11.0,
+        };
+        source
+            .add_drawing(DrawingKind::Text, 0, vec![point], None)
+            .unwrap();
+        let document: serde_json::Value =
+            serde_json::from_str(&source.export_state_json().unwrap()).unwrap();
+        type Break = fn(&mut serde_json::Value);
+        let breaks: [(&str, Break); 6] = [
+            ("zero MTF interval", |d| {
+                d["indicators"][0]["mtf_interval_seconds"] = 0.into();
+            }),
+            ("empty MTF schedule", |d| {
+                d["indicators"][0]["mtf_config"] =
+                    serde_json::to_value(crate::MtfConfig::utc_interval(0)).unwrap();
+            }),
+            ("higher timeframe on a source-bar study", |d| {
+                let study = &mut d["indicators"][0];
+                study["kind"] = serde_json::to_value(crate::IndicatorKind::Ichimoku {
+                    conversion: 9,
+                    base: 26,
+                    span: 52,
+                    displacement: 26,
+                })
+                .unwrap();
+                study["styles"] = vec![study["styles"][0].clone(); 5].into();
+                study["mtf_interval_seconds"] = 3600.into();
+            }),
+            ("output color", |d| {
+                d["indicators"][0]["styles"][0]["line_color"] = "not a color".into();
+            }),
+            ("price transform on a missing series", |d| {
+                d["price_transforms"] = serde_json::json!([{
+                    "series_id": 99,
+                    "options": { "kind": "line_break", "lines": 3 },
+                }]);
+            }),
+            ("price transform without a line count", |d| {
+                d["price_transforms"] = serde_json::json!([{
+                    "series_id": 0,
+                    "options": { "kind": "line_break", "lines": 0 },
+                }]);
+            }),
+        ];
+        for (name, apply) in breaks {
+            let mut broken = document.clone();
+            apply(&mut broken);
+            let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+            let before = chart.export_state_json().unwrap();
+            let error = chart.import_state_json(&broken.to_string()).unwrap_err();
+            assert_eq!(error.code(), ErrorCode::InvalidData, "{name}: {error}");
+            assert_eq!(chart.export_state_json().unwrap(), before, "{name}");
+            // The chart is still fresh, so the valid document loads.
+            chart.import_state_json(&document.to_string()).unwrap();
+            assert_eq!(chart.indicator_bindings().len(), 1, "{name}");
+        }
+    }
+
+    #[test]
+    fn transform_that_cannot_rebuild_existing_source_leaves_the_chart_unchanged() {
+        let renko = |box_size| crate::SyntheticBarOptions::RenkoFixed {
+            box_size,
+            source: crate::SyntheticPriceSource::Close,
+            wicks: true,
+        };
+        let mut source = ChartEngine::new(800.0, 500.0, 1.0);
+        source
+            .configure_synthetic_bar_series(0, renko(1.0))
+            .unwrap();
+        // A partial install would leave this drawing behind.
+        let point = DrawingPoint {
+            logical: 1.0,
+            price: 11.0,
+        };
+        source
+            .add_drawing(DrawingKind::Text, 0, vec![point], None)
+            .unwrap();
+        let mut document: serde_json::Value =
+            serde_json::from_str(&source.export_state_json().unwrap()).unwrap();
+        // Valid options that produce more bricks than the limit over the chart's own source.
+        document["price_transforms"][0]["options"]["box_size"] = 1e-9.into();
+
+        let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+        chart.configure_synthetic_bar_series(0, renko(1.0)).unwrap();
+        let bar = |index: i64, price| crate::SyntheticSourceBar {
+            timestamp_micros: index * 1_000_000,
+            open: price,
+            high: price,
+            low: price,
+            close: price,
+        };
+        chart
+            .set_synthetic_bar_source(0, vec![bar(1, 100.0), bar(2, 104.0)])
+            .unwrap();
+        let before = chart.export_state_json().unwrap();
+        let error = chart.import_state_json(&document.to_string()).unwrap_err();
+        assert_eq!(error.code(), ErrorCode::InvalidData, "{error}");
+        assert_eq!(chart.export_state_json().unwrap(), before);
+        assert_eq!(chart.synthetic_bar_options(0), Some(renko(1.0)));
     }
 
     #[test]

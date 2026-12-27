@@ -863,6 +863,26 @@ impl crate::ChartEngine {
         id: crate::SeriesId,
         options: SyntheticBarOptions,
     ) -> Result<(), SyntheticBarError> {
+        let aggregator = self.prepare_synthetic_bar_series(id, options)?;
+        self.attach_synthetic_bar_series(id, aggregator)
+    }
+
+    pub(crate) fn attach_synthetic_bar_series(
+        &mut self,
+        id: crate::SeriesId,
+        aggregator: SyntheticBarAggregator,
+    ) -> Result<(), SyntheticBarError> {
+        self.synthetic_series.insert(id, aggregator);
+        self.refresh_synthetic_bar_projection(id)
+    }
+
+    /// Build `id`'s price transform, over any source it already holds, without changing the
+    /// chart. State import does this before installing anything.
+    pub(crate) fn prepare_synthetic_bar_series(
+        &self,
+        id: crate::SeriesId,
+        options: SyntheticBarOptions,
+    ) -> Result<SyntheticBarAggregator, SyntheticBarError> {
         let series = self
             .series_entry(id)
             .ok_or(SyntheticBarError::UnknownSeries(id))?;
@@ -889,8 +909,7 @@ impl crate::ChartEngine {
         if let Some(existing) = self.synthetic_series.get(&id) {
             aggregator.set_source(existing.source().to_vec())?;
         }
-        self.synthetic_series.insert(id, aggregator);
-        self.refresh_synthetic_bar_projection(id)
+        Ok(aggregator)
     }
 
     pub fn set_synthetic_bar_source(
