@@ -20,13 +20,13 @@ test("E06.1 initialized build advertises callable schemas and transform identifi
       })));
       return chart.synthetic_bar_at(window.__main, 0) ? kind : null;
     });
-    return { capabilities, alias: api.financialCapabilities(), variant: api.build_variant(), schemas, transforms };
+    return { capabilities, alias: "financialCapabilities" in api, variant: api.build_variant(), schemas, transforms };
   });
   expect(result.variant).toBe(process.env.CHARTS_BUILD === "complete" ? "complete" : "standard");
   expect(result.capabilities).toEqual({
     variant: result.variant, studies: result.schemas, transforms: result.transforms,
   });
-  expect(result.alias).toEqual(result.capabilities);
+  expect(result.alias).toBe(false);
 });
 
 test("E07.1 catalog matches callable native plots and first valid bars", async ({ page }) => {

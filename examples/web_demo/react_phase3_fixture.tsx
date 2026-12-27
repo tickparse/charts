@@ -18,7 +18,7 @@ import {
   type GeneralAxisSpec,
   type GeneralSeriesSpec,
 } from "../../packages/charts/dist/react.js";
-import { createChart } from "../../packages/charts/dist/index.js";
+import { create_chart } from "../../packages/charts/dist/index.js";
 import type { chart_api, general_brush_range, general_brush_snapshot, general_reference_api, general_series_api, pane_api, series_api } from "../../packages/charts/dist/types.js";
 
 const axes: readonly GeneralAxisSpec[] = [
@@ -276,8 +276,8 @@ export async function exerciseReactAdapter(): Promise<Record<string, unknown>> {
     await wait_until(() => chart !== null && financial !== null && general !== null && forecast !== null && pane !== null
       && safely(() => (chart as chart_api).backend().length > 0)
       && safely(() => (financial as series_api).data()[0]?.close === 2)
-      && safely(() => (general as general_series_api).dataAt(0)?.value === 42)
-      && safely(() => (pane as pane_api).paneIndex() >= 0));
+      && safely(() => (general as general_series_api).data_at(0)?.value === 42)
+      && safely(() => (pane as pane_api).pane_index() >= 0));
   } catch {
     console.error = original_console_error;
     window.removeEventListener("error", on_window_error);
@@ -292,11 +292,11 @@ export async function exerciseReactAdapter(): Promise<Record<string, unknown>> {
   const first_pane = pane as pane_api;
   const financial_id = first_financial.id;
   const general_id = first_general.id;
-  const pane_index = first_pane.paneIndex();
+  const pane_index = first_pane.pane_index();
 
   render(3, 57, true, "Updated revenue", true, true);
   await wait_until(() => safely(() => (financial as series_api).data()[0]?.close === 3));
-  await wait_until(() => safely(() => (general as general_series_api).dataAt(0)?.value === 57));
+  await wait_until(() => safely(() => (general as general_series_api).data_at(0)?.value === 57));
   await wait_until(() => safely(() => (general as general_series_api).options().title === "Updated revenue"));
   await wait_until(() => safely(() => (general as general_series_api).options().y_axis_id === "revenue-alt"));
   await wait_until(() => safely(() => first_chart.general_series_order(pane_index)[0] === first_forecast));
@@ -317,7 +317,7 @@ export async function exerciseReactAdapter(): Promise<Record<string, unknown>> {
       && first_chart.general_series_order(pane_index)[1] === first_general
     ),
     updated_axis_title: first_chart.axis("revenue")?.options().title,
-    pane_index_stable: (pane as pane_api).paneIndex() === pane_index,
+    pane_index_stable: (pane as pane_api).pane_index() === pane_index,
     pane_count: first_chart.panes().length,
     axis_count: first_chart.axes(pane_index).length,
     general_legend_count: first_chart.general_legend_snapshot(pane_index).items.length,
@@ -466,7 +466,7 @@ export async function exerciseReactCallbackFailureCleanup(): Promise<Record<stri
         </FailureBoundary>
       </Chart>,
     );
-    await wait_until(() => retried !== null && safely(() => (retried as general_series_api).dataAt(0)?.value === 42));
+    await wait_until(() => retried !== null && safely(() => (retried as general_series_api).data_at(0)?.value === 42));
     const after_retry = {
       pane_count: live.panes().length,
       axis_count: live.axes().length,
@@ -524,7 +524,7 @@ export async function exerciseReactDeclarations(): Promise<Record<string, unknow
   );
   try {
     render(original, "Sales");
-    await wait_until(() => series !== null && safely(() => (series as general_series_api).dataAt(1)?.value === 19));
+    await wait_until(() => series !== null && safely(() => (series as general_series_api).data_at(1)?.value === 19));
     const first_chart = chart;
     const first_series = series;
     const initial_calls = map_calls;
@@ -532,7 +532,7 @@ export async function exerciseReactDeclarations(): Promise<Record<string, unknow
     await wait_until(() => safely(() => (series as general_series_api).options().title === "Updated sales"));
     const retained_calls = map_calls;
     render(changed, "Updated sales");
-    await wait_until(() => safely(() => (series as general_series_api).dataAt(1)?.value === 27));
+    await wait_until(() => safely(() => (series as general_series_api).data_at(1)?.value === 27));
     const result = {
       same_chart: chart === first_chart,
       same_series: series === first_series,
@@ -540,7 +540,7 @@ export async function exerciseReactDeclarations(): Promise<Record<string, unknow
       retained_calls,
       changed_calls: map_calls,
       axis_count: (chart as chart_api | null)?.axes().length,
-      data_value: (series as general_series_api | null)?.dataAt(1)?.value,
+      data_value: (series as general_series_api | null)?.data_at(1)?.value,
     };
     root.unmount();
     return result;
@@ -622,8 +622,8 @@ export async function exerciseReactCompositionTransactions(): Promise<Record<str
   try {
     render(false, true);
     await wait_until(() => chart !== null && ready.size === 3
-      && safely(() => ready.get("mapped")?.dataAt(1)?.value === 19)).catch(() => {
-      throw new Error(`initial composition did not settle: chart=${chart !== null}, ready=${[...ready.keys()]}, mapped=${safely(() => ready.get("mapped")?.dataAt(1)?.value === 19)}`);
+      && safely(() => ready.get("mapped")?.data_at(1)?.value === 19)).catch(() => {
+      throw new Error(`initial composition did not settle: chart=${chart !== null}, ready=${[...ready.keys()]}, mapped=${safely(() => ready.get("mapped")?.data_at(1)?.value === 19)}`);
     });
     const live = chart as chart_api;
     const first_sales = ready.get("sales") as general_series_api;
@@ -658,9 +658,9 @@ export async function exerciseReactCompositionTransactions(): Promise<Record<str
     map_calls = 0;
     render(true, false);
     await wait_until(() => calls.compose === 1
-      && safely(() => first_mapped.dataAt(1)?.value === 27)
+      && safely(() => first_mapped.data_at(1)?.value === 27)
       && safely(() => first_sales.options().visible === false)).catch(() => {
-      throw new Error(`updated composition did not settle: calls=${JSON.stringify(calls)}, mapped=${safely(() => first_mapped.dataAt(1)?.value === 27)}, hidden=${safely(() => first_sales.options().visible === false)}`);
+      throw new Error(`updated composition did not settle: calls=${JSON.stringify(calls)}, mapped=${safely(() => first_mapped.data_at(1)?.value === 27)}, hidden=${safely(() => first_sales.options().visible === false)}`);
     });
     const multi_change = {
       calls: { ...calls },
@@ -716,7 +716,7 @@ export async function exerciseReactGeneralFirstPane(): Promise<Record<string, un
   try {
     render(true);
     await wait_until(() => chart !== null && pane !== null && series !== null
-      && safely(() => series?.dataAt(0)?.value === 12)).catch(() => {
+      && safely(() => series?.data_at(0)?.value === 12)).catch(() => {
       throw new Error(`general-first initial: chart=${chart !== null}, pane=${pane !== null}, series=${series !== null}, axes=${chart === null ? "none" : (chart as chart_api).axes().map((axis) => axis.id)}`);
     });
     const live = chart as chart_api;
@@ -731,7 +731,7 @@ export async function exerciseReactGeneralFirstPane(): Promise<Record<string, un
     await wait_until(() => live.general_series_order(0).length === 1)
       .catch(() => { throw new Error(`general-first remount: axes=${live.axes(0).length}, series=${live.general_series_order(0).length}`); });
     const remounted = { pane_count: live.panes().length, pane_index: pane?.pane_index(),
-      value: live.general_series_order(0)[0]?.dataAt(0)?.value };
+      value: live.general_series_order(0)[0]?.data_at(0)?.value };
     return { initial, empty, remounted };
   } finally {
     root.unmount();
@@ -765,7 +765,7 @@ export async function exerciseReactResponsiveGeneralFirstPane(): Promise<Record<
   );
   try {
     await wait_until(() => chart !== null && series !== null
-      && safely(() => series?.dataAt(1)?.value === 18));
+      && safely(() => series?.data_at(1)?.value === 18));
     const live = chart as chart_api;
     const series_id = (series as general_series_api).id;
     const size = () => {
@@ -1073,17 +1073,17 @@ export async function exerciseReactHydration(): Promise<Record<string, unknown>>
   const root = hydrateRoot(host, element(12));
   try {
     await wait_until(() => chart !== null && series !== null
-      && safely(() => (series as general_series_api).dataAt(0)?.value === 12));
+      && safely(() => (series as general_series_api).data_at(0)?.value === 12));
     const first_chart = chart;
     const first_series = series;
     root.render(element(18));
     root.render(element(27));
-    await wait_until(() => safely(() => (series as general_series_api).dataAt(0)?.value === 27));
+    await wait_until(() => safely(() => (series as general_series_api).data_at(0)?.value === 27));
     return {
       server_has_canvas: markup.includes("canvas"),
       same_chart: chart === first_chart,
       same_series: series === first_series,
-      value: (series as general_series_api).dataAt(0)?.value,
+      value: (series as general_series_api).data_at(0)?.value,
       errors,
     };
   } finally {
@@ -1119,7 +1119,7 @@ export async function exerciseReactAxisPreflight(): Promise<Record<string, unkno
   try {
     render("band", "Sales");
     await wait_until(() => chart !== null && series !== null
-      && safely(() => (series as general_series_api).dataAt(0)?.value === 12));
+      && safely(() => (series as general_series_api).data_at(0)?.value === 12));
     const first_chart = chart as chart_api;
     const first_series = series as general_series_api;
     const first_axis = first_chart.axis("month");
@@ -1234,7 +1234,7 @@ export async function exerciseReactSeriesPreflight(): Promise<Record<string, unk
   try {
     render("column", "Sales");
     await wait_until(() => chart !== null && series !== null
-      && safely(() => (series as general_series_api).dataAt(0)?.value === 12));
+      && safely(() => (series as general_series_api).data_at(0)?.value === 12));
     const first_chart = chart as chart_api;
     const first_series = series as general_series_api;
     render("range_bar", "Should not apply");
@@ -1242,7 +1242,7 @@ export async function exerciseReactSeriesPreflight(): Promise<Record<string, unk
     const retained = {
       same_series: first_chart.general_series_order()[0] === first_series,
       kind: first_series.kind,
-      value: first_series.dataAt(0)?.value,
+      value: first_series.data_at(0)?.value,
     };
     const row_error = validation_error;
     validation_error = null;
@@ -1251,7 +1251,7 @@ export async function exerciseReactSeriesPreflight(): Promise<Record<string, unk
     const after_axis_error = {
       same_series: first_chart.general_series_order()[0] === first_series,
       kind: first_series.kind,
-      value: first_series.dataAt(0)?.value,
+      value: first_series.data_at(0)?.value,
     };
     render("column", "Updated sales");
     await wait_until(() => first_series.options().title === "Updated sales");
@@ -1262,7 +1262,7 @@ export async function exerciseReactSeriesPreflight(): Promise<Record<string, unk
       replaced: series !== first_series,
       old_stale: !safely(() => first_series.options().title.length > 0),
       new_kind: series?.kind,
-      new_value: series?.dataAt(0)?.value,
+      new_value: series?.data_at(0)?.value,
     };
     await frames(2);
     return { row_error, axis_error: validation_error, retained, after_axis_error,
@@ -1353,7 +1353,7 @@ export async function exerciseReactLogDataPreflight(): Promise<Record<string, un
   try {
     render("linear", -5);
     await wait_until(() => chart !== null && series !== null
-      && safely(() => (series as general_series_api).dataAt(0)?.value === -5));
+      && safely(() => (series as general_series_api).data_at(0)?.value === -5));
     const first_chart = chart as chart_api;
     const first_series = series as general_series_api;
     render("log", -5);
@@ -1380,7 +1380,7 @@ export async function exerciseReactLogDataPreflight(): Promise<Record<string, un
     const retained = {
       same_series: first_chart.general_series_order()[0] === first_series,
       axis_scale: first_chart.axis("y")?.options().scale,
-      value: first_series.dataAt(0)?.value,
+      value: first_series.data_at(0)?.value,
     };
     render("log", 5);
     await wait_until(() => first_chart.axis("y")?.options().scale === "log"
@@ -1388,7 +1388,7 @@ export async function exerciseReactLogDataPreflight(): Promise<Record<string, un
     await frames(2);
     return { error: validation_error, validation_count, imperative_error, retained, applied: {
       axis_scale: first_chart.axis("y")?.options().scale,
-      value: series?.dataAt(0)?.value,
+      value: series?.data_at(0)?.value,
     } };
   } finally {
     root.unmount();
@@ -1464,7 +1464,7 @@ export async function exerciseReactRetainedIdentities(): Promise<Record<string, 
   try {
     render();
     await wait_until(() => chart !== null && pane !== null && series.size === 2 && reference !== null
-      && safely(() => series.get("sales")?.dataAt(1)?.value === 19));
+      && safely(() => series.get("sales")?.data_at(1)?.value === 19));
     await frames(2);
     const live = chart as chart_api;
     const index = (pane as pane_api).pane_index();
@@ -1492,7 +1492,7 @@ export async function exerciseReactRetainedIdentities(): Promise<Record<string, 
         title: sales.options().title,
         color: sales.options().color,
         visible: sales.options().visible,
-        values: [sales.dataAt(0)?.value, sales.dataAt(1)?.value],
+        values: [sales.data_at(0)?.value, sales.data_at(1)?.value],
         axis: { title: axis?.title, position: axis?.position, tick_count: axis?.tick_count,
           grid_visible: axis?.grid_visible },
         reference: reference_options.kind === "line"
@@ -1506,7 +1506,7 @@ export async function exerciseReactRetainedIdentities(): Promise<Record<string, 
         () => sales.options().title === "Revenue"],
       ["series_visibility", { visible: false }, () => sales.options().visible === false],
       ["data_replacement", { rows: [{ id: "jan", x: "Jan", y: 33 }, { id: "feb", x: "Feb", y: 44 }] },
-        () => sales.dataAt(1)?.value === 44],
+        () => sales.data_at(1)?.value === 44],
       ["axis_presentation", { axis_title: "Revenue axis", axis_position: "right", tick_count: 3,
         grid_visible: false }, () => live.axis("sales")?.options().title === "Revenue axis"],
       ["reference_options", { reference_value: 18, reference_color: "#10b981" }, () => {
@@ -2235,9 +2235,9 @@ export async function exerciseReactImperativeParity(): Promise<Record<string, un
       && reference_ready === 1);
     await frames(2);
 
-    compose_chart = await createChart(compose_host, options_canvas);
-    compose_chart.addSeries("candlestick").setData(candles);
-    const composed_pane = compose_chart.addPane({ preserve_empty: true, horizontal_domain: domain });
+    compose_chart = await create_chart(compose_host, options_canvas);
+    compose_chart.add_series("candlestick").set_data(candles);
+    const composed_pane = compose_chart.add_pane({ preserve_empty: true, horizontal_domain: domain });
     compose_chart.compose_general_pane({
       pane: composed_pane,
       axes: [
@@ -2256,9 +2256,9 @@ export async function exerciseReactImperativeParity(): Promise<Record<string, un
       }],
     });
 
-    direct_chart = await createChart(direct_host, options_canvas);
-    direct_chart.addSeries("candlestick").setData(candles);
-    const direct_pane = direct_chart.addPane({ preserve_empty: true, horizontal_domain: domain }).pane_index();
+    direct_chart = await create_chart(direct_host, options_canvas);
+    direct_chart.add_series("candlestick").set_data(candles);
+    const direct_pane = direct_chart.add_pane({ preserve_empty: true, horizontal_domain: domain }).pane_index();
     direct_chart.add_axis({ id: "month", pane: direct_pane, dimension: "x", scale: "band", position: "bottom" });
     direct_chart.add_axis({ id: "revenue", pane: direct_pane, dimension: "y", scale: "linear", position: "left",
       title: "Revenue" });

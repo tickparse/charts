@@ -62,11 +62,11 @@ GeoJSON or TopoJSON; 3D bar, scatter, line and surface charts); import it from `
 instead:
 
 ```ts
-import { createChart, buildVariant } from "@tickparse/charts/complete";
+import { create_chart, build_variant } from "@tickparse/charts/complete";
 // React: import { Chart } from "@tickparse/charts/complete/react";
 
-const chart = await createChart(container, { autoSize: true });
-console.log(buildVariant()); // "complete"
+const chart = await create_chart(container, { autoSize: true });
+console.log(build_variant()); // "complete"
 ```
 
 Families that both builds contain behave identically. Creating a complete-only family through the
@@ -81,20 +81,20 @@ changes) and are never bumped automatically per commit.
 Create a chart with the asynchronous camel-case API:
 
 ```ts
-import { createChart } from "@tickparse/charts";
+import { create_chart } from "@tickparse/charts";
 
 const container = document.querySelector<HTMLElement>("#chart");
 if (!container) throw new Error("missing chart container");
 
-const chart = await createChart(container, { autoSize: true });
-const candles = chart.addSeries("candlestick");
+const chart = await create_chart(container, { autoSize: true });
+const candles = chart.add_series("candlestick");
 
-candles.setData([
+candles.set_data([
   { time: 1735689600, open: 100, high: 108, low: 98, close: 105 },
   { time: 1735776000, open: 105, high: 112, low: 103, close: 110 },
 ]);
 
-chart.timeScale().fitContent();
+chart.time_scale().fit_content();
 ```
 
 The original snake-case names remain available on the same chart and series handles. Options and
@@ -104,17 +104,17 @@ Financial and general series can share one chart lifecycle while occupying panes
 coordinate domains:
 
 ```ts
-const summary = chart.addPane({
+const summary = chart.add_pane({
   preserve_empty: true,
   horizontal_domain: { type: "category", scale: "band" },
 });
-const pane = summary.paneIndex();
-chart.addAxis({ id: "month", pane, dimension: "x", scale: "band" });
-chart.addAxis({ id: "revenue", pane, dimension: "y", scale: "linear" });
-const revenue = chart.addSeries("column", {
+const pane = summary.pane_index();
+chart.add_axis({ id: "month", pane, dimension: "x", scale: "band" });
+chart.add_axis({ id: "revenue", pane, dimension: "y", scale: "linear" });
+const revenue = chart.add_series("column", {
   pane, x_axis_id: "month", y_axis_id: "revenue", title: "Revenue",
 });
-revenue.setData([{ id: "jan", x: "Jan", y: 42 }, { id: "feb", x: "Feb", y: 57 }]);
+revenue.set_data([{ id: "jan", x: "Jan", y: 42 }, { id: "feb", x: "Feb", y: 57 }]);
 
 // Both panes render through the same engine and chart.render() lifecycle.
 chart.render();
@@ -124,16 +124,16 @@ General-only charts can select their first pane at construction time. This creat
 financial pane or hidden financial series:
 
 ```ts
-const chart = await createChart(container, {
+const chart = await create_chart(container, {
   autoSize: true,
   initialPane: { horizontal_domain: { type: "category", scale: "band" } },
 });
-chart.addAxis({ id: "month", pane: 0, dimension: "x", scale: "band" });
-chart.addAxis({ id: "revenue", pane: 0, dimension: "y", scale: "linear" });
-const revenue = chart.addSeries("column", {
+chart.add_axis({ id: "month", pane: 0, dimension: "x", scale: "band" });
+chart.add_axis({ id: "revenue", pane: 0, dimension: "y", scale: "linear" });
+const revenue = chart.add_series("column", {
   pane: 0, x_axis_id: "month", y_axis_id: "revenue",
 });
-revenue.setData([{ id: "jan", x: "Jan", y: 42 }]);
+revenue.set_data([{ id: "jan", x: "Jan", y: 42 }]);
 ```
 
 The supported Cartesian API and proposed later families are separated in
@@ -188,7 +188,7 @@ To inspect the native GPUI rendering of the Cartesian, statistical, polar, and l
 
 The optimized WASM binary is shipped beside the ESM entry and resolves there automatically. Bundlers
 that require an explicit asset URL may import `@tickparse/charts/wasm` (or their normal URL-loader
-form of that export) and pass the resulting URL to `initWasm()` before creating a chart; no `pkg/`,
+form of that export) and pass the resulting URL to `init_wasm()` before creating a chart; no `pkg/`,
 `crates/`, demo, or repository path is part of the consumer contract.
 
 Numeric times are finite whole UTC seconds in the exact inclusive range

@@ -13,7 +13,7 @@ import {
 } from "react";
 
 import {
-  createChart,
+  create_chart,
   create_general_brush_controls,
   create_general_legend,
   create_general_tooltip,
@@ -91,7 +91,7 @@ export function Chart({ options, className, style, children, onChartReady }: Cha
     let live = true;
     let owned: chart_api | null = null;
 
-    void createChart(host, initial_options_ref.current).then((created) => {
+    void create_chart(host, initial_options_ref.current).then((created) => {
       if (!live) {
         created.remove();
         return;
@@ -116,7 +116,7 @@ export function Chart({ options, className, style, children, onChartReady }: Cha
   }, []);
 
   useEffect(() => {
-    if (chart !== null && options !== undefined) chart.applyOptions(options);
+    if (chart !== null && options !== undefined) chart.apply_options(options);
   }, [chart, options]);
 
   if (failure !== null) throw failure;
@@ -156,32 +156,32 @@ export function FinancialSeries({ kind, data, options, onSeriesReady }: Financia
   ready_ref.current = onSeriesReady;
 
   useEffect(() => {
-    const created = chart.addSeries(kind as series_kind, options_ref.current);
+    const created = chart.add_series(kind as series_kind, options_ref.current);
     try {
-      created.setData(data_ref.current);
+      created.set_data(data_ref.current);
       installed_data_ref.current = data_ref.current;
       ready_ref.current?.(created);
     } catch (error) {
-      chart.removeSeries(created);
+      chart.remove_series(created);
       throw error;
     }
     active_series_ref.current = created;
     set_series(created);
     return () => {
       if (active_series_ref.current === created) active_series_ref.current = null;
-      chart.removeSeries(created);
+      chart.remove_series(created);
     };
   }, [chart, kind]);
 
   useEffect(() => {
     if (series !== null && active_series_ref.current === series && installed_data_ref.current !== data) {
-      series.setData(data);
+      series.set_data(data);
       installed_data_ref.current = data;
     }
   }, [series, data]);
 
   useEffect(() => {
-    if (series !== null && active_series_ref.current === series && options !== undefined) series.applyOptions(options);
+    if (series !== null && active_series_ref.current === series && options !== undefined) series.apply_options(options);
   }, [series, options]);
 
   return null;
@@ -596,7 +596,7 @@ export function GeneralPane({ options, useInitialPane = false, axes: axis_specs 
       }
       initial_owner.claimed = true;
     } else {
-      pane = chart.addPane({ preserve_empty: true, horizontal_domain: options.horizontal_domain });
+      pane = chart.add_pane({ preserve_empty: true, horizontal_domain: options.horizontal_domain });
     }
     const runtime: pane_runtime = { pane, initial_owner: useInitialPane ? initial_owner ?? undefined : undefined,
       axes: new Map(), series: new Map(), references: new Map() };

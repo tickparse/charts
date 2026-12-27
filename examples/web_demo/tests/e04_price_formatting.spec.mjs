@@ -268,7 +268,7 @@ test.describe("E04.1 price formatters trace and raw feed survival", () => {
       main.apply_options({ price_format: { type: "price", precision: 2, min_move: 0.01, rounding: "half_away_from_zero" } });
       const cent = {
         posAway: main.quantize_price(1.005),
-        negAway: main.quantizePrice(-1.005),
+        negAway: main.quantize_price(-1.005),
         negZeroFmt: main.price_formatter()(-0.001),
         negZeroVal: Object.is(main.quantize_price(-0.001), -0),
         posHalfUp: main.quantize_price(1.005, "half_up"),
@@ -444,10 +444,10 @@ test.describe("E04.1 price formatters trace and raw feed survival", () => {
       main.apply_options({ price_format: { type: "fractional", denominator: 32, style: "slash" } });
       const slash32Opts = main.options().price_format;
       const slash32Pos = main.format_price_label(118 + 1 / 32);
-      const slash32Neg = main.formatPriceLabel(-(118 + 1 / 32));
+      const slash32Neg = main.format_price_label(-(118 + 1 / 32));
       const slash32HalfEven = main.format_price_label(118 + 1 / 64, "half_to_even");
       const slash32Parsed = main.parse_price(slash32Pos.text);
-      const slash32NegParsed = main.parsePrice(slash32Neg.text);
+      const slash32NegParsed = main.parse_price(slash32Neg.text);
 
       // 1/32 quote style
       main.apply_options({ price_format: { type: "fractional", denominator: 32, style: "quote" } });
@@ -557,7 +557,7 @@ test.describe("E04.1 price formatters trace and raw feed survival", () => {
       const up = [2.9];
       for (let i = 0; i < 4; i += 1) up.push(main.step_price(up[up.length - 1], 1));
       const down = [3.2];
-      for (let i = 0; i < 4; i += 1) down.push(main.stepPrice(down[down.length - 1], -1));
+      for (let i = 0; i < 4; i += 1) down.push(main.step_price(down[down.length - 1], -1));
       const jumpUp = main.step_price(2.9, 4);
       const jumpDown = main.step_price(3.2, -4);
 

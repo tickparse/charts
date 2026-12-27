@@ -602,13 +602,13 @@ test("general charts can own the first pane and failed creation leaves no host r
     }
     initial.replacement_schema = chart.export_state().schema_version;
     initial.replacement_is_not_removable = chart.remove_pane(0) === false;
-    const first_financial = chart.addSeries("line");
-    first_financial.setData([
+    const first_financial = chart.add_series("line");
+    first_financial.set_data([
       { time: 1, value: 10 },
       { time: 2, value: 12 },
     ]);
-    const second_financial = chart.addSeries("area");
-    second_financial.setData([
+    const second_financial = chart.add_series("area");
+    second_financial.set_data([
       { time: 1, value: 9 },
       { time: 2, value: 11 },
     ]);
@@ -716,8 +716,8 @@ test("general charts can own the first pane and failed creation leaves no host r
       return { added: added.id, ids };
     };
     const analogous_first_adds = {
-      footprint: await first_add_after_retirement((branch_chart) => branch_chart.addSeries("footprint")),
-      feature: await first_add_after_retirement((branch_chart) => branch_chart.addSeries("grouped_bars")),
+      footprint: await first_add_after_retirement((branch_chart) => branch_chart.add_series("footprint")),
+      feature: await first_add_after_retirement((branch_chart) => branch_chart.add_series("grouped_bars")),
       custom: await first_add_after_retirement((branch_chart) => branch_chart.add_custom_series({
         price_value_builder: () => [1],
         render() {},
@@ -1105,16 +1105,16 @@ test("general keyboard focus keeps series and explicit row identity across reord
       initialPane: { horizontal_domain: { type: "continuous" } },
     });
     const pane = chart.panes()[0];
-    chart.addAxis({ id: "x", pane: 0, dimension: "x", scale: "linear" });
-    chart.addAxis({ id: "y", pane: 0, dimension: "y", scale: "linear" });
+    chart.add_axis({ id: "x", pane: 0, dimension: "x", scale: "linear" });
+    chart.add_axis({ id: "y", pane: 0, dimension: "y", scale: "linear" });
     const add = (title, prefix, offset) => {
-      const series = chart.addSeries("scatter", {
+      const series = chart.add_series("scatter", {
         pane: 0,
         x_axis_id: "x",
         y_axis_id: "y",
         title,
       });
-      series.setData([
+      series.set_data([
         { id: `${prefix}0`, x: 1, y: offset + 1 },
         { id: `${prefix}1`, x: 2, y: offset + 2 },
         { id: `${prefix}2`, x: 3, y: offset + 3 },
@@ -1152,7 +1152,7 @@ test("general keyboard focus keeps series and explicit row identity across reord
     const before_live = host.querySelector(".charts-a11y-live-region")?.textContent ?? "";
     const reordered = chart.set_general_series_order([c, b, a], 0);
     chart.resize(760, 440, 1);
-    chart.addAxis({ id: "y2", pane: 0, dimension: "y", scale: "linear" });
+    chart.add_axis({ id: "y2", pane: 0, dimension: "y", scale: "linear" });
     const after = focused();
     const after_live = host.querySelector(".charts-a11y-live-region")?.textContent ?? "";
     document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {
@@ -2344,15 +2344,15 @@ test("public pane composition is atomic, retains compatible identities, and repl
     host.style.cssText = "width:640px;height:320px";
     document.body.appendChild(host);
     const chart = await create_chart(host, { backend: "canvas2d", autoSize: false, accessibility: false });
-    const earlier = chart.addPane({
+    const earlier = chart.add_pane({
       preserve_empty: true,
       horizontal_domain: { type: "category", scale: "band" },
     });
-    const pane = chart.addPane({
+    const pane = chart.add_pane({
       preserve_empty: true,
       horizontal_domain: { type: "category", scale: "band" },
     });
-    const before_remove = pane.paneIndex();
+    const before_remove = pane.pane_index();
     const axes = [
       { id: "month", dimension: "x", position: "bottom", scale: "band" },
       { id: "value", dimension: "y", position: "left", scale: "linear" },
@@ -2411,8 +2411,8 @@ test("public pane composition is atomic, retains compatible identities, and repl
       same_actual: updated_actual === actual,
       same_forecast: updated_forecast === forecast,
       same_target: updated_target.id === target.id,
-      actual_value: actual.dataAt(0)?.value,
-      forecast_value: forecast.dataAt(0)?.value,
+      actual_value: actual.data_at(0)?.value,
+      forecast_value: forecast.data_at(0)?.value,
       actual_visible: actual.options().visible,
       order: chart.general_series_order(before_remove).map((series) => series.id),
       expected_order: [forecast.id, actual.id],
@@ -2490,12 +2490,12 @@ test("public pane composition is atomic, retains compatible identities, and repl
       exact_next_id: renamed.id === Math.max(actual.id, forecast.id) + 1,
       old_forecast_stale,
       actual_retained: third.series[1].handle === actual,
-      actual_live_value: actual.dataAt(0)?.value,
+      actual_live_value: actual.data_at(0)?.value,
       series_count: chart.general_series_order(before_remove).length,
       reference_retained: third.references[0].handle.id === target.id,
     };
-    chart.remove_pane(earlier.paneIndex());
-    const after_remove = pane.paneIndex();
+    chart.remove_pane(earlier.pane_index());
+    const after_remove = pane.pane_index();
     const rebound = chart.compose_general_pane({
       pane,
       axes: third.axes.map((axis) => axis.options()),
@@ -2524,8 +2524,8 @@ test("public pane composition is atomic, retains compatible identities, and repl
       axis_count: chart.axes(after_remove).length,
       same_renamed: rebound.series[0].handle === renamed,
       same_actual: rebound.series[1].handle === actual,
-      renamed_value: renamed.dataAt(0)?.value,
-      actual_value: actual.dataAt(0)?.value,
+      renamed_value: renamed.data_at(0)?.value,
+      actual_value: actual.data_at(0)?.value,
     };
     chart.remove();
     host.remove();
@@ -3139,7 +3139,7 @@ test("public pane composition rejects every invalid proposal atomically and appl
     host.style.cssText = "width:640px;height:320px";
     document.body.appendChild(host);
     const chart = await create_chart(host, { backend: "canvas2d", autoSize: false, accessibility: false });
-    const pane = chart.addPane({ preserve_empty: true, horizontal_domain: { type: "category", scale: "band" } });
+    const pane = chart.add_pane({ preserve_empty: true, horizontal_domain: { type: "category", scale: "band" } });
     const index = pane.pane_index();
     const month = { id: "month", dimension: "x", position: "bottom", scale: "band" };
     const value = { id: "value", dimension: "y", position: "left", scale: "linear" };
@@ -3173,7 +3173,7 @@ test("public pane composition rejects every invalid proposal atomically and appl
     const valid_title = { options: { ...actual_options, title: "Should not apply" } };
     // Lines treat non-positive logarithmic values as path gaps, so the log rejection case uses
     // scatter marks, which require every Y value to be representable, on a continuous pane.
-    const measure = chart.addPane({ preserve_empty: true, horizontal_domain: { type: "continuous", scale: "linear" } });
+    const measure = chart.add_pane({ preserve_empty: true, horizontal_domain: { type: "continuous", scale: "linear" } });
     const measure_x = { id: "measure-x", dimension: "x", position: "bottom", scale: "linear" };
     const measure_y = { id: "measure-y", dimension: "y", position: "left", scale: "linear" };
     const points_options = { x_axis_id: "measure-x", y_axis_id: "measure-y", title: "Points" };
@@ -3342,7 +3342,7 @@ test("public pane composition removes an axis with all its bindings and rejects 
     document.body.appendChild(host);
     const chart = await create_chart(host, { backend: "canvas2d", autoSize: false, accessibility: false });
     const build = (prefix) => {
-      const pane = chart.addPane({ preserve_empty: true, horizontal_domain: { type: "category", scale: "band" } });
+      const pane = chart.add_pane({ preserve_empty: true, horizontal_domain: { type: "category", scale: "band" } });
       const axes = {
         month: { id: `${prefix}month`, dimension: "x", position: "bottom", scale: "band" },
         value: { id: `${prefix}value`, dimension: "y", position: "left", scale: "linear" },
@@ -3473,33 +3473,38 @@ test("public pane composition removes an axis with all its bindings and rejects 
   }
 });
 
-test("camel-case aliases share the original chart and series handles", async ({ page }) => {
+test("the public API exposes snake_case names only", async ({ page }) => {
   await page.goto("/?backend=canvas2d&forceFallbackAdapter=1");
   const result = await page.evaluate(async () => {
-    const { createChart, create_chart } = await import("/dist/charts_financial.js");
+    const api = await import("/dist/charts_financial.js");
+    const { create_chart } = api;
     const host = document.createElement("div");
     Object.assign(host.style, { width: "480px", height: "320px" });
     document.body.appendChild(host);
-    const chart = await createChart(host, { backend: "canvas2d", autoSize: false });
+    const chart = await create_chart(host, { backend: "canvas2d", autoSize: false });
     try {
-      const pane = chart.addPane({ preserve_empty: true, horizontal_domain: { type: "category", scale: "band" } });
-      chart.addAxis({ id: "category", pane: pane.pane_index(), dimension: "x", scale: "band" });
-      chart.addAxis({ id: "value", pane: pane.pane_index(), dimension: "y", scale: "linear" });
-      const series = chart.addSeries("column", { pane: pane.pane_index(), x_axis_id: "category", y_axis_id: "value" });
-      series.setData([{ id: "a", x: "A", y: 3 }]);
-      series.updateData([{ id: "a", x: "A", y: 7 }]);
+      const pane = chart.add_pane({ preserve_empty: true, horizontal_domain: { type: "category", scale: "band" } });
+      chart.add_axis({ id: "category", pane: pane.pane_index(), dimension: "x", scale: "band" });
+      chart.add_axis({ id: "value", pane: pane.pane_index(), dimension: "y", scale: "linear" });
+      const series = chart.add_series("column", { pane: pane.pane_index(), x_axis_id: "category", y_axis_id: "value" });
+      series.set_data([{ id: "a", x: "A", y: 3 }]);
+      series.update_data([{ id: "a", x: "A", y: 7 }]);
       const data = series.data_at(0);
-      const alias_data = series.dataAt(0);
-      const financial = chart.addSeries("candlestick");
-      financial.setData([{ time: 1735689600, open: 1, high: 3, low: 1, close: 2 }]);
+      const financial = chart.add_series("candlestick");
+      financial.set_data([{ time: 1735689600, open: 1, high: 3, low: 1, close: 2 }]);
       const same_financial_data = financial.data()[0]?.close === 2;
-      const state = chart.exportState();
+      const state = chart.export_state();
+      const absent = (target, names) => names.filter((name) => name in target);
       return {
-        exported_create_alias: createChart !== create_chart,
-        same_series_data: data?.value === 7 && alias_data?.value === 7,
+        module_aliases: absent(api, ["createChart", "initWasm", "buildVariant", "financialCapabilities"]),
+        chart_aliases: absent(chart, ["addSeries", "addPane", "addAxis", "applyOptions", "timeScale", "exportState"]),
+        series_aliases: absent(series, ["setData", "updateData", "dataAt", "applyOptions", "setVisible"]),
+        financial_aliases: absent(financial, ["setData", "applyOptions", "moveToPane", "priceScale"]),
+        scale_aliases: absent(chart.time_scale(), ["fitContent", "getVisibleLogicalRange"]),
+        pane_aliases: absent(pane, ["paneIndex"]),
+        series_data: data?.value === 7,
         same_financial_data,
         state_has_series: state !== null,
-        same_scale_handle: chart.timeScale() === chart.time_scale(),
       };
     } finally {
       chart.remove();
@@ -3507,11 +3512,15 @@ test("camel-case aliases share the original chart and series handles", async ({ 
     }
   });
   expect(result).toEqual({
-    exported_create_alias: false,
-    same_series_data: true,
+    module_aliases: [],
+    chart_aliases: [],
+    series_aliases: [],
+    financial_aliases: [],
+    scale_aliases: [],
+    pane_aliases: [],
+    series_data: true,
     same_financial_data: true,
     state_has_series: true,
-    same_scale_handle: true,
   });
 });
 
@@ -4406,7 +4415,7 @@ test("public category axes zoom by identity, pan by visible window, and reset", 
     }
     await settle();
     const after_rejection = chart.take_screenshot().toDataURL();
-    axis.resetView();
+    axis.reset_view();
     await settle();
     const reset = chart.take_screenshot().toDataURL();
     const accessibility = chart.accessibility();
@@ -4782,7 +4791,7 @@ test("general series rebind and reorder atomically while preserving legend, data
     });
     const x_axis = chart.add_axis({ id: "legend-a-x", pane: first_pane.pane_index(), dimension: "x", scale: "linear" });
     chart.add_axis({ id: "legend-a-y", pane: first_pane.pane_index(), dimension: "y", scale: "linear" });
-    x_axis.applyOptions({ title: "Updated X", reverse: true });
+    x_axis.apply_options({ title: "Updated X", reverse: true });
     let rejected_axis_update = null;
     try {
       x_axis.apply_options({ tick_count: 0 });
@@ -4792,7 +4801,7 @@ test("general series rebind and reorder atomically while preserving legend, data
     const x_axis_options = x_axis.options();
     x_axis.set_visible(false);
     const hidden_axis_visible = x_axis.options().visible;
-    x_axis.setVisible(true);
+    x_axis.set_visible(true);
     const revenue = chart.add_series("xy_line", {
       pane: first_pane.pane_index(),
       x_axis_id: "legend-a-x",
@@ -4802,7 +4811,7 @@ test("general series rebind and reorder atomically while preserving legend, data
     });
     revenue.set_data([{ id: "r", x: 1, y: 2 }]);
     const revenue_id = revenue.id;
-    revenue.applyOptions({ title: "Updated revenue", color: "#654321" });
+    revenue.apply_options({ title: "Updated revenue", color: "#654321" });
     let rejected_update = null;
     try {
       revenue.apply_options({ color: "not-a-color" });

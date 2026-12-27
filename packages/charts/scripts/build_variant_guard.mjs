@@ -52,7 +52,7 @@ try {
     globalThis.__charts_complete_build = variant === "complete";
     mod.record_loaded_build();
     assert.equal(mod.build_variant(), variant);
-    assert.equal(mod.buildVariant, mod.build_variant);
+    assert.equal(mod.buildVariant, undefined, "the camelCase buildVariant alias was removed");
 
     mod.complete_only_families.add(fake_family);
     mod.require_family_in_build("column");

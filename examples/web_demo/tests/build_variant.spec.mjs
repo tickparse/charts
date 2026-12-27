@@ -170,7 +170,7 @@ test("the engine reports the loaded build and both builds create shared families
     layout_chart.remove();
     layout_host.remove();
     const variant = api.build_variant();
-    const camel = api.buildVariant();
+    const camel = "buildVariant" in api;
     chart.remove();
     host.remove();
     const wasm = performance.getEntriesByType("resource")
@@ -185,7 +185,7 @@ test("the engine reports the loaded build and both builds create shared families
   expect(result).toEqual({
     before: { name: "ChartError", code: "unsupported_operation" },
     variant: expected,
-    camel: expected,
+    camel: false,
     wasm: [expected === "complete" ? "/dist/charts_wasm_complete_bg.wasm" : "/dist/charts_wasm_bg.wasm"],
     violin: expected === "complete" ? "created" : "complete_build_required",
     stats_options: expected === "complete" ? "invalid_options" : "complete_build_required",

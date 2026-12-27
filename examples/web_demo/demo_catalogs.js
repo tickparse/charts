@@ -506,7 +506,7 @@ function trading_features(chart, bars) {
       // Frame the fills so single and stacked marks are readable at a glance. Wait for the first
       // painted frames: a scenario opened from the URL activates before the chart is sized.
       requestAnimationFrame(() => requestAnimationFrame(() =>
-        chart.timeScale().setVisibleLogicalRange({ from: bars.length - 45, to: bars.length + 2 })));
+        chart.time_scale().set_visible_logical_range({ from: bars.length - 45, to: bars.length + 2 })));
       return () => trading.apply_snapshot({});
     },
   }, {

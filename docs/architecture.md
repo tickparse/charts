@@ -1222,8 +1222,8 @@ custom formatter falls through), then the scale's selected format (`set_price_fo
 then the chart-level `localization.priceFormatter` (clearable via `undefined` in TypeScript or
 `None` in Rust), then (for scale-level trading/drawing fallback) host instrument precision on the
 tick grid, then the built-in default `PriceFormatter`. Built-in decimal formatting,
-`series_quantize_price` (`series.quantize_price` / `quantizePrice`), `series_step_price`
-(`series.step_price` / `stepPrice`), drawing/trading/alert tick snapping, directional drawing
+`series_quantize_price` (`series.quantize_price`), `series_step_price`
+(`series.step_price`), drawing/trading/alert tick snapping, directional drawing
 nudging (`nudge_selected_drawing`), drift-free trading keyboard stepping
 (`trading_keyboard_adjust`), and log-scale API range
 rounding share `charts_core::format::tick::PriceIncrement` (exact reduced rational
@@ -1237,8 +1237,8 @@ and `style: "slash" | "quote"` via `charts_core::format::price_formatter::Fracti
 covering 1/32, 1/64 half-32nds, 1/128 quarter-32nds, and 1/8 grain quotes) atomically (rejecting
 invalid patches with `ChartError("invalid_options")` without mutating state) and propagates them
 to derived studies.
-`series_format_price_label` (`series.format_price_label` / `formatPriceLabel`) and
-`series_parse_price` (`series.parse_price` / `parsePrice`) expose the same shared quantization,
+`series_format_price_label` (`series.format_price_label`) and
+`series_parse_price` (`series.parse_price`) expose the same shared quantization,
 formatting, and round-trip parsing path for consumer labels. Quantization resolves signed integer tick indices with
 exact half-tick tie handling, suppresses `-0.0` / `-0.00`, formats up to 15 decimal places via
 `u128` rational arithmetic without float overflow, and reconstructs quantized prices through a
@@ -2060,7 +2060,7 @@ use only `--positive` (buy) and `--negative` (sell) in both themes, each a
 corners, a 1 device px row gap, and every number in `--text-primary`; the cluster candle keeps
 `--negative` for bearish bars and anchors dual-column and summary wicks on the exact canonical bar
 center (`(x * hpr).round() - wick / 2`) shared by ordinary candlesticks and the vertical crosshair. A raw
-`applyOptions` color patch for any of these canvas roles pins it the same way until a style reset. Native hosts consume and apply the typed financial appearance transaction
+`apply_options` color patch for any of these canvas roles pins it the same way until a style reset. Native hosts consume and apply the typed financial appearance transaction
 and must not infer provenance by comparing resolved CSS strings, create dummy engines for defaults,
 or send empty-string color sentinels to clear series overrides.
 

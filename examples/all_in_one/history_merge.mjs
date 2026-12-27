@@ -1,9 +1,9 @@
-import { createChart } from "@tickparse/charts";
+import { create_chart } from "@tickparse/charts";
 
 const container = document.querySelector("#chart");
 if (!(container instanceof HTMLElement)) throw new Error("missing #chart container");
 
-const chart = await createChart(container, { autoSize: true });
+const chart = await create_chart(container, { autoSize: true });
 const candles = chart.add_series("candlestick");
 
 const step = 60;

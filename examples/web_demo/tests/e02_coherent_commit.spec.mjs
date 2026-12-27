@@ -64,7 +64,7 @@ test("E02 coherent multi-series commit: observer consistency, atomic rejection, 
     });
 
     // 1. Atomic initial replace commit for both price and volume.
-    const c1 = chart.commitData([
+    const c1 = chart.commit_data([
       { series: price, mode: "replace", data: initPrice },
       { series: volume, mode: "replace", data: initVol },
     ]);
@@ -79,7 +79,7 @@ test("E02 coherent multi-series commit: observer consistency, atomic rejection, 
     // 3. Atomic rejection: valid price patch + malformed volume patch (ms timestamp),
     // mixed valid+invalid rows with replace_range, derived indicator output overwrite, and
     // foreign chart handle must all reject without mutating price, volume, revision, or observers.
-    const revBeforeErr = chart.dataRevision();
+    const revBeforeErr = chart.data_revision();
     const obsBeforeErr = observed.length;
     const commitsBeforeErr = committedEvents.length;
     const volBeforeErr = volume.data().length;
@@ -140,7 +140,7 @@ test("E02 coherent multi-series commit: observer consistency, atomic rejection, 
     }
 
     const volAfterErr = volume.data().length;
-    const revAfterErr = chart.dataRevision();
+    const revAfterErr = chart.data_revision();
     const obsCountDeltaOnErr = observed.length - obsBeforeErr;
     const commitCountDeltaOnErr = committedEvents.length - commitsBeforeErr;
 
@@ -254,7 +254,7 @@ test("E02 max_points under prepend at capacity, coupled OHLCV alignment, and rep
 
     // Prepend 20 older bars at capacity: retains 100..164 without losing existing bars, reports bounds.
     const atCap = price.merge_history(Array.from({ length: 20 }, (_, i) => rowP(80 + i)));
-    const evictionReport = price.lastEviction();
+    const evictionReport = price.last_eviction();
 
     // Repeated live appends across 10 cycles keep both coupled price and volume strictly <= 64 and aligned.
     let tip = 164;

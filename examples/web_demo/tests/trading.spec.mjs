@@ -939,14 +939,14 @@ test("execution marks sit outside their bar, stack same-bar fills, and read as c
   await page.goto("/?feature=executions&backend=canvas2d");
   await page.waitForFunction(() => window.__demo_catalogs?.lab.active_ids().includes("execution-marks"));
   // The scenario frames its fills after the first painted frames.
-  await page.waitForFunction(() => window.__chart.timeScale().getVisibleLogicalRange().from > window.__data.length - 50);
+  await page.waitForFunction(() => window.__chart.time_scale().get_visible_logical_range().from > window.__data.length - 50);
   const result = await page.evaluate(() => {
     const chart = window.__chart;
     const bars = window.__data;
     const probe = (back, id) => {
       const logical = bars.length - back;
       const bar = bars[logical];
-      const x = chart.timeScale().logical_to_coordinate(logical);
+      const x = chart.time_scale().logical_to_coordinate(logical);
       const high = window.__main.price_to_coordinate(bar.high);
       const low = window.__main.price_to_coordinate(bar.low);
       const ys = [];

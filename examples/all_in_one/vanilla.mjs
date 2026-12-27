@@ -1,5 +1,5 @@
 import {
-  createChart,
+  create_chart,
   create_general_brush_controls,
   create_general_legend,
   create_general_tooltip,
@@ -8,36 +8,36 @@ import {
 const container = document.querySelector("#chart");
 if (!(container instanceof HTMLElement)) throw new Error("missing #chart container");
 
-const chart = await createChart(container, { autoSize: true });
+const chart = await create_chart(container, { autoSize: true });
 
-const candles = chart.addSeries("candlestick", { title: "NCL" });
-candles.setData([
+const candles = chart.add_series("candlestick", { title: "NCL" });
+candles.set_data([
   { time: 1735689600, open: 100, high: 108, low: 98, close: 105 },
   { time: 1735776000, open: 105, high: 112, low: 103, close: 110 },
 ]);
 
-const summaryPane = chart.addPane({
+const summaryPane = chart.add_pane({
   preserve_empty: true,
   horizontal_domain: { type: "category", scale: "band" },
 });
-const summaryPaneIndex = summaryPane.paneIndex();
-chart.addAxis({ id: "month", pane: summaryPaneIndex, dimension: "x", scale: "band" });
-chart.addAxis({ id: "revenue", pane: summaryPaneIndex, dimension: "y", scale: "linear" });
+const summaryPaneIndex = summaryPane.pane_index();
+chart.add_axis({ id: "month", pane: summaryPaneIndex, dimension: "x", scale: "band" });
+chart.add_axis({ id: "revenue", pane: summaryPaneIndex, dimension: "y", scale: "linear" });
 
-const revenue = chart.addSeries("column", {
+const revenue = chart.add_series("column", {
   pane: summaryPaneIndex,
   x_axis_id: "month",
   y_axis_id: "revenue",
   title: "Revenue",
   data_labels: true,
 });
-revenue.setData([
+revenue.set_data([
   { id: "jan", x: "Jan", y: 42 },
   { id: "feb", x: "Feb", y: 57 },
   { id: "mar", x: "Mar", y: 51 },
 ]);
 
-chart.timeScale().fitContent();
+chart.time_scale().fit_content();
 
 chart.add_general_reference({
   kind: "line",

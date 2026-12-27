@@ -22,20 +22,20 @@ npm install @tickparse/charts react
 
 ```ts
 import "@tickparse/charts/design.css";
-import { createChart } from "@tickparse/charts";
+import { create_chart } from "@tickparse/charts";
 
 const container = document.querySelector<HTMLElement>("#chart");
 if (!container) throw new Error("missing chart container");
 
-const chart = await createChart(container, { autoSize: true });
-const candles = chart.addSeries("candlestick");
+const chart = await create_chart(container, { autoSize: true });
+const candles = chart.add_series("candlestick");
 
-candles.setData([
+candles.set_data([
   { time: 1735689600, open: 100, high: 108, low: 98, close: 105 },
   { time: 1735776000, open: 105, high: 112, low: 103, close: 110 },
 ]);
 
-chart.timeScale().fitContent();
+chart.time_scale().fit_content();
 ```
 
 Give the chart container an explicit CSS width and height; the chart canvases fill it.
@@ -124,18 +124,18 @@ The package ships two builds with the same TypeScript API:
 | `@tickparse/charts/react` | Optional React adapter for the standard build (SSR-safe). |
 | `@tickparse/charts/complete` | Complete build: adds advanced statistics (violin, hexbin, contour), relationship/hierarchy families (gauge, chord, network, tree, dendrogram, circle packing, icicle, Venn, word cloud), GeoJSON/TopoJSON maps (choropleth, bubble, flow), and 3D charts (bar, scatter, line, surface). |
 | `@tickparse/charts/complete/react` | Optional React adapter for the complete build (SSR-safe). |
-| `@tickparse/charts/wasm` | Direct `.wasm` asset export for bundlers requiring an explicit asset URL (`initWasm(url)`). |
+| `@tickparse/charts/wasm` | Direct `.wasm` asset export for bundlers requiring an explicit asset URL (`init_wasm(url)`). |
 | `@tickparse/charts/complete/wasm` | Direct `.wasm` asset export for the complete build. |
 | `@tickparse/charts/design.css` | Portable light/dark theme tokens and optional chrome styles. |
 
 Use one build variant per page so only one WebAssembly module is loaded:
 
 ```ts
-import { createChart, buildVariant, financialCapabilities } from "@tickparse/charts/complete";
+import { create_chart, build_variant, financial_capabilities } from "@tickparse/charts/complete";
 
-const chart = await createChart(container, { autoSize: true });
-console.log(buildVariant()); // "complete"
-const { studies, transforms } = financialCapabilities();
+const chart = await create_chart(container, { autoSize: true });
+console.log(build_variant()); // "complete"
+const { studies, transforms } = financial_capabilities();
 console.log(studies.map(kind => chart.indicator_schema(kind)), transforms);
 ```
 
@@ -144,7 +144,7 @@ warm-up for a 20-bar configuration on an initialized chart, use the output index
 pair each name with its plot. The warm-up count includes the first valid bar.
 
 ```ts
-for (const kind of financialCapabilities().studies) {
+for (const kind of financial_capabilities().studies) {
   const { catalog, parameters, outputs } = chart.indicator_schema(kind, 20);
   console.log(kind, catalog.recommended_pane, catalog.requires_volume, parameters);
   for (const { index, name } of outputs) {

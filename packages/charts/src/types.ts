@@ -1,7 +1,6 @@
 /**
- * Public data, option, and handle types for `@tickparse/charts`. The original snake-case
- * methods remain canonical and supported; common browser lifecycle methods also expose camel-case
- * aliases on the same handles. Extracted from `index.ts`.
+ * Public data, option, and handle types for `@tickparse/charts`. Methods and functions use
+ * snake_case names only. Extracted from `index.ts`.
  */
 
 import type { pane_primitive, pane_primitive_handle, series_primitive, series_primitive_handle } from "./primitives.js";
@@ -1242,9 +1241,6 @@ export interface general_legend_snapshot {
 }
 
 export interface general_axis_api {
-  applyOptions: general_axis_api["apply_options"];
-  resetView: general_axis_api["reset_view"];
-  setVisible: general_axis_api["set_visible"];
   readonly id: string;
   options(): general_axis_options;
   apply_options(options: Partial<general_axis_presentation_options>): void;
@@ -1258,8 +1254,6 @@ export interface general_axis_api {
 }
 
 export interface general_series_api {
-  applyOptions: general_series_api["apply_options"];
-  setVisible: general_series_api["set_visible"];
   readonly id: number;
   readonly kind: general_series_kind;
   options(): general_series_options;
@@ -1280,14 +1274,6 @@ export interface general_series_api {
   selected_hit(): general_series_hit | null;
   accessibility_snapshot(offset?: number, limit?: number): general_accessibility_snapshot;
   remove(): void;
-  /** Camel-case aliases; both naming styles operate on this same series handle. */
-  setData: general_series_api["set_data"];
-  setDataTyped: general_series_api["set_data_typed"];
-  updateData: general_series_api["update_data"];
-  updateDataTyped: general_series_api["update_data_typed"];
-  dataAt: general_series_api["data_at"];
-  selectedHit: general_series_api["selected_hit"];
-  accessibilitySnapshot: general_series_api["accessibility_snapshot"];
 }
 
 /** Calendar day (reference `BusinessDay`), interpreted at UTC midnight. `month`/`day` are 1-based. */
@@ -4132,20 +4118,6 @@ export type profile_drawing_snapshot =
 
 /** A single data series on the chart. */
 export interface series_api {
-  /** Camel-case aliases; both naming styles operate on this same series handle. */
-  setData: series_api["set_data"];
-  setDataTyped: series_api["set_data_typed"];
-  updateTyped: series_api["update_typed"];
-  mergeHistory: series_api["merge_history"];
-  mergeHistoryTyped: series_api["merge_history_typed"];
-  lastEviction: series_api["last_eviction"];
-  applyOptions: series_api["apply_options"];
-  moveToPane: series_api["move_to_pane"];
-  priceScale: series_api["price_scale"];
-  quantizePrice: series_api["quantize_price"];
-  stepPrice: series_api["step_price"];
-  formatPriceLabel: series_api["format_price_label"];
-  parsePrice: series_api["parse_price"];
   /** Replace the series' data. Accepts OHLC or single-value points; packed to typed arrays here. */
   set_data(data: readonly series_data[]): void;
   /** Diagnostics from the most recent set/update call; `null` is the allocation-free clean case. */
@@ -4411,12 +4383,6 @@ export interface tpo_series_api extends series_api {
 
 /** The horizontal (time) scale. */
 export interface time_scale_api {
-  fitContent: time_scale_api["fit_content"];
-  scrollToRealTime: time_scale_api["scroll_to_real_time"];
-  setVisibleRange: time_scale_api["set_visible_range"];
-  getVisibleRange: time_scale_api["get_visible_range"];
-  setVisibleLogicalRange: time_scale_api["set_visible_logical_range"];
-  getVisibleLogicalRange: time_scale_api["get_visible_logical_range"];
   /** Distance in logical bars between the latest point and the right edge. */
   scroll_position(): number;
   /**
@@ -4458,9 +4424,6 @@ export interface time_scale_api {
 
 /** A pane price scale. The handle becomes stale when its pane or named scale is removed. */
 export interface price_scale_api {
-  applyOptions: price_scale_api["apply_options"];
-  setVisibleRange: price_scale_api["set_visible_range"];
-  getVisibleRange: price_scale_api["get_visible_range"];
   apply_options(options: deep_partial<price_scale_options>): void;
   options(): price_scale_options;
   width(): number;
@@ -4471,7 +4434,6 @@ export interface price_scale_api {
 
 /** A stacked pane (roadmap Phase B1), informed by common public chart APIs. */
 export interface pane_api {
-  paneIndex: pane_api["pane_index"];
   /** This pane's current index (0 = top/price pane). Throws after this pane is removed. */
   pane_index(): number;
   /** Current CSS height in px (from the last layout pass). */
@@ -5006,23 +4968,6 @@ export interface volume_profile_indicator_api {
 export interface chart_api {
   /** Format a time with the chart's time zone, date pattern, and crosshair time formatter. */
   format_time_label(value: time): string;
-  /** Camel-case aliases; both naming styles operate on this same chart handle. */
-  addSeries: chart_api["add_series"];
-  removeSeries: chart_api["remove_series"];
-  addPane: chart_api["add_pane"];
-  addAxis: chart_api["add_axis"];
-  removeAxis: chart_api["remove_axis"];
-  applyOptions: chart_api["apply_options"];
-  setBranding: chart_api["set_branding"];
-  timeScale: chart_api["time_scale"];
-  priceScale: chart_api["price_scale"];
-  takeScreenshot: chart_api["take_screenshot"];
-  exportState: chart_api["export_state"];
-  importState: chart_api["import_state"];
-  dataRevision: chart_api["data_revision"];
-  commitData: chart_api["commit_data"];
-  subscribeDataCommitted: chart_api["subscribe_data_committed"];
-  unsubscribeDataCommitted: chart_api["unsubscribe_data_committed"];
   /** Monotonic market-data commit revision, published once per coherent data transaction. */
   data_revision(): number;
   /**

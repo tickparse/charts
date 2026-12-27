@@ -77,13 +77,13 @@ test("E01 bulk history merge: 50k+5k prepend, duplicates, correction, interval d
     }
 
     const tPrependStart = performance.now();
-    const prependRes = main.mergeHistoryTyped({ times: pt, open: po, high: ph, low: pl, close: pc });
+    const prependRes = main.merge_history_typed({ times: pt, open: po, high: ph, low: pl, close: pc });
     const prependMs = performance.now() - tPrependStart;
     const anchorXAfter = chart.time_scale().time_to_coordinate(anchorTime);
     const drawingAfter = drawing.points();
 
     // Interior correction + explicit whitespace + half-open interval deletion via object API.
-    const replaceRes = main.mergeHistory(
+    const replaceRes = main.merge_history(
       [
         { time: baseTime + 20_000 * step, open: 200, high: 210, low: 195, close: 205 },
         { time: baseTime + 20_001 * step }, // explicit whitespace

@@ -1292,9 +1292,6 @@ function normalize_general_axis_options(options: general_axis_options): general_
 }
 
 class general_axis_impl implements general_axis_api {
-  applyOptions(...args: Parameters<general_axis_api["apply_options"]>): void { this.apply_options(...args); }
-  resetView(): void { this.reset_view(); }
-  setVisible(...args: Parameters<general_axis_api["set_visible"]>): void { this.set_visible(...args); }
   constructor(
     readonly id: string,
     private readonly handle_token: number,
@@ -1528,17 +1525,6 @@ class general_reference_impl implements general_reference_api {
 }
 
 class general_series_impl implements general_series_api {
-  applyOptions(...args: Parameters<general_series_api["apply_options"]>): void { this.apply_options(...args); }
-  setVisible(...args: Parameters<general_series_api["set_visible"]>): void { this.set_visible(...args); }
-  setData(...args: Parameters<general_series_api["set_data"]>): void { this.set_data(...args); }
-  setDataTyped(...args: Parameters<general_series_api["set_data_typed"]>): void { this.set_data_typed(...args); }
-  updateData(...args: Parameters<general_series_api["update_data"]>): void { this.update_data(...args); }
-  updateDataTyped(...args: Parameters<general_series_api["update_data_typed"]>): void { this.update_data_typed(...args); }
-  dataAt(...args: Parameters<general_series_api["data_at"]>): general_tooltip_snapshot | null { return this.data_at(...args); }
-  selectedHit(): general_series_hit | null { return this.selected_hit(); }
-  accessibilitySnapshot(...args: Parameters<general_series_api["accessibility_snapshot"]>): general_accessibility_snapshot {
-    return this.accessibility_snapshot(...args);
-  }
   private readonly data_changed_subs = new Set<data_changed_handler>();
   private removed = false;
 
@@ -2257,19 +2243,6 @@ function rethrow_as_invalid_options(run: () => void): void {
 }
 
 class series_impl implements series_api {
-  setData(...args: Parameters<series_api["set_data"]>): void { this.set_data(...args); }
-  setDataTyped(...args: Parameters<series_api["set_data_typed"]>): void { this.set_data_typed(...args); }
-  updateTyped(...args: Parameters<series_api["update_typed"]>): void { this.update_typed(...args); }
-  mergeHistory(...args: Parameters<series_api["merge_history"]>): history_merge_result { return this.merge_history(...args); }
-  mergeHistoryTyped(...args: Parameters<series_api["merge_history_typed"]>): history_merge_result { return this.merge_history_typed(...args); }
-  lastEviction(): series_eviction_report | null { return this.last_eviction(); }
-  applyOptions(...args: Parameters<series_api["apply_options"]>): void { this.apply_options(...args); }
-  moveToPane(...args: Parameters<series_api["move_to_pane"]>): void { this.move_to_pane(...args); }
-  priceScale(): price_scale_api { return this.price_scale(); }
-  quantizePrice(...args: Parameters<series_api["quantize_price"]>): number | null { return this.quantize_price(...args); }
-  stepPrice(...args: Parameters<series_api["step_price"]>): number | null { return this.step_price(...args); }
-  formatPriceLabel(...args: Parameters<series_api["format_price_label"]>): formatted_price_label | null { return this.format_price_label(...args); }
-  parsePrice(...args: Parameters<series_api["parse_price"]>): number | null { return this.parse_price(...args); }
   protected readonly data_changed_subs = new Set<data_changed_handler>();
   private removed = false;
   private last_ingestion: ingestion_diagnostics | null = null;
@@ -4041,12 +4014,6 @@ function pick_tpo_options(options: Partial<tpo_series_options>): Partial<tpo_ser
 }
 
 class time_scale_impl implements time_scale_api {
-  fitContent(): void { this.fit_content(); }
-  scrollToRealTime(): void { this.scroll_to_real_time(); }
-  setVisibleRange(...args: Parameters<time_scale_api["set_visible_range"]>): void { this.set_visible_range(...args); }
-  getVisibleRange(): time_range | null { return this.get_visible_range(); }
-  setVisibleLogicalRange(...args: Parameters<time_scale_api["set_visible_logical_range"]>): void { this.set_visible_logical_range(...args); }
-  getVisibleLogicalRange(): logical_range | null { return this.get_visible_logical_range(); }
   constructor(private readonly chart: chart_impl) {}
 
   scroll_position(): number {
@@ -4191,9 +4158,6 @@ class time_scale_impl implements time_scale_api {
 }
 
 class price_scale_impl implements price_scale_api {
-  applyOptions(...args: Parameters<price_scale_api["apply_options"]>): void { this.apply_options(...args); }
-  setVisibleRange(...args: Parameters<price_scale_api["set_visible_range"]>): void { this.set_visible_range(...args); }
-  getVisibleRange(): price_range | null { return this.get_visible_range(); }
   private readonly pane_id: number;
 
   constructor(
@@ -4279,7 +4243,6 @@ class price_scale_impl implements price_scale_api {
 }
 
 class pane_impl implements pane_api {
-  paneIndex(): number { return this.pane_index(); }
   private readonly stable_id: number;
 
   constructor(private readonly chart: chart_impl, index: number) {
@@ -4872,30 +4835,6 @@ class alert_impl implements alert_api {
 }
 
 export class chart_impl implements chart_api {
-  addSeries(kind: "footprint", options?: Partial<any_series_options> & Partial<footprint_series_options>): footprint_series_api;
-  addSeries(kind: "tpo", options?: Partial<any_series_options> & Partial<tpo_series_options>): tpo_series_api;
-  addSeries(kind: general_series_kind, options: general_series_options): general_series_api;
-  addSeries(kind: series_kind, options?: Partial<any_series_options>): series_api;
-  addSeries(kind: series_kind | general_series_kind, options?: Partial<any_series_options> | general_series_options): series_api | general_series_api {
-    return this.add_series(kind as series_kind, options as Partial<any_series_options>);
-  }
-  removeSeries(...args: Parameters<chart_api["remove_series"]>): void { this.remove_series(...args); }
-  addPane(preserve_empty?: boolean): pane_api;
-  addPane(options: general_pane_options): pane_api;
-  addPane(options?: boolean | general_pane_options): pane_api { return this.add_pane(options); }
-  addAxis(...args: Parameters<chart_api["add_axis"]>): general_axis_api { return this.add_axis(...args); }
-  removeAxis(...args: Parameters<chart_api["remove_axis"]>): boolean { return this.remove_axis(...args); }
-  applyOptions(...args: Parameters<chart_api["apply_options"]>): void { this.apply_options(...args); }
-  setBranding(...args: Parameters<chart_api["set_branding"]>): void { this.set_branding(...args); }
-  timeScale(): time_scale_api { return this.time_scale(); }
-  priceScale(...args: Parameters<chart_api["price_scale"]>): price_scale_api { return this.price_scale(...args); }
-  takeScreenshot(...args: Parameters<chart_api["take_screenshot"]>): HTMLCanvasElement { return this.take_screenshot(...args); }
-  exportState(): chart_state { return this.export_state(); }
-  importState(...args: Parameters<chart_api["import_state"]>): persistence_restore_result { return this.import_state(...args); }
-  dataRevision(): number { return this.data_revision(); }
-  commitData(...args: Parameters<chart_api["commit_data"]>): data_commit_result { return this.commit_data(...args); }
-  subscribeDataCommitted(...args: Parameters<chart_api["subscribe_data_committed"]>): void { this.subscribe_data_committed(...args); }
-  unsubscribeDataCommitted(...args: Parameters<chart_api["unsubscribe_data_committed"]>): void { this.unsubscribe_data_committed(...args); }
   private wasm_instance: Chart | null;
   private guarded_wasm: Chart | null = null;
   private custom_study_chart_guard_installed = false;

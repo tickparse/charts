@@ -98,8 +98,11 @@ try {
     // 3. Import the installed module (must be side-effect-free) and check the API surface.
     const entry_path = join(installed_package, "dist", entry);
     const mod = await import(pathToFileURL(entry_path).href);
-    for (const name of ["create_chart", "createChart", "init_wasm", "initWasm", "build_variant", "buildVariant"]) {
+    for (const name of ["create_chart", "init_wasm", "build_variant", "financial_capabilities"]) {
       assert.equal(typeof mod[name], "function", `${variant}: ${name} not exported`);
+    }
+    for (const name of ["createChart", "initWasm", "buildVariant", "financialCapabilities"]) {
+      assert.equal(mod[name], undefined, `${variant}: removed camelCase alias ${name} is still exported`);
     }
     assert.throws(() => mod.build_variant(), (error) => error.code === "unsupported_operation",
       `${variant}: build_variant() must refuse to answer before initialization`);

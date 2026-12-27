@@ -1,4 +1,4 @@
-import { createChart } from "@tickparse/charts";
+import { create_chart } from "@tickparse/charts";
 
 const leftHost = document.querySelector("#left-chart");
 const rightHost = document.querySelector("#right-chart");
@@ -7,7 +7,7 @@ if (!(leftHost instanceof HTMLElement) || !(rightHost instanceof HTMLElement)) {
 }
 
 async function categoryChart(host, categories) {
-  const chart = await createChart(host, {
+  const chart = await create_chart(host, {
     autoSize: true,
     initialPane: { horizontal_domain: { type: "category", scale: "band" } },
   });

@@ -1077,10 +1077,10 @@ explicit symbols.
 
 The current legend surface is metadata-only by design: the browser may render DOM legend controls, but the
 entry set, order, visibility, title, color, kind, and pane identity come from the engine snapshot. Axis and
-series handles expose `set_visible`/`setVisible`; legend controls use the series handle and then read the next
+series handles expose `set_visible`; legend controls use the series handle and then read the next
 engine snapshot rather than maintaining parallel visibility state.
 
-Axis and series handles also expose `apply_options`/`applyOptions`. Axis updates cover domain, direction,
+Axis and series handles also expose `apply_options`. Axis updates cover domain, direction,
 position, visibility, title, tick spacing/count, band padding, zero line, and grid policy; changing a configured
 domain resets only that axis's runtime view. Series updates cover visibility, title, color, point radius, data
 labels, grouping, stack identity, stack mode, and compatible pane/axis rebinding. A rebind requires the target
@@ -1089,7 +1089,7 @@ Each update validates a complete candidate before commit, preserves handles and 
 intact on rejection. Kind and dataset changes remain structural.
 
 Numeric, temporal, and category axis handles expose `pan(fraction)`, `zoom(factor, anchor_value)`, and
-`reset_view()`/`resetView()`. A temporal zoom anchor is a whole JavaScript-safe epoch millisecond;
+`reset_view()`. A temporal zoom anchor is a whole JavaScript-safe epoch millisecond;
 a category anchor is its string identity in the current visible window. Category pan shifts by a
 rounded fraction of the visible category count and clamps at the base-domain ends. Category views
 retain a bounded index window rather than copied labels, so automatic-domain changes cannot leave

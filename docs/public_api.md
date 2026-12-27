@@ -25,11 +25,11 @@ The supported root surface is:
   `chart.price_scale()`/`pane.price_scale()`, and series scale identity/rebinding;
 - built-in series, indicators, drawing kinds, options, themes, data ingestion (including bulk
   historical merge/prepend/interval-replacement via `series.merge_history` /
-  `series.merge_history_typed` and camelCase aliases `mergeHistory` / `mergeHistoryTyped`,
-  atomic multi-series coherent commits via `chart.commit_data` / `chart.commitData`, monotonic
-  `chart.data_revision()` / `chart.dataRevision()`, `chart.subscribe_data_committed` /
-  `chart.unsubscribe_data_committed`, and retention eviction bounds via `series.last_eviction()` /
-  `series.lastEviction()` plus structured changed/eviction/retained bounds, counts, reindex
+  `series.merge_history_typed`,
+  atomic multi-series coherent commits via `chart.commit_data`, monotonic
+  `chart.data_revision()`, `chart.subscribe_data_committed` /
+  `chart.unsubscribe_data_committed`, and retention eviction bounds via `series.last_eviction()`
+  plus structured changed/eviction/retained bounds, counts, reindex
   telemetry, and diagnostics), interactions, subscriptions, screenshots, and lifecycle operations
   declared by those handles;
 - Long Position and Short Position drawings through the canonical `drawing_kind` values
@@ -67,10 +67,10 @@ The supported root surface is:
   ascending `{ min_price, min_move?, increment?, precision? }` tiers, or `null` to clear), and
   `type: "fractional"` with `denominator` (`2..=1024`) and `style` (`"slash"` e.g. `118 1/32`,
   `110 33/64`, or `"quote"` e.g. `118'01`, `110'165`), rejecting malformed values atomically with
-  `ChartError("invalid_options")`; `series.quantize_price(price, rounding?)` / `quantizePrice(...)`,
-  `series.step_price(price, delta_ticks, rounding?)` / `stepPrice(...)`,
-  `series.format_price_label(price, rounding?)` / `formatPriceLabel(...)`, and
-  `series.parse_price(text)` / `parsePrice(text)` expose the same shared tick quantizer,
+  `ChartError("invalid_options")`; `series.quantize_price(price, rounding?)`,
+  `series.step_price(price, delta_ticks, rounding?)`,
+  `series.format_price_label(price, rounding?)`, and
+  `series.parse_price(text)` expose the same shared tick quantizer,
   cross-tier stepper, consumer label formatter, and round-trip parser without mutating raw feed data;
 - first-class tick-driven footprint / numbers-bar series through `chart.add_series("footprint")`,
   including object and typed-column trade ingestion, explicit/quote/tick-rule aggressor handling,
@@ -116,8 +116,9 @@ The supported root surface is:
 - atomic framework-neutral general-pane reconciliation through `chart.compose_general_pane(...)`;
   it validates and applies the complete keyed axis, series, data, visibility, order, label, and
   reference graph as one engine transaction, retaining compatible handles;
-- camel-case aliases for the common JavaScript lifecycle (`createChart`, `initWasm`, chart/series/scale
-  creation and data methods) while every existing snake-case entry remains supported on the same handles;
+- snake_case names for every function and handle method (`create_chart`, `init_wasm`,
+  `add_series`, `set_data`, `apply_options`); camelCase method aliases were removed in 0.2.0, while
+  option keys keep their documented spelling;
 - canonical presentation reset through `chart.reset_style_to_defaults()`. It restores engine-owned
   chart and series visual defaults for the chart's selected theme, including semantic unset/follow
   states, while preserving data, panes, drawings, indicators, series visibility/metadata, price
@@ -352,11 +353,11 @@ financial series and need no add-then-remove cleanup. Omitting `initialPane` ret
 financial-time pane and primary candlestick series. Invalid creation options remove every canvas the
 attempt installed before rejecting.
 
-General axis and series handles expose `set_visible(boolean)` and `setVisible(boolean)`. Visibility
+General axis and series handles expose `set_visible(boolean)`. Visibility
 changes preserve the handle and its data while the engine updates domains, interaction snapshots,
 legends, persistence, and the next rendered frame.
 
-Numeric and temporal general-axis handles expose `pan`, `zoom`, and `reset_view`/`resetView`.
+Numeric and temporal general-axis handles expose `pan`, `zoom`, and `reset_view`.
 Temporal anchors use whole JavaScript-safe epoch milliseconds, and temporal ticks are selected and
 formatted as bounded UTC intervals by the engine.
 
@@ -374,7 +375,7 @@ General-axis `grid_visible` projects tick rules into the clipped pane underlay a
 chart-wide horizontal or vertical grid setting. Numeric `zero_line` draws an independent solid rule
 when zero is visible; shared pixel coordinates are deduplicated across multiple axes.
 
-The same handles expose atomic `apply_options` / `applyOptions` methods for mutable axis configuration,
+The same handles expose atomic `apply_options` methods for mutable axis configuration,
 series presentation, and compatible general-series pane/axis rebinding. Invalid colors, tick policies,
 grouping, stacking, or bindings leave the complete prior object unchanged. General series expose
 `general_series_order(pane?)` and exact-permutation `set_general_series_order(...)`; this engine order is

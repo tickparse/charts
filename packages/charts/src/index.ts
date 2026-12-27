@@ -32,7 +32,7 @@ export * from "./shortcuts.js";
 export * from "./grid.js";
 import { build_variant, type chart_build_variant } from "./build_variant.js";
 import type { indicator_kind, synthetic_bar_options } from "./types.js";
-export { build_variant, buildVariant, type chart_build_variant } from "./build_variant.js";
+export { build_variant, type chart_build_variant } from "./build_variant.js";
 import { chart_impl } from "./impl.js";
 import { announce_license, ensure_init, has_license_key, restore_chart_host, snapshot_chart_host } from "./impl.js";
 import { ChartError } from "./errors.js";
@@ -55,9 +55,6 @@ export function init_wasm(wasm_url?: string | URL): Promise<unknown> {
   return ensure_init(wasm_url);
 }
 
-/** Camel-case alias of {@link init_wasm}. */
-export const initWasm = init_wasm;
-
 /**
  * Discover native indicator bindings and synthetic price transforms in the initialized engine.
  * Both entries support this query. Custom studies and standalone profile APIs are separate.
@@ -74,8 +71,6 @@ export function financial_capabilities(): {
     transforms: supported_transforms() as synthetic_bar_options["kind"][],
   };
 }
-
-export const financialCapabilities = financial_capabilities;
 
 /**
  * Create a chart inside `container`. Resolves once the rendering backend is ready and the first
@@ -264,6 +259,3 @@ export async function create_chart(
     throw error;
   }
 }
-
-/** Camel-case alias of {@link create_chart}; both return the same chart API. */
-export const createChart = create_chart;

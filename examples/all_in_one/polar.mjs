@@ -1,11 +1,11 @@
-import { createChart } from "@tickparse/charts";
+import { create_chart } from "@tickparse/charts";
 
 const container = document.querySelector("#chart");
 if (!(container instanceof HTMLElement)) throw new Error("missing #chart container");
 
 // A donut is a pie series with a nonzero inner radius. The first pane is polar, so no
 // empty financial pane consumes space in this standalone chart.
-const chart = await createChart(container, {
+const chart = await create_chart(container, {
   autoSize: true,
   initialPane: { horizontal_domain: { type: "polar" } },
   generalLegend: { visible: true, position: "bottom" },

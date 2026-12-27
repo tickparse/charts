@@ -31,65 +31,65 @@
     <span role="status">Ready</span>
   </main>
   <script type="module">
-    import { createChart } from "/dist/charts_financial.js";
+    import { create_chart } from "/dist/charts_financial.js";
 
     const status = document.querySelector('[role="status"]');
     const chartOptions = { backend: "canvas2d", autoSize: false, accessibility: false };
-    const financial = await createChart(document.querySelector("#financial"), chartOptions);
+    const financial = await create_chart(document.querySelector("#financial"), chartOptions);
     const financialSeries = financial.panes()[0].get_series()[0];
-    financialSeries.setData([{ time: 1735689600, open: 18, high: 24, low: 17, close: 22 }]);
+    financialSeries.set_data([{ time: 1735689600, open: 18, high: 24, low: 17, close: 22 }]);
 
-    const general = await createChart(document.querySelector("#general"), {
+    const general = await create_chart(document.querySelector("#general"), {
       ...chartOptions,
       initialPane: { horizontal_domain: { type: "category", scale: "band" } },
     });
     const generalPane = general.panes()[0];
-    const generalX = general.addAxis({
+    const generalX = general.add_axis({
       id: "general-x", pane: 0, dimension: "x", scale: "band",
     });
-    const generalY = general.addAxis({
+    const generalY = general.add_axis({
       id: "general-y", pane: 0, dimension: "y", scale: "linear",
     });
-    const generalBars = general.addSeries("column", {
+    const generalBars = general.add_series("column", {
       pane: 0, x_axis_id: "general-x", y_axis_id: "general-y", title: "General first",
     });
-    generalBars.setData([
+    generalBars.set_data([
       { id: "jan", x: "Jan", y: 12 },
       { id: "feb", x: "Feb", y: 18 },
     ]);
-    const generalLine = general.addSeries("xy_line", {
+    const generalLine = general.add_series("xy_line", {
       pane: 0, x_axis_id: "general-x", y_axis_id: "general-y", title: "Hidden trend",
     });
-    generalLine.setData([
+    generalLine.set_data([
       { id: "jan-line", x: "Jan", y: 14 },
       { id: "feb-line", x: "Feb", y: 16 },
     ]);
-    generalLine.setVisible(false);
+    generalLine.set_visible(false);
     general.set_general_series_order([generalLine, generalBars], 0);
 
-    const generalState = general.exportState();
-    const restoredGeneral = await createChart(document.querySelector("#restored-general"), {
+    const generalState = general.export_state();
+    const restoredGeneral = await create_chart(document.querySelector("#restored-general"), {
       ...chartOptions,
       initialPane: { horizontal_domain: { type: "category", scale: "band" } },
     });
-    restoredGeneral.importState(generalState);
+    restoredGeneral.import_state(generalState);
 
-    const mixed = await createChart(document.querySelector("#mixed"), chartOptions);
+    const mixed = await create_chart(document.querySelector("#mixed"), chartOptions);
     const mixedFinancial = mixed.panes()[0].get_series()[0];
-    mixedFinancial.setData([{ time: 1735689600, open: 18, high: 24, low: 17, close: 22 }]);
+    mixedFinancial.set_data([{ time: 1735689600, open: 18, high: 24, low: 17, close: 22 }]);
     let mixedOwnership = null;
     function addMixedGeneral() {
-      const pane = mixed.addPane({
+      const pane = mixed.add_pane({
         preserve_empty: true,
         horizontal_domain: { type: "category", scale: "band" },
       });
-      const paneIndex = pane.paneIndex();
-      const x = mixed.addAxis({ id: "mixed-x", pane: paneIndex, dimension: "x", scale: "band" });
-      const y = mixed.addAxis({ id: "mixed-y", pane: paneIndex, dimension: "y", scale: "linear" });
-      const bars = mixed.addSeries("column", {
+      const paneIndex = pane.pane_index();
+      const x = mixed.add_axis({ id: "mixed-x", pane: paneIndex, dimension: "x", scale: "band" });
+      const y = mixed.add_axis({ id: "mixed-y", pane: paneIndex, dimension: "y", scale: "linear" });
+      const bars = mixed.add_series("column", {
         pane: paneIndex, x_axis_id: "mixed-x", y_axis_id: "mixed-y", title: "Mixed revenue",
       });
-      bars.setData([{ id: "north", x: "North", y: 7 }, { id: "south", x: "South", y: 11 }]);
+      bars.set_data([{ id: "north", x: "North", y: 7 }, { id: "south", x: "South", y: 11 }]);
       mixedOwnership = { pane, x, y, bars };
     }
     addMixedGeneral();
@@ -110,21 +110,21 @@
     };
 
     document.querySelector("#invalid").addEventListener("click", () => {
-      const before = JSON.stringify(mixed.exportState());
+      const before = JSON.stringify(mixed.export_state());
       const id = mixedOwnership.bars.id;
       try {
-        mixedOwnership.bars.applyOptions({ x_axis_id: "missing-axis" });
+        mixedOwnership.bars.apply_options({ x_axis_id: "missing-axis" });
       } catch {
-        const intact = JSON.stringify(mixed.exportState()) === before
+        const intact = JSON.stringify(mixed.export_state()) === before
           && mixedOwnership.bars.id === id
-          && mixedOwnership.bars.dataAt(0)?.row_id === "north";
+          && mixedOwnership.bars.data_at(0)?.row_id === "north";
         status.textContent = intact ? "Invalid update rejected; prior mixed state retained" : "Rollback failed";
       }
     });
 
     document.querySelector("#remove-general").addEventListener("click", () => {
       if (mixedOwnership === null) return;
-      const paneIndex = mixedOwnership.pane.paneIndex();
+      const paneIndex = mixedOwnership.pane.pane_index();
       mixedOwnership.bars.remove();
       mixedOwnership.y.remove();
       mixedOwnership.x.remove();

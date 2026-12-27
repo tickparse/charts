@@ -67,9 +67,6 @@ export function build_variant(): chart_build_variant {
   return loaded_variant;
 }
 
-/** Camel-case alias of {@link build_variant}. */
-export const buildVariant = build_variant;
-
 /** Throw `complete_build_required` when `kind` is a complete-only family and the standard build is loaded. */
 export function require_family_in_build(kind: string): void {
   if (!complete_only_families.has(kind) || build_variant() === "complete") return;

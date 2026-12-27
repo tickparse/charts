@@ -1,9 +1,9 @@
-import { createChart, create_general_legend, create_general_tooltip } from "@tickparse/charts";
+import { create_chart, create_general_legend, create_general_tooltip } from "@tickparse/charts";
 
 const container = document.querySelector("#chart");
 if (!(container instanceof HTMLElement)) throw new Error("missing #chart container");
 
-const chart = await createChart(container, {
+const chart = await create_chart(container, {
   autoSize: true,
   initialPane: { horizontal_domain: { type: "category", scale: "band" } },
 });

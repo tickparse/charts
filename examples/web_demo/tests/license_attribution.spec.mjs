@@ -166,7 +166,7 @@ test("custom branding API is strictly gated on a commercial license and lets lic
     }
 
     // Live update to a non-link custom pill works and stays visible on hover test.
-    pro_chart.setBranding({ text: "Acme Internal", icon: svg_dark });
+    pro_chart.set_branding({ text: "Acme Internal", icon: svg_dark });
     const updated_tag = pro_host.querySelector(".charts-attribution")?.tagName;
     const updated_text = pro_host.querySelector(".charts-attribution__label")?.textContent;
     window.__brand_test = { host: pro_host, chart: pro_chart };

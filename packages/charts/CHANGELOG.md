@@ -21,6 +21,8 @@ Removed.
 - The `priceScaleId` series option. Use `price_scale_id`.
 - `feature_series_options.brush_ranges` and `feature_brush_range`, which had no effect.
 - The `"unsupported"` error code. Those calls throw `unsupported_operation`.
+- The camelCase method and function aliases, such as `createChart`, `initWasm`, `addSeries`,
+  `setData` and `applyOptions`. The snake_case names are the only names. Option keys keep their names.
 
 Stricter input.
 

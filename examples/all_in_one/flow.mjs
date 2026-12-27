@@ -1,11 +1,11 @@
-import { createChart } from "@tickparse/charts";
+import { create_chart } from "@tickparse/charts";
 
 const container = document.querySelector("#chart");
 if (!(container instanceof HTMLElement)) throw new Error("missing #chart container");
 
 // Recharts Sankey uses node indexes in links; Tickparse Charts uses stable node IDs so a data update
 // can reorder nodes without silently redirecting a link.
-const chart = await createChart(container, {
+const chart = await create_chart(container, {
   autoSize: true,
   initialPane: { horizontal_domain: { type: "layout" } },
 });

@@ -49,11 +49,11 @@ test("public lifecycle fixture creates general-first and one-engine mixed panes"
   await expect(page.locator("body")).toHaveAttribute("data-ready", "true");
   const initial = await page.evaluate(() => ({
     financialPanes: window.__g1Lifecycle.financial.panes().length,
-    financialSchema: window.__g1Lifecycle.financial.exportState().schema_version,
+    financialSchema: window.__g1Lifecycle.financial.export_state().schema_version,
     generalPanes: window.__g1Lifecycle.general.panes().length,
-    generalDomain: window.__g1Lifecycle.general.exportState().panes[0].horizontal_domain,
+    generalDomain: window.__g1Lifecycle.general.export_state().panes[0].horizontal_domain,
     generalSeries: window.__g1Lifecycle.general.panes()[0].get_series().length,
-    restoredState: window.__g1Lifecycle.restoredGeneral.exportState(),
+    restoredState: window.__g1Lifecycle.restoredGeneral.export_state(),
     restoredSeries: window.__g1Lifecycle.restoredGeneral.panes()[0].get_series().map((series) => ({
       kind: series.kind,
       visible: series.options().visible,
