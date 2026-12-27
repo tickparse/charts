@@ -1371,7 +1371,8 @@ class AccessibilityController implements accessibility_handle {
   }
 
   localization(): localization_options {
-    return (this.chart.options() as { localization?: localization_options }).localization ?? {};
+    return (this.chart as chart_api & { applied_localization(): localization_options })
+      .applied_localization();
   }
 
   locale(): string | undefined {

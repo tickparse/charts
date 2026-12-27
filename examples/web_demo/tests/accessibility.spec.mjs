@@ -93,3 +93,39 @@ for (const theme of ["light", "dark"]) {
     });
   }
 }
+
+test("screen-reader text follows the chart localization, at creation and when changed", async ({ page }) => {
+  await page.goto("/?backend=canvas2d");
+  await wait_for_chart(page, { grid: true });
+  await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const host = document.createElement("div");
+    host.id = "localized";
+    host.style.cssText = "width:480px;height:320px";
+    document.body.appendChild(host);
+    const chart = await create_chart(host, {
+      backend: "canvas2d",
+      initialPane: { horizontal_domain: { type: "category", scale: "band" } },
+      localization: { locale: "de-DE", price_formatter: (value) => `EUR ${value}` },
+    });
+    chart.add_axis({ id: "x", pane: 0, dimension: "x", scale: "band" });
+    chart.add_axis({ id: "y", pane: 0, dimension: "y", scale: "linear" });
+    chart.add_series("column", { pane: 0, x_axis_id: "x", y_axis_id: "y" })
+      .set_data([{ id: "a", x: "A", y: 3 }, { id: "b", x: "B", y: 5 }]);
+    window.__localized = chart;
+  });
+  const layer = page.locator("#localized .charts-a11y-layer");
+  const live = page.locator("#localized .charts-a11y-live-region");
+  await expect(layer).toHaveAttribute("lang", "de-DE");
+  await layer.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(live).toContainText("EUR ");
+
+  await page.evaluate(() => window.__localized.apply_options({
+    localization: { locale: "fr-FR", price_formatter: (value) => `CHF ${value}` },
+  }));
+  await expect(layer).toHaveAttribute("lang", "fr-FR");
+  await layer.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(live).toContainText("CHF ");
+});

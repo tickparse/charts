@@ -115,6 +115,7 @@ are now read at the slot where they are drawn.
 ### Fixed
 
 - Replay no longer exposes future rows through advanced and custom series reads.
+- Screen-reader text follows `localization.locale` and `localization.price_formatter`.
 - A finger tap on a series marker reports the same marker id as a mouse click.
 - Log scales print raw prices, and last-value tags stay in value order.
 - Removing an overlay price scale after removing its series no longer panics.

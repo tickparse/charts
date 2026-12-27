@@ -4922,6 +4922,7 @@ export class chart_impl implements chart_api {
   } | null = null;
   /** Host-side serialization cache for the engine-owned armed drawing template. */
   private tool_options_json = "{}";
+  private localization_state: localization_options = {};
   /** The armed tool last reported to listeners; the engine may disarm on its own. */
   private reported_tool: drawing_kind | null = null;
   private readonly tool_change_subs = new Set<drawing_tool_change_handler>();
@@ -8406,12 +8407,23 @@ export class chart_impl implements chart_api {
     return popover_palette(this.wasm.surface_theme_is_light() ? "light" : "dark");
   }
 
+  /** The localization in effect. The engine store does not hold it, because it carries callbacks. */
+  applied_localization(): localization_options {
+    return this.localization_state;
+  }
+
   /** Install the host price/time formatters (reference `localization`). Callbacks cross into wasm. */
   apply_localization(loc: localization_options): void {
+    this.localization_state = {
+      ...this.localization_state,
+      ...loc,
+      locale: loc.locale ?? this.localization_state.locale,
+    };
     if ("price_formatter" in loc) this.wasm.set_price_formatter(loc.price_formatter);
     if ("time_formatter" in loc) this.wasm.set_time_formatter(loc.time_formatter);
     if (loc.locale !== undefined) this.wasm.set_locale(loc.locale);
     if (loc.date_format !== undefined) this.wasm.set_date_format(loc.date_format);
+    this.accessibility_handle?.refresh();
     this.repaint();
   }
 
