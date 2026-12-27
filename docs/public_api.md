@@ -448,6 +448,11 @@ after removal. Identity fields already held by the caller may still be read. Rem
 drawings, panes, and price scales throw `stale_handle`; a stale handle never targets a replacement.
 Extension cleanup exceptions remain contained and are reported as development warnings.
 
+A rejected `add_series` or `add_custom_series` leaves the chart unchanged. An error thrown by a
+subscriber that runs after the series exists, such as a `series_added` handler, also reaches the
+caller, but the series stays on the chart. For financial and custom series, `pane` is omitted,
+`null`, or a whole number from 0 to 63.
+
 Named price-scale creation rejects empty/reserved/duplicate/overlong IDs, missing panes, and the
 per-pane resource limit without partial mutation. Rebinding to an unknown scale throws
 `invalid_options`; removing a built-in or populated scale throws `unsupported_operation`. Named

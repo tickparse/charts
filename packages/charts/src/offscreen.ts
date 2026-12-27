@@ -5,8 +5,8 @@
 import { create_offscreen_chart as wasm_create_offscreen_chart, Chart } from "../pkg/charts_wasm.js";
 
 import {
-  announce_license, apply_series_options, ensure_init, require_price_scale, require_series_kind,
-  time_to_utc_seconds,
+  announce_license, apply_series_options, can_adopt_primary, ensure_init, require_series_kind,
+  require_series_options, time_to_utc_seconds,
 } from "./impl.js";
 import { controller_pointer_flags } from "./gestures.js";
 import { ChartError } from "./errors.js";
@@ -286,40 +286,41 @@ export class offscreen_chart {
     if (kind === "custom") {
       throw new ChartError("unsupported_operation", "custom series need a DOM host renderer");
     }
+    // Nothing is created, converted or marked adopted until the options are known to be valid.
+    const adopt_primary = !this.primary_adopted && can_adopt_primary(this.wasm, kind);
+    require_series_options(this.wasm, kind, options, adopt_primary);
     if (is_footprint_series_kind(kind)) {
-      require_price_scale(this.wasm, options);
-      const id = this.wasm.add_footprint_series(!this.primary_adopted, JSON.stringify(options));
-      this.primary_adopted = true;
+      const id = this.wasm.add_footprint_series(adopt_primary, JSON.stringify(options));
       if (id === 0xffffffff) {
         throw new ChartError("invalid_options", "footprint series options were rejected by the engine");
       }
+      this.primary_adopted = true;
       return this.finish_add_series(id, options);
     }
     if (is_feature_series_kind(kind)) {
       const id = this.wasm.add_feature_series(
         FEATURE_KIND_TO_U8[kind],
-        !this.primary_adopted,
+        adopt_primary,
         JSON.stringify(options),
       );
-      this.primary_adopted = true;
       if (id === 0xffffffff) {
         throw new ChartError("invalid_options", `advanced series '${kind}' was rejected by the engine`);
       }
+      this.primary_adopted = true;
       return this.finish_add_series(id, options);
     }
     if (is_tpo_series_kind(kind)) {
-      const adopt_primary = !this.primary_adopted;
-      this.primary_adopted = true;
       const engine_options = JSON.stringify(options);
       const id = adopt_primary
         ? (this.wasm.configure_tpo_series(0, engine_options) ? 0 : 0xffffffff)
-        : (this.wasm.add_tpo_series(engine_options) || 0xffffffff);
+        : this.wasm.add_tpo_series(engine_options);
       if (id === 0xffffffff) {
         throw new ChartError("invalid_options", "TPO series options were rejected by the engine");
       }
+      this.primary_adopted = true;
       return this.finish_add_series(id, options);
     }
-    if (!this.primary_adopted) {
+    if (adopt_primary) {
       this.primary_adopted = true;
       this.wasm.set_series_type(KIND_TO_U8[kind]);
       return this.finish_add_series(0, options);

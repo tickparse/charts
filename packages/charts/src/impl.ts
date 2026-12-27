@@ -2154,15 +2154,102 @@ export function require_series_kind(kind: series_kind): void {
   }
 }
 
-/** Footprint creation cannot be undone by a later option error, so both chart types check the
- * requested price scale first. */
-export function require_price_scale(wasm: Chart, options: Partial<any_series_options>): void {
-  const scale = options.overlay ? "" : options.price_scale_id;
-  const pane = options.pane ?? 0;
-  if (scale !== undefined
-    && !["left", "right", ""].includes(scale)
-    && undef_to_null(wasm.price_scale_target_by_id(pane, scale)) === null) {
-    throw new ChartError("invalid_options", `price scale '${scale}' does not exist in pane ${pane}`);
+/**
+ * Whether a new `kind` series can take over series 0. Removing its pane leaves series 0 without one
+ * (an index past every pane). Only a candlestick, bar or TPO series converts to TPO.
+ */
+export function can_adopt_primary(wasm: Chart, kind: series_kind): boolean {
+  const pane = wasm.series_pane_index(0);
+  if (pane === undefined || pane >= wasm.pane_count()) return false;
+  if (!is_tpo_series_kind(kind)) return true;
+  const convertible: (number | undefined)[] = [KIND_TO_U8.candlestick, KIND_TO_U8.bar, KIND_TO_U8.tpo];
+  return convertible.includes(wasm.series_kind(0));
+}
+
+const SETTER_COLOR_KEYS = [
+  "color", "up_color", "down_color", "wick_up_color", "wick_down_color",
+  "border_up_color", "border_down_color", "area_top_color", "area_bottom_color",
+] as const;
+
+/**
+ * Throw for every option `add_series` could reject, before either chart type creates or converts
+ * anything. `adopts_primary` says the new series takes over series 0, with its pane and scale.
+ */
+export function require_series_options(
+  wasm: Chart,
+  kind: series_kind,
+  options: Partial<any_series_options>,
+  adopts_primary: boolean,
+): void {
+  // These colors reach typed wasm setters, which would throw after the series exists. `null` keeps
+  // the current color, except for `color` itself. Other color keys are validated or ignored later.
+  for (const key of SETTER_COLOR_KEYS) {
+    const value: unknown = options[key];
+    if (value === undefined || typeof value === "string") continue;
+    if (value !== null || key === "color") {
+      throw new ChartError("invalid_options", `${key} must be a string`);
+    }
+  }
+  const shader: unknown = options.cell_shader;
+  if (kind === "heatmap" && shader !== undefined && typeof shader !== "function") {
+    throw new ChartError("invalid_options", "cell_shader must be a function");
+  }
+  // The engine would truncate or coerce other values, and creates every pane up to the index.
+  const max_pane = wasm.max_panes() - 1;
+  const index: unknown = options.pane ?? 0;
+  if (!Number.isInteger(index) || (index as number) < 0 || (index as number) > max_pane) {
+    throw new ChartError("invalid_options", `pane must be a whole number from 0 to ${max_pane}`);
+  }
+  // `null` keeps the current scale, as omitting it does.
+  const requested = options.overlay ? "" : options.price_scale_id ?? undefined;
+  if ((options.pane ?? requested) !== undefined) {
+    const pane = options.pane ?? (adopts_primary ? wasm.series_pane_index(0) : undefined) ?? 0;
+    // An adopted series keeps its own scale, which the target pane may not have.
+    const scale = requested ?? (adopts_primary ? wasm.series_price_scale_name(0) : undefined);
+    // A pane that does not exist yet is created; an existing general pane takes no financial series.
+    const general_pane = pane < wasm.pane_count() && !wasm.pane_is_financial_time(pane);
+    const custom_scale = scale !== undefined && !["left", "right", ""].includes(scale);
+    if (general_pane
+      || (custom_scale && undef_to_null(wasm.price_scale_target_by_id(pane, scale)) === null)) {
+      throw new ChartError(
+        "invalid_options",
+        `price scale '${scale ?? "right"}' does not exist in pane ${pane}`,
+      );
+    }
+  }
+  if (options.price_format !== undefined) {
+    const json = price_format_json(options.price_format);
+    rethrow_as_invalid_options(() => wasm.check_price_format_json(json));
+  }
+}
+
+/** The engine's wire form of a `price_format`; the formatter callback is installed separately. */
+function price_format_json(pf: NonNullable<series_options["price_format"]>): string {
+  if (pf.type === "custom" && typeof pf.formatter !== "function") {
+    throw new ChartError("invalid_options", "price_format.formatter must be a function");
+  }
+  const shared = {
+    type: pf.type,
+    min_move: pf.min_move,
+    increment: pf.increment,
+    rounding: pf.rounding,
+    tick_table: pf.tick_table,
+  };
+  return JSON.stringify(
+    pf.type === "custom"
+      ? shared
+      : pf.type === "fractional"
+        ? { ...shared, denominator: pf.denominator, style: pf.style }
+        : { ...shared, precision: pf.precision },
+  );
+}
+
+function rethrow_as_invalid_options(run: () => void): void {
+  try {
+    run();
+  } catch (error) {
+    const message = typeof error === "string" ? error : error instanceof Error ? error.message : String(error);
+    throw new ChartError("invalid_options", message);
   }
 }
 
@@ -2613,12 +2700,17 @@ class series_impl implements series_api {
       // `options()` reports an unset baseline as `null`, which a number argument would turn into 0.
       wasm.set_series_baseline(id, options.baseline_value ?? Number.NaN);
     }
+    // `null` keeps the current pane or scale, as omitting it does.
     const requested_scale = options.overlay
       ? ""
-      : options.price_scale_id;
-    if (options.pane !== undefined || requested_scale !== undefined) {
+      : options.price_scale_id ?? undefined;
+    if ((options.pane ?? requested_scale) !== undefined) {
       const pane = options.pane ?? wasm.series_pane_index(id) ?? 0;
       const scale = requested_scale ?? wasm.series_price_scale_name(id);
+      // A series whose pane was removed reports an index the engine would create every pane up to.
+      if (options.pane == null && pane >= wasm.pane_count()) {
+        throw new ChartError("invalid_options", "the series has no pane; set `pane` as well");
+      }
       if (!wasm.try_set_series_pane_and_scale(
         id,
         pane,
@@ -2641,41 +2733,8 @@ class series_impl implements series_api {
     }
     if (options.price_format !== undefined) {
       const pf = options.price_format;
-      if (pf.type === "custom" && typeof pf.formatter !== "function") {
-        throw new ChartError("invalid_options", "price_format.formatter must be a function");
-      }
-      const patch = pf.type === "custom"
-        ? {
-          type: "custom",
-          min_move: pf.min_move,
-          increment: pf.increment,
-          rounding: pf.rounding,
-          tick_table: pf.tick_table,
-        }
-        : pf.type === "fractional"
-          ? {
-            type: "fractional",
-            denominator: pf.denominator,
-            style: pf.style,
-            min_move: pf.min_move,
-            increment: pf.increment,
-            rounding: pf.rounding,
-            tick_table: pf.tick_table,
-          }
-          : {
-            type: pf.type,
-            precision: pf.precision,
-            min_move: pf.min_move,
-            increment: pf.increment,
-            rounding: pf.rounding,
-            tick_table: pf.tick_table,
-          };
-      try {
-        wasm.try_series_apply_price_format_json(id, JSON.stringify(patch));
-      } catch (error) {
-        const message = typeof error === "string" ? error : error instanceof Error ? error.message : String(error);
-        throw new ChartError("invalid_options", message);
-      }
+      const json = price_format_json(pf);
+      rethrow_as_invalid_options(() => wasm.try_series_apply_price_format_json(id, json));
       if (pf.type === "custom") {
         wasm.set_series_price_formatter(id, pf.formatter);
       }
@@ -6479,18 +6538,23 @@ export class chart_impl implements chart_api {
         "add_series does not accept 'custom'; use add_custom_series(pane_view)",
       );
     }
+    // Financial-default charts create series 0 at construction, so the first add_series adopts it.
+    // A retired general-first pane has no financial series; that path must allocate a live series.
+    // Nothing is created, converted or marked adopted until the options are known to be valid.
+    const adopt_primary = !this.next_extra_series && can_adopt_primary(this.wasm, kind);
+    require_series_options(
+      this.wasm, kind, (options ?? {}) as Partial<any_series_options>, adopt_primary,
+    );
     if (is_footprint_series_kind(kind)) {
       const financial_options = options as (Partial<any_series_options> & Partial<footprint_series_options>) | undefined;
-      require_price_scale(this.wasm, financial_options ?? {});
-      const adopt_primary = !this.next_extra_series && this.wasm.series_kind(0) !== undefined;
       const id = this.wasm.add_footprint_series(adopt_primary, JSON.stringify(financial_options ?? {}));
       if (id === 0xffffffff) {
         throw new ChartError("invalid_options", "footprint series options were rejected by the engine");
       }
-      const series = new footprint_series_impl(id, this);
-      if (financial_options) series.apply_options(financial_options);
       this.next_extra_series = true;
+      const series = new footprint_series_impl(id, this);
       this.series_by_id.set(id, series);
+      if (financial_options) series.apply_options(financial_options);
       this.emit_series_change(this.series_added_subs, series, this.pane_of_series(id));
       return series;
     }
@@ -6498,12 +6562,11 @@ export class chart_impl implements chart_api {
       const tpo_options = options as (Partial<any_series_options> & Partial<tpo_series_options>) | undefined;
       const engine_options = JSON.stringify(pick_tpo_options(tpo_options ?? {}));
       let id: number;
-      if (!this.next_extra_series && this.wasm.series_kind(0) !== undefined) {
+      if (adopt_primary) {
         id = 0;
         if (!this.wasm.configure_tpo_series(0, engine_options)) id = 0xffffffff;
       } else {
         id = this.wasm.add_tpo_series(engine_options);
-        if (id === 0) id = 0xffffffff;
       }
       if (id === 0xffffffff) {
         throw new ChartError("invalid_options", "TPO series options were rejected by the engine");
@@ -6516,27 +6579,23 @@ export class chart_impl implements chart_api {
       return series;
     }
     if (is_feature_series_kind(kind)) {
-      const adopt_primary = !this.next_extra_series && this.wasm.series_kind(0) !== undefined;
-      this.next_extra_series = true;
       const id = this.wasm.add_feature_series(FEATURE_KIND_TO_U8[kind], adopt_primary, "{}");
       if (id === 0xffffffff) {
         throw new ChartError("invalid_options", `advanced series '${kind}' was rejected by the engine`);
       }
+      this.next_extra_series = true;
       const series = new feature_series_impl(id, kind, this);
       this.series_by_id.set(id, series);
       if (options) series.apply_options(options as Partial<any_series_options>);
       this.emit_series_change(this.series_added_subs, series, this.pane_of_series(id));
       return series;
     }
-    // Financial-default charts create series 0 at construction, so the first add_series adopts it.
-    // A retired general-first pane has no financial series; that path must allocate a live series.
     let id: number;
-    if (!this.next_extra_series && this.wasm.series_kind(0) !== undefined) {
-      this.next_extra_series = true;
+    this.next_extra_series = true;
+    if (adopt_primary) {
       this.wasm.set_series_type(KIND_TO_U8[kind]);
       id = 0;
     } else {
-      this.next_extra_series = true;
       id = this.wasm.add_series(KIND_TO_U8[kind]);
     }
     const series = new series_impl(id, kind, this);
@@ -7122,23 +7181,19 @@ export class chart_impl implements chart_api {
         "add_custom_series needs a pane view with `price_value_builder` and `render`",
       );
     }
+    // reference createCustomSeriesDefinition: the view's defaultOptions merge UNDER the caller's.
+    const merged = { ...(pane_view.default_options ?? {}), ...(options ?? {}) } as Partial<series_options>;
     // The first-series adoption mirrors add_series (the engine's construction-time series 0
     // converts to Custom instead of leaving an empty built-in behind).
-    let id: number;
-    if (!this.next_extra_series && this.wasm.series_kind(0) !== undefined) {
-      this.next_extra_series = true;
-      id = this.wasm.add_custom_series(adapted, true);
-    } else {
-      this.next_extra_series = true;
-      id = this.wasm.add_custom_series(adapted, false);
-    }
+    const adopt_primary = !this.next_extra_series && can_adopt_primary(this.wasm, "custom");
+    require_series_options(this.wasm, "custom", merged, adopt_primary);
+    const id = this.wasm.add_custom_series(adapted, adopt_primary);
     if (id === 0xffffffff) {
       throw new ChartError("invalid_options", "add_custom_series was rejected by the engine");
     }
+    this.next_extra_series = true;
     const series = new custom_series_impl(id, this);
     this.series_by_id.set(id, series);
-    // reference createCustomSeriesDefinition: the view's defaultOptions merge UNDER the caller's.
-    const merged = { ...(pane_view.default_options ?? {}), ...(options ?? {}) } as Partial<series_options>;
     if (Object.keys(merged).length > 0) series.apply_options(merged);
     this.emit_series_change(this.series_added_subs, series, this.pane_of_series(id));
     return series;

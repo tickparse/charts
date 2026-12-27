@@ -985,6 +985,12 @@ impl ChartInner {
         }
     }
 
+    pub fn check_price_format_json(&mut self, json: &str) -> Result<(), JsValue> {
+        self.engine
+            .check_price_format_json(json)
+            .map_err(|err| JsValue::from_str(err.message()))
+    }
+
     /// Apply a per-series `priceFormat` JSON patch (reference PriceFormat). Malformed JSON, an
     /// unknown type, or an unknown/removed id warns and is ignored.
     pub fn series_apply_price_format_json(&mut self, id: u32, json: &str) {

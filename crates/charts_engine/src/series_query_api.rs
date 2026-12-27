@@ -306,6 +306,17 @@ impl ChartEngine {
         id: SeriesId,
         json: &str,
     ) -> Result<(), ChartError> {
+        self.price_format_patch(Some(id), json)
+    }
+
+    /// Whether [`Self::series_apply_price_format_checked`] would accept `json`, so a caller can
+    /// reject a new series' options before creating it. Changes nothing.
+    pub fn check_price_format_json(&mut self, json: &str) -> Result<(), ChartError> {
+        self.price_format_patch(None, json)
+    }
+
+    /// Validate a `priceFormat` patch and, when a series is named, apply it.
+    fn price_format_patch(&mut self, id: Option<SeriesId>, json: &str) -> Result<(), ChartError> {
         let serde_json::Value::Object(patch) = serde_json::from_str::<serde_json::Value>(json)
             .map_err(|_| {
                 ChartError::new(ErrorCode::InvalidOptions, "price_format must be valid JSON")
@@ -316,7 +327,7 @@ impl ChartEngine {
                 "price_format must be a JSON object",
             ));
         };
-        if !self.series.iter().any(|s| s.id == id && !s.removed) {
+        if id.is_some_and(|id| !self.series.iter().any(|s| s.id == id && !s.removed)) {
             return Err(ChartError::new(
                 ErrorCode::InvalidHandle,
                 "unknown or removed series id",
@@ -623,6 +634,9 @@ impl ChartEngine {
             }
         };
 
+        let Some(id) = id else {
+            return Ok(());
+        };
         let s = self
             .series
             .iter_mut()

@@ -22,6 +22,14 @@ Removed.
 - `feature_series_options.brush_ranges` and `feature_brush_range`, which had no effect.
 - The `"unsupported"` error code. Those calls throw `unsupported_operation`.
 
+Stricter input.
+
+- `add_series` and `add_custom_series` throw `invalid_options` unless `pane` is omitted, `null`, or
+  a whole number from 0 to 63. Before, `1.5`, `"1"` and `NaN` were accepted, a large index created
+  that many panes, and `4294967295` left the chart unusable.
+- A worker chart's `add_series` throws `invalid_options` for a heatmap `cell_shader` that is not a
+  function, as a DOM chart already did.
+
 Return types that now describe what is returned.
 
 - `chart.options()` was `unknown` and is now `chart_options_snapshot`. Package settings such as
@@ -116,6 +124,10 @@ are now read at the slot where they are drawn.
 
 - Replay no longer exposes future rows through advanced and custom series reads.
 - Screen-reader text follows `localization.locale` and `localization.price_formatter`.
+- A rejected `add_series` or `add_custom_series` no longer leaves a series behind, or changes the
+  first series' type.
+- Adding a series after removing the first series' pane no longer hangs the page.
+- `null` restores the default of a TPO or footprint color instead of being rejected.
 - A finger tap on a series marker reports the same marker id as a mouse click.
 - Log scales print raw prices, and last-value tags stay in value order.
 - Removing an overlay price scale after removing its series no longer panics.

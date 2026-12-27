@@ -156,6 +156,15 @@ fn browser_text_cap_center(
         .unwrap_or_default()
 }
 
+/// `null` for a theme color is the same as omitting it, so the default color applies.
+fn parse_tpo_options(json: &str) -> Option<charts_engine::TpoSeriesOptions> {
+    let mut value = serde_json::from_str::<serde_json::Value>(json).ok()?;
+    if let Some(object) = value.as_object_mut() {
+        object.retain(|key, value| !(value.is_null() && key.ends_with("Color")));
+    }
+    serde_json::from_value(value).ok()
+}
+
 fn validation_diagnostics_json(
     report: &charts_core::model::data_validation::ValidationReport,
 ) -> Option<String> {
@@ -2677,23 +2686,22 @@ impl Chart {
             .unwrap_or_else(|_| "null".into())
     }
 
-    /// Add a market profile (TPO) series and return its id, or 0 for invalid options.
+    /// Add a market profile (TPO) series and return its id, or `u32::MAX` for invalid options.
+    /// 0 is a valid id on a chart that was created without a financial series.
     pub fn add_tpo_series(&mut self, options_json: &str) -> u32 {
-        let Ok(options) = serde_json::from_str::<charts_engine::TpoSeriesOptions>(options_json)
-        else {
-            return 0;
+        let Some(options) = parse_tpo_options(options_json) else {
+            return u32::MAX;
         };
         self.inner
             .borrow_mut()
             .engine
             .add_tpo_series(options)
-            .unwrap_or(0)
+            .unwrap_or(u32::MAX)
     }
 
     /// Change a TPO series' rules and colors, keeping its bars and sessions.
     pub fn configure_tpo_series(&mut self, id: u32, options_json: &str) -> bool {
-        let Ok(options) = serde_json::from_str::<charts_engine::TpoSeriesOptions>(options_json)
-        else {
+        let Some(options) = parse_tpo_options(options_json) else {
             return false;
         };
         self.inner
@@ -3164,6 +3172,12 @@ impl Chart {
             .try_series_apply_price_format_json(id, json)
     }
 
+    /// Throw what [`Self::try_series_apply_price_format_json`] would, without needing a series, so
+    /// series creation can reject a bad format before it creates anything.
+    pub fn check_price_format_json(&mut self, json: &str) -> Result<(), JsValue> {
+        self.inner.borrow_mut().check_price_format_json(json)
+    }
+
     /// reference `priceFormat: {type:"custom", formatter}`: install the series' custom formatter fn
     /// `(price: number) => string`. A throw or non-string result falls back to the built-in
     /// price formatter. The fn is cleared by applying a non-custom `priceFormat` type.
@@ -3420,6 +3434,10 @@ impl Chart {
     /// Number of stacked panes.
     pub fn pane_count(&self) -> usize {
         self.inner.borrow().pane_count()
+    }
+    /// Most panes a chart may hold: the saved-state limit.
+    pub fn max_panes(&self) -> usize {
+        charts_engine::PERSISTENCE_MAX_PANES
     }
     /// Stable identity for a live pane at `index` (`undefined` for a stale index).
     pub fn pane_stable_id(&self, index: u32) -> Option<u32> {

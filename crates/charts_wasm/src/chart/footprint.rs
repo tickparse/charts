@@ -32,9 +32,11 @@ fn boolean(value: &serde_json::Value, key: &str) -> Result<Option<bool>, String>
         .transpose()
 }
 
+/// `null` is the same as omitting the key, so the default color applies.
 fn color(value: &serde_json::Value, key: &str) -> Result<Option<Color>, String> {
     value
         .get(key)
+        .filter(|value| !value.is_null())
         .map(|value| {
             value
                 .as_str()

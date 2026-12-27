@@ -3817,6 +3817,24 @@ fn price_format_defaults_and_options_round_trip() {
 }
 
 #[test]
+fn price_format_check_matches_apply_and_changes_nothing() {
+    let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+    let before = chart.series_options_json(0).unwrap();
+    let valid = r#"{"type":"price","precision":4,"min_move":0.0001}"#;
+    assert!(chart.check_price_format_json(valid).is_ok());
+    for bad in [
+        "{ nope",
+        r#"{"type":"nope"}"#,
+        r#"{"precision":2}"#,
+        r#"{"type":"price","precision":99}"#,
+        r#"{"type":"price","tick_table":[]}"#,
+    ] {
+        assert!(chart.check_price_format_json(bad).is_err(), "{bad}");
+    }
+    assert_eq!(chart.series_options_json(0).unwrap(), before);
+}
+
+#[test]
 fn price_format_drives_last_value_label_and_ticks() {
     let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
     chart.series[0].kind = SeriesKind::Line;
