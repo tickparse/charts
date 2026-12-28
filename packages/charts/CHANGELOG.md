@@ -3,7 +3,7 @@
 Changes to `@tickparse/charts`. Versions follow the rules in
 [`docs/versioning.md`](../../docs/versioning.md).
 
-## Unreleased
+## 0.2.0
 
 ### Breaking changes since 0.1.1
 
