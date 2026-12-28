@@ -4980,6 +4980,16 @@ export interface volume_profile_indicator_api {
   remove(): void;
 }
 
+/** One action in the engine shortcut table ({@link chart_api.shortcuts}). */
+export interface shortcut_entry {
+  /** Stable action id, e.g. `drawing.undo`. */
+  id: string;
+  /** Current chords, e.g. `["Mod+Z"]`; empty when disabled. */
+  keys: string[];
+  /** The chords {@link chart_api.reset_shortcut} restores. */
+  default_keys: string[];
+}
+
 /** The chart. Create with {@link create_chart}. */
 export interface chart_api {
   /** Format a time with the chart's time zone, date pattern, and crosshair time formatter. */
@@ -5539,6 +5549,22 @@ export interface chart_api {
   can_undo_drawing(): boolean;
   /** Whether this chart currently has a drawing operation to redo. */
   can_redo_drawing(): boolean;
+  /** Every keyboard shortcut action with its current and default chords. */
+  shortcuts(): shortcut_entry[];
+  /**
+   * Replace an action's chords (e.g. `["Alt+Shift+L"]`). Throws `ChartError` with
+   * `invalid_options` for an unknown id or invalid key text, or `shortcut_conflict` when another
+   * action already uses a chord. Nothing changes on error.
+   */
+  set_shortcut(id: string, keys: readonly string[]): void;
+  /** Remove every chord of an action. Throws `invalid_options` for an unknown id. */
+  disable_shortcut(id: string): void;
+  /** Restore an action's default chords. Throws `invalid_options` or `shortcut_conflict`. */
+  reset_shortcut(id: string): void;
+  /** Restore every action's default chords. */
+  reset_shortcuts(): void;
+  /** The action id bound to a chord such as `"Ctrl+Z"`, or `null`. */
+  shortcut_for(chord: string): string | null;
   /**
    * Arm an interactive drawing tool (industry-standard), or disarm with `null`. While armed,
    * pane clicks place the tool's anchors through the engine's creation flow. Multi-click paths

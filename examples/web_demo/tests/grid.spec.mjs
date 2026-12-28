@@ -595,28 +595,44 @@ test("split dividers follow the axis border token (theme and explicit changes)",
   expect(await divider_rgb()).toBe("rgb(255, 136, 0)");
 });
 
-test("Ctrl+H/V split the active cell; typing fields and the cap still hold", async ({ page }) => {
+test("Alt+Shift+H/V split the focused cell; Ctrl+V/H, typing fields and the cap do not", async ({ page }) => {
   await page.goto("/");
   await wait_grid(page);
   expect(await canvas_count(page)).toBe(4);
 
-  // Ctrl+H splits the (initially active) primary cell with a horizontal divider (stacked).
+  // Grid keys act only with focus inside the grid: nothing splits before a cell is focused.
+  await page.keyboard.press("Alt+Shift+H");
+  await page.waitForTimeout(300);
+  expect(await canvas_count(page)).toBe(4);
+
+  // The old Ctrl+H/Ctrl+V chords no longer split (Ctrl+V pastes drawings now).
+  await activate_cell(page, 0);
   await page.keyboard.press("Control+h");
+  await page.keyboard.press("Control+v");
+  await page.waitForTimeout(300);
+  expect(await canvas_count(page)).toBe(4);
+
+  // Alt+Shift+H splits the focused primary cell with a horizontal divider (stacked).
+  await page.keyboard.press("Alt+Shift+H");
   await page.waitForFunction(() => document.querySelectorAll("#chart_container canvas").length === 8);
   await wait_cell_charts(page);
   expect((await page.evaluate(() => window.__grid.usage())).chart_count).toBe(2);
   expect((await page.evaluate(() => window.__grid.export_state().layout)).direction).toBe("vertical");
 
-  // Ctrl+V splits the SAME active cell again (still the primary), side by side.
-  await page.keyboard.press("Control+v");
+  // Alt+Shift+V splits the SAME focused cell again (still the primary), side by side.
+  await activate_cell(page, 0);
+  await page.keyboard.press("Alt+Shift+V");
   await page.waitForFunction(() => document.querySelectorAll("#chart_container canvas").length === 12);
   await wait_cell_charts(page);
   expect((await page.evaluate(() => window.__grid.usage())).chart_count).toBe(3);
-  expect((await page.evaluate(() => window.__grid.export_state().layout)).a.direction).toBe("horizontal");
+  const layout = await page.evaluate(() => window.__grid.export_state().layout);
+  expect(layout.a.direction).toBe("horizontal");
+  // The inactive lower cell was not split.
+  expect(layout.b.kind).toBe("cell");
 
-  // Pressing another cell retargets the shortcut: it splits, the primary stays put.
+  // Focusing another cell retargets the shortcut: it splits, the primary stays put.
   await activate_cell(page, 2);
-  await page.keyboard.press("Control+h");
+  await page.keyboard.press("Alt+Shift+H");
   await page.waitForFunction(() => document.querySelectorAll("#chart_container canvas").length === 16);
   await wait_cell_charts(page);
   expect((await page.evaluate(() => window.__grid.usage())).chart_count).toBe(4);
@@ -624,14 +640,15 @@ test("Ctrl+H/V split the active cell; typing fields and the cap still hold", asy
   // Typing in an input does NOT split.
   await page.click('#tool_rail [data-panel-target="drawings"]');
   await page.locator("#drawing_text").click();
-  await page.keyboard.press("Control+v");
+  await page.keyboard.press("Alt+Shift+V");
   await page.waitForTimeout(300);
   expect(await canvas_count(page)).toBe(16);
 
-  // The paywall cap still gates the shortcut (max 4): the next Ctrl+H is a no-op.
+  // The paywall cap still gates the shortcut (max 4): the next Alt+Shift+H is a no-op.
   await page.click('#tool_rail [data-panel-target="workspace"]');
   await page.selectOption("#max_charts", "4");
-  await page.keyboard.press("Control+h");
+  await activate_cell(page, 0);
+  await page.keyboard.press("Alt+Shift+H");
   await page.waitForTimeout(300);
   expect(await canvas_count(page)).toBe(16);
   expect((await page.evaluate(() => window.__grid.usage())).chart_count).toBe(4);
@@ -640,7 +657,8 @@ test("Ctrl+H/V split the active cell; typing fields and the cap still hold", asy
 test("shortcut splits come up seeded (the on_cell_added hook fires)", async ({ page }) => {
   await page.goto("/");
   await wait_grid(page);
-  await page.keyboard.press("Control+h");
+  await activate_cell(page, 0);
+  await page.keyboard.press("Alt+Shift+H");
   await page.waitForFunction(() => document.querySelectorAll("#chart_container canvas").length === 8);
   await wait_cell_charts(page);
   // Both cells render candles � the shortcut path runs the same seeding hook as the button.
@@ -652,10 +670,10 @@ test("shortcut splits come up seeded (the on_cell_added hook fires)", async ({ p
   }
 });
 
-test("the shortcut registry accepts combo overrides", async ({ page }) => {
+test("the grid shortcuts option re-keys every cell's engine table", async ({ page }) => {
   await page.goto("/");
   await wait_grid(page);
-  // A scratch grid with the vertical split re-keyed: ctrl+shift+x, default ctrl+h disabled.
+  // A scratch grid with the stacked split re-keyed to Alt+Shift+X; the default Alt+Shift+H is gone.
   await page.evaluate(async () => {
     const mod = await import("/dist/charts_financial.js");
     const host = document.createElement("div");
@@ -663,20 +681,86 @@ test("the shortcut registry accepts combo overrides", async ({ page }) => {
     host.id = "scratch_grid";
     document.body.appendChild(host);
     window.__scratch = await mod.create_chart_grid(host, {
-      shortcuts: { "grid.split_vertical": "ctrl+shift+x" },
+      shortcuts: { "grid.split_stacked": ["Alt+Shift+X"] },
       on_cell_added: (cell) => {
         const s = cell.chart.add_series("line");
         s.set_data([{ time: 1, value: 1 }, { time: 2, value: 2 }]);
       },
     });
   });
-  // The overridden combo splits; the default combo does not.
-  await page.keyboard.press("Control+Shift+x");
+  // The overridden chord splits the focused cell; the default chord does not.
+  await page.mouse.click(320, 200);
+  await page.keyboard.press("Alt+Shift+X");
   await page.waitForFunction(() => window.__scratch.chart_count() === 2);
-  await page.keyboard.press("Control+h");
+  // The cell created by the split inherits the override too.
+  expect(await page.evaluate(() => window.__scratch.cells()[1].chart.shortcut_for("Alt+Shift+X")))
+    .toBe("grid.split_stacked");
+  await page.mouse.click(320, 100);
+  // Focus must be in a grid cell, or the no-op below would pass for the wrong reason.
+  expect(await page.evaluate(() =>
+    document.getElementById("scratch_grid").contains(document.activeElement))).toBe(true);
+  await page.keyboard.press("Alt+Shift+H");
   await page.waitForTimeout(300);
   expect(await page.evaluate(() => window.__scratch.chart_count())).toBe(2);
   await page.evaluate(() => { window.__scratch.destroy(); document.getElementById("scratch_grid").remove(); });
+});
+
+test("the grid shortcuts option can swap two chords", async ({ page }) => {
+  await page.goto("/");
+  await wait_grid(page);
+  await page.evaluate(async () => {
+    const mod = await import("/dist/charts_financial.js");
+    const host = document.createElement("div");
+    host.style.cssText = "position:fixed;left:0;top:0;width:640px;height:400px;z-index:50;background:white;";
+    host.id = "scratch_grid";
+    document.body.appendChild(host);
+    window.__scratch = await mod.create_chart_grid(host, {
+      shortcuts: {
+        "grid.split_side_by_side": ["Alt+Shift+H"],
+        "grid.split_stacked": ["Alt+Shift+V"],
+      },
+    });
+  });
+  const bound = await page.evaluate(() => {
+    const chart = window.__scratch.cells()[0].chart;
+    return [chart.shortcut_for("Alt+Shift+H"), chart.shortcut_for("Alt+Shift+V")];
+  });
+  expect(bound).toEqual(["grid.split_side_by_side", "grid.split_stacked"]);
+  // Alt+Shift+H now splits side by side: the two cells sit next to each other.
+  await page.mouse.click(320, 200);
+  expect(await page.evaluate(() =>
+    document.getElementById("scratch_grid").contains(document.activeElement))).toBe(true);
+  await page.keyboard.press("Alt+Shift+H");
+  await page.waitForFunction(() => window.__scratch.chart_count() === 2);
+  const layout = await page.evaluate(() => window.__scratch.cells().map((cell) => {
+    const rect = cell.element.getBoundingClientRect();
+    return { left: rect.left, top: rect.top };
+  }));
+  expect(layout[0].top).toBeCloseTo(layout[1].top, 0);
+  expect(layout[0].left).not.toBeCloseTo(layout[1].left, 0);
+  await page.evaluate(() => { window.__scratch.destroy(); document.getElementById("scratch_grid").remove(); });
+});
+
+test("an unknown grid shortcut id rejects with invalid_options and leaves no chart", async ({ page }) => {
+  await page.goto("/");
+  await wait_grid(page);
+  const result = await page.evaluate(async () => {
+    const mod = await import("/dist/charts_financial.js");
+    const host = document.createElement("div");
+    host.style.cssText = "position:fixed;left:0;top:0;width:640px;height:400px;z-index:50;";
+    host.id = "scratch_grid";
+    document.body.appendChild(host);
+    let code = null;
+    try {
+      await mod.create_chart_grid(host, { shortcuts: { "grid.nothing": ["Alt+Shift+X"] } });
+    } catch (error) {
+      code = error?.code ?? String(error);
+    }
+    const left = { code, children: host.childElementCount, canvases: host.querySelectorAll("canvas").length };
+    host.remove();
+    return left;
+  });
+  expect(result).toEqual({ code: "invalid_options", children: 0, canvases: 0 });
 });
 
 test("a split grid shows one attribution logo, on the bottom-left chart", async ({ page }) => {
@@ -687,7 +771,8 @@ test("a split grid shows one attribution logo, on the bottom-left chart", async 
   expect(await logo_cells()).toEqual([1]);
 
   // Top and bottom: the logo moves down to the new lower chart.
-  await page.keyboard.press("Control+h");
+  await activate_cell(page, 0);
+  await page.keyboard.press("Alt+Shift+H");
   await page.waitForFunction(() => document.querySelectorAll("#chart_container canvas").length === 8);
   await wait_cell_charts(page);
   expect(await logo_cells()).toEqual([0, 1]);

@@ -85,6 +85,16 @@ pub fn supported_transforms() -> Vec<String> {
         .collect()
 }
 
+/// Every shortcut action id the engine knows, so hosts can validate options before a chart exists.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn supported_shortcuts() -> Vec<String> {
+    charts_engine::ShortcutAction::ALL
+        .iter()
+        .map(|action| action.id().to_owned())
+        .collect()
+}
+
 #[cfg(test)]
 mod build_variant_tests {
     // Workspace builds may enable the engine feature directly (as Rust hosts do), so only the

@@ -28,7 +28,6 @@ export * from "./primitive_features.js";
 export * from "./general_components.js";
 export * from "./accessibility.js";
 export * from "./offscreen.js";
-export * from "./shortcuts.js";
 export * from "./grid.js";
 import { build_variant, type chart_build_variant } from "./build_variant.js";
 import type { indicator_kind, synthetic_bar_options } from "./types.js";

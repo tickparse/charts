@@ -206,6 +206,13 @@ function clamp(value: number, minimum: number, maximum: number): number {
   return Math.max(minimum, Math.min(maximum, value));
 }
 
+/** Keystrokes landing in a field are editing, never chart shortcuts. */
+function is_text_field(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement
+    && (target.isContentEditable || target.tagName === "INPUT" || target.tagName === "TEXTAREA"
+      || target.tagName === "SELECT");
+}
+
 class LiveWriter {
   private frame: number | null = null;
   private pending: string | null = null;
@@ -426,8 +433,20 @@ class PaneAccessibility {
 
   private readonly on_contrast_change = (): void => this.apply_options();
 
+  /** Send a key the layer does not handle to the engine shortcut path, as the overlay does. */
+  private forward_key(event: KeyboardEvent): void {
+    if (event.isComposing || is_text_field(event.target)) return;
+    (this.controller.chart as chart_api & {
+      forward_chart_key?: (event: KeyboardEvent) => void;
+    }).forward_chart_key?.(event);
+  }
+
   private readonly on_key = (event: KeyboardEvent): void => {
-    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.isComposing || is_text_field(event.target)) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) {
+      this.forward_key(event);
+      return;
+    }
     const target = event.target instanceof HTMLElement ? event.target.dataset.a11yTarget : undefined;
     if (target !== undefined) {
       this.handle_semantic_target_key(event, target);
@@ -435,7 +454,10 @@ class PaneAccessibility {
     }
     const selected_drawing = this.controller.chart.selected_drawing();
     if (selected_drawing !== null && this.handle_drawing_key(event, selected_drawing)) return;
-    if (this.series.length === 0) return;
+    if (this.series.length === 0) {
+      this.forward_key(event);
+      return;
+    }
     // Grid layouts (calendar weeks) move by column horizontally and by item vertically.
     const stride = this.layout_grid_stride();
     switch (event.key) {
@@ -480,9 +502,15 @@ class PaneAccessibility {
           }
           break;
         }
-        if (!is_general_series(active)) return;
+        if (!is_general_series(active)) {
+          this.forward_key(event);
+          return;
+        }
         const item = this.general_item(this.point_index);
-        if (item === undefined || !this.engine_target_key(event, `general-row:${active.id}:${item.row}`)) return;
+        if (item === undefined || !this.engine_target_key(event, `general-row:${active.id}:${item.row}`)) {
+          this.forward_key(event);
+          return;
+        }
         this.writer.write("Selection cleared.");
         break;
       }
@@ -492,7 +520,9 @@ class PaneAccessibility {
         this.shortcuts_open = !this.shortcuts_open && this.controller.options.show_shortcuts;
         this.style_shortcuts();
         break;
-      default: return;
+      default:
+        this.forward_key(event);
+        return;
     }
     event.preventDefault();
   };

@@ -73,6 +73,8 @@ function state(type = "state") {
     axis_y: chart.wasm.pane_height(0) / 2,
     time_axis_y: chart.wasm.pane_height(0) + chart.wasm.time_scale_height() / 2,
     series_ids: JSON.parse(chart.wasm.series_order_json()),
+    price_scale_mode: JSON.parse(chart.wasm.price_scale_options_json(0, 0) || "{}").mode ?? null,
+    drawings_hidden: chart.wasm.drawings_hidden(),
     size: [gpu_canvas.width, gpu_canvas.height],
     frame,
   });
@@ -122,6 +124,17 @@ self.onmessage = async (event) => {
     else if (message.type === "bar_spacing") chart.wasm.set_bar_spacing(message.value);
     else if (message.type === "price_range") chart.wasm.set_price_scale_visible_range(0, 0, message.from, message.to);
     else if (message.type === "resize") chart.resize(message.width, message.height, message.dpr);
+    else if (message.type === "shortcut") {
+      // Run one shortcut configuration call and report its typed error code, if any.
+      let error = null;
+      try {
+        chart[message.method](...message.args);
+      } catch (caught) {
+        error = caught.code ?? String(caught);
+      }
+      postMessage({ type: "shortcut", error, shortcuts: chart.shortcuts() });
+      return;
+    }
     else if (message.type === "start") {
       if (timer !== null) clearInterval(timer);
       timer = setInterval(() => {

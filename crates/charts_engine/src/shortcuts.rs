@@ -619,6 +619,29 @@ fn unknown_action(id: &str) -> ChartError {
     )
 }
 
+/// Parse an action's key texts, dropping repeats and enforcing [`MAX_SHORTCUT_CHORDS`].
+fn parse_chords(id: &str, keys: &[&str]) -> Result<Vec<KeyChord>, ChartError> {
+    let mut chords = Vec::with_capacity(keys.len());
+    for text in keys {
+        let chord = KeyChord::parse(text).ok_or_else(|| {
+            ChartError::new(
+                ErrorCode::InvalidOptions,
+                format!("invalid shortcut key `{text}` for `{id}`"),
+            )
+        })?;
+        if !chords.contains(&chord) {
+            chords.push(chord);
+        }
+    }
+    if chords.len() > MAX_SHORTCUT_CHORDS {
+        return Err(ChartError::new(
+            ErrorCode::InvalidOptions,
+            format!("`{id}` takes at most {MAX_SHORTCUT_CHORDS} shortcut keys"),
+        ));
+    }
+    Ok(chords)
+}
+
 fn texts(chords: &[KeyChord]) -> Vec<String> {
     chords.iter().map(|chord| chord.text()).collect()
 }
@@ -683,34 +706,33 @@ impl ChartEngine {
     /// text or more than [`MAX_SHORTCUT_CHORDS`], and with `shortcut_conflict` when another action
     /// in the same scope uses a chord. Nothing changes on failure.
     pub fn set_shortcut(&mut self, id: &str, keys: &[&str]) -> Result<(), ChartError> {
-        let action = ShortcutAction::from_id(id).ok_or_else(|| unknown_action(id))?;
-        let mut chords = Vec::with_capacity(keys.len());
-        for text in keys {
-            let chord = KeyChord::parse(text).ok_or_else(|| {
-                ChartError::new(
-                    ErrorCode::InvalidOptions,
-                    format!("invalid shortcut key `{text}` for `{id}`"),
-                )
-            })?;
-            if !chords.contains(&chord) {
-                chords.push(chord);
+        self.set_shortcuts(&[(id, keys.to_vec())])
+    }
+
+    /// Replace the chords of several actions at once. The whole resulting table is validated
+    /// like [`Self::set_shortcut`] before anything applies, so two actions can swap chords, and
+    /// one bad entry changes nothing. A repeated id takes its last entry.
+    pub fn set_shortcuts(&mut self, entries: &[(&str, Vec<&str>)]) -> Result<(), ChartError> {
+        let mut table = self.input.shortcuts.clone();
+        let mut changed = Vec::with_capacity(entries.len());
+        for (id, keys) in entries {
+            let action = ShortcutAction::from_id(id).ok_or_else(|| unknown_action(id))?;
+            table.chords[action as usize] = parse_chords(id, keys)?;
+            if !changed.contains(&action) {
+                changed.push(action);
             }
         }
-        if chords.len() > MAX_SHORTCUT_CHORDS {
-            return Err(ChartError::new(
-                ErrorCode::InvalidOptions,
-                format!("`{id}` takes at most {MAX_SHORTCUT_CHORDS} shortcut keys"),
-            ));
-        }
-        for &chord in &chords {
-            if let Some(other) = self.input.shortcuts.conflict(action, chord) {
-                return Err(ChartError::new(
-                    ErrorCode::ShortcutConflict,
-                    format!("`{}` is already used by `{}`", chord.text(), other.id()),
-                ));
+        for &action in &changed {
+            for &chord in table.chords(action) {
+                if let Some(other) = table.conflict(action, chord) {
+                    return Err(ChartError::new(
+                        ErrorCode::ShortcutConflict,
+                        format!("`{}` is already used by `{}`", chord.text(), other.id()),
+                    ));
+                }
             }
         }
-        self.input.shortcuts.chords[action as usize] = chords;
+        self.input.shortcuts = table;
         Ok(())
     }
 
@@ -897,6 +919,78 @@ mod tests {
         chart.reset_shortcuts();
         assert_eq!(chart.shortcuts(), before);
         assert_eq!(chart.shortcut_platform(), ShortcutPlatform::Mac);
+    }
+
+    #[test]
+    fn batch_configuration_swaps_chords() {
+        let mut chart = chart();
+        // One at a time the swap conflicts; as a batch the resulting table is valid.
+        assert_eq!(
+            chart
+                .set_shortcut("view.reset", &["Mod+Z"])
+                .unwrap_err()
+                .code(),
+            ErrorCode::ShortcutConflict
+        );
+        chart
+            .set_shortcuts(&[
+                ("view.reset", vec!["Mod+Z"]),
+                ("history.undo", vec!["Home"]),
+                ("grid.split_side_by_side", vec!["Alt+Shift+H"]),
+                ("grid.split_stacked", vec!["Alt+Shift+V"]),
+            ])
+            .unwrap();
+        assert_eq!(chart.shortcut_for("Ctrl+Z"), Some("view.reset"));
+        assert_eq!(chart.shortcut_for("Home"), Some("history.undo"));
+        let keys = |chart: &ChartEngine, id: &str| {
+            let action = ShortcutAction::from_id(id).unwrap();
+            texts(chart.input.shortcuts.chords(action))
+        };
+        assert_eq!(keys(&chart, "grid.split_side_by_side"), ["Alt+Shift+H"]);
+        assert_eq!(keys(&chart, "grid.split_stacked"), ["Alt+Shift+V"]);
+    }
+
+    #[test]
+    fn batch_configuration_is_all_or_nothing() {
+        let mut chart = chart();
+        let before = chart.shortcuts();
+        for (entries, code) in [
+            (
+                vec![
+                    ("view.reset", vec!["Alt+Q"]),
+                    ("history.undo", vec!["Mod+Nope"]),
+                ],
+                ErrorCode::InvalidOptions,
+            ),
+            (
+                vec![
+                    ("view.reset", vec!["Alt+Q"]),
+                    ("view.nothing", vec!["Alt+W"]),
+                ],
+                ErrorCode::InvalidOptions,
+            ),
+            (
+                vec![
+                    ("view.reset", vec!["Alt+Q"]),
+                    (
+                        "history.undo",
+                        vec!["F1", "F2", "F3", "F4", "F5", "F6", "F7"],
+                    ),
+                ],
+                ErrorCode::InvalidOptions,
+            ),
+            (
+                vec![
+                    ("view.reset", vec!["Alt+Q"]),
+                    ("history.redo", vec!["Mod+Z"]),
+                ],
+                ErrorCode::ShortcutConflict,
+            ),
+        ] {
+            let error = chart.set_shortcuts(&entries).unwrap_err();
+            assert_eq!(error.code(), code, "{}", error.message());
+            assert_eq!(chart.shortcuts(), before, "a failed batch changes nothing");
+        }
     }
 
     #[test]

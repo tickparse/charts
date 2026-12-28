@@ -5256,6 +5256,37 @@ impl Chart {
         shortcut_result(self.inner.borrow_mut().engine.set_shortcut(id, &keys))
     }
 
+    /// Replace several actions' chords at once from a JSON object of id to string array. The
+    /// whole resulting table is validated first, so chords can swap and an error changes
+    /// nothing. Returns the same result JSON as [`Self::set_shortcut`].
+    pub fn set_shortcuts(&mut self, entries_json: &str) -> String {
+        let entries: Vec<(String, Vec<String>)> =
+            match serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(entries_json)
+                .map_err(|error| error.to_string())
+                .and_then(|map| {
+                    map.into_iter()
+                        .map(|(id, keys)| {
+                            serde_json::from_value::<Vec<String>>(keys)
+                                .map(|keys| (id, keys))
+                                .map_err(|error| error.to_string())
+                        })
+                        .collect()
+                }) {
+                Ok(entries) => entries,
+                Err(error) => {
+                    return shortcut_result(Err(charts_engine::ChartError::new(
+                        charts_engine::ErrorCode::InvalidOptions,
+                        format!("shortcuts must be a JSON object of string arrays: {error}"),
+                    )));
+                }
+            };
+        let entries: Vec<(&str, Vec<&str>)> = entries
+            .iter()
+            .map(|(id, keys)| (id.as_str(), keys.iter().map(String::as_str).collect()))
+            .collect();
+        shortcut_result(self.inner.borrow_mut().engine.set_shortcuts(&entries))
+    }
+
     pub fn disable_shortcut(&mut self, id: &str) -> String {
         shortcut_result(self.inner.borrow_mut().engine.disable_shortcut(id))
     }
@@ -5287,6 +5318,29 @@ impl Chart {
             } else {
                 charts_engine::ShortcutPlatform::Other
             });
+    }
+
+    /// Enable exactly the host-scope actions in a JSON string array (`drawing.copy`,
+    /// `drawing.paste`, `grid.split_side_by_side`, `grid.split_stacked`). Returns the same
+    /// result JSON as `set_shortcut`; nothing changes on error.
+    pub fn set_host_shortcuts(&mut self, ids_json: &str) -> String {
+        let ids: Vec<String> = match serde_json::from_str(ids_json) {
+            Ok(ids) => ids,
+            Err(error) => {
+                return shortcut_result(Err(charts_engine::ChartError::new(
+                    charts_engine::ErrorCode::InvalidOptions,
+                    format!("host shortcut ids must be a JSON string array: {error}"),
+                )));
+            }
+        };
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        shortcut_result(self.inner.borrow_mut().engine.set_host_shortcuts(&ids))
+    }
+
+    /// The enabled host-scope action ids as a JSON string array.
+    pub fn host_shortcuts_json(&self) -> String {
+        serde_json::to_string(&self.inner.borrow().engine.host_shortcuts())
+            .unwrap_or_else(|_| "[]".to_string())
     }
 
     /// Route a key from a focused accessibility target through the engine's target bindings.
@@ -5737,6 +5791,14 @@ impl Chart {
         self.inner
             .borrow_mut()
             .paste_drawings_json(payload, pane, logical_offset, price_offset)
+    }
+    /// Paste a copied drawings payload keeping each drawing's pane (main pane when it no longer
+    /// exists), offset further on each repeat of the same payload, as one undo entry. Returns
+    /// the new ids as a JSON array (`[]` for an invalid payload).
+    pub fn paste_drawings_keeping_panes(&mut self, payload: &str) -> String {
+        self.inner
+            .borrow_mut()
+            .paste_drawings_keeping_panes(payload)
     }
     pub fn clone_drawing(&mut self, id: u32, logical_offset: f64, price_offset: f64) -> u32 {
         self.inner

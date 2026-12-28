@@ -5,6 +5,7 @@ export type ChartErrorCode =
   | "stale_handle"
   | "invalid_data"
   | "invalid_options"
+  | "shortcut_conflict"
   | "unsupported_operation"
   | "reentrant_call"
   | "serialization_error"

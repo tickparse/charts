@@ -23,7 +23,12 @@ type modifier_sample = { shiftKey: boolean; ctrlKey: boolean; altKey: boolean; m
 type point = { x: number; y: number };
 const enum InputDeviceCode { Mouse = 0, Touch = 1, Pen = 2 }
 
-export function install_gestures(chart: chart_impl): { detach: () => void; sync: () => void } {
+export function install_gestures(chart: chart_impl): {
+  detach: () => void;
+  /** Route a key from another chart-owned focus target (the accessibility layer). */
+  key: (event: KeyboardEvent) => void;
+  sync: () => void;
+} {
   const overlay = chart.overlay_el();
   const wasm = chart.wasm;
   // Captures are platform resources. Gesture membership and routing stay in the engine.
@@ -412,6 +417,9 @@ export function install_gestures(chart: chart_impl): { detach: () => void; sync:
   };
   return {
     detach,
+    key: (event: KeyboardEvent) => {
+      if (!detached) on_keydown(event);
+    },
     sync: () => {
       if (!detached) {
         apply_touch_action();

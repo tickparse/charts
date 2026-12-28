@@ -5,8 +5,8 @@
 import { create_offscreen_chart as wasm_create_offscreen_chart, Chart } from "../pkg/charts_wasm.js";
 
 import {
-  announce_license, apply_series_options, can_adopt_primary, ensure_init, require_series_kind,
-  require_series_options, time_to_utc_seconds,
+  announce_license, apply_series_options, assert_shortcut_result, can_adopt_primary, ensure_init,
+  require_series_kind, require_series_options, time_to_utc_seconds,
 } from "./impl.js";
 import { controller_pointer_flags, is_mac_platform } from "./gestures.js";
 import { ChartError } from "./errors.js";
@@ -27,6 +27,7 @@ import type {
   ohlc_columns,
   series_kind,
   series_data,
+  shortcut_entry,
 } from "./types.js";
 
 const FRAME_STATS_SLOT = {
@@ -795,6 +796,38 @@ export class offscreen_chart {
     this.removed = true;
     this.wasm.dispose();
     this.wasm.free();
+  }
+
+  /** {@link chart_api.shortcuts}: every shortcut action with its current and default chords. */
+  shortcuts(): shortcut_entry[] {
+    this.assert_live();
+    return JSON.parse(this.wasm.shortcuts_json()) as shortcut_entry[];
+  }
+
+  /** {@link chart_api.set_shortcut}; throws `invalid_options` or `shortcut_conflict`. */
+  set_shortcut(id: string, keys: readonly string[]): void {
+    this.assert_live();
+    assert_shortcut_result(this.wasm.set_shortcut(id, JSON.stringify(keys)));
+  }
+
+  disable_shortcut(id: string): void {
+    this.assert_live();
+    assert_shortcut_result(this.wasm.disable_shortcut(id));
+  }
+
+  reset_shortcut(id: string): void {
+    this.assert_live();
+    assert_shortcut_result(this.wasm.reset_shortcut(id));
+  }
+
+  reset_shortcuts(): void {
+    this.assert_live();
+    this.wasm.reset_shortcuts();
+  }
+
+  shortcut_for(chord: string): string | null {
+    this.assert_live();
+    return this.wasm.shortcut_for(chord) ?? null;
   }
 
   private assert_live(): void {

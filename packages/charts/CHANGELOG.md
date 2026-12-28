@@ -35,9 +35,14 @@ Stylesheet (`@tickparse/charts/design.css`).
 
 Keyboard.
 
-- In a split grid (`create_chart_grid`), Ctrl+V now splits side by side (vertical divider) and
-  Ctrl+H stacks (horizontal divider). 0.1.1 did the opposite. The action ids are unchanged, so a
-  `shortcuts` override keeps working.
+- In a split grid (`create_chart_grid`), Ctrl+V and Ctrl+H no longer split. Alt+Shift+V splits
+  side by side and Alt+Shift+H stacks. Ctrl+V now pastes copied drawings. Grid keys act only while
+  focus is inside a grid cell. The action ids are now `grid.split_side_by_side` and
+  `grid.split_stacked`, and the `shortcuts` option takes a record of action id to chord list
+  (`{ "grid.split_stacked": ["Alt+Shift+X"] }`) or `false`.
+- The `DEFAULT_SHORTCUTS`, `install_shortcuts`, `shortcut_action`, `shortcut_binding` and
+  `resolved_shortcut` exports were removed. Chart keys are configured on each chart with the
+  shortcut API below.
 - On Windows and Linux the Win/Super key no longer acts as Ctrl for chart keys. These chords were
   removed: Win/Super+Z (undo), Win/Super+Shift+Z (redo), Win/Super+Escape and
   Win/Super+Shift+Escape (cancel). `Mod` in a shortcut means Cmd only on Mac; on Mac the literal
@@ -171,6 +176,13 @@ are now read at the slot where they are drawn.
   Alt+Shift+R pick the trend line, horizontal line, horizontal ray, vertical line, cross line,
   Fibonacci retracement and rectangle tools; Alt+Shift+C duplicates the selected drawings as one undo
   step. Holding these keys runs them once.
+- Ctrl+C and Ctrl+V (Cmd on Mac) copy and paste the selected drawings in a browser chart, through
+  the system clipboard with an in-memory fallback. Pasted drawings keep their pane. Chart keys now
+  also work when focus is on the accessibility layer.
+- Shortcut configuration on `chart_api` and `offscreen_chart`: `shortcuts()`, `set_shortcut(id,
+  keys)`, `disable_shortcut(id)`, `reset_shortcut(id)`, `reset_shortcuts()` and
+  `shortcut_for(chord)`. A chord used by another action throws the new `ChartError` code
+  `shortcut_conflict`; nothing changes on error.
 - 22 built-in studies, from RSI and MACD to Ichimoku and Keltner channels, with a catalog, parameter
   editing and removal by binding.
 - Bulk history merge and correction, and atomic commits across several series.

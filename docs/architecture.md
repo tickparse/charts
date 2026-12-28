@@ -1219,6 +1219,11 @@ are unbound until the host enables them with `set_host_shortcuts`; a press then 
 `PasteRequested`, `ShortcutAction(id)`) for the host's clipboard or workspace, and the host pastes
 back through `paste_drawings_keeping_panes`. Keys that toggle hide-all or the price scale mode queue
 `DrawingsHiddenChanged(hidden)` or `PriceScaleChanged` so hosts can persist the new state.
+The browser DOM chart enables `drawing.copy` and `drawing.paste` itself because it owns clipboard
+access: copy writes `navigator.clipboard.writeText` and keeps an in-memory copy, and paste reads the
+clipboard with the in-memory copy as fallback. Worker charts have no clipboard and leave both off.
+The accessibility layer forwards every key it does not handle to the same engine key path, so a
+keyboard user focused on the layer gets every chart shortcut.
 `CHART_KEY_BINDINGS` lists the factory chords expressible as a `ChartKey` on Windows/Linux, and a test
 keeps it in sync with the table. A chord outside the live table (Alt+Left, Ctrl+PageUp, Alt+Enter) is
 neither processed nor consumed, and Escape is consumed only when it cancelled transient state, so the host's application
@@ -1837,7 +1842,10 @@ to chart-state V1. A restoring host recreates pane-local named scales before rei
 its series.
 
 The browser split grid is the active-chart router. Its stable workspace cell ID decides which
-independent chart receives a global drawing tool, document shortcut, or view reset; the receiving
+independent chart receives a global drawing tool or view reset. Grid keys have no table of their
+own: every cell enables the engine host actions `grid.split_side_by_side` and `grid.split_stacked`,
+applies the grid's `shortcuts` overrides through `set_shortcut`, and splits when its engine reports
+the action, so grid keys act only while focus is inside a cell. The receiving
 chart retains all drawing selection, hit testing, mutation semantics, and history. An armed toolbar
 tool migrates between active cells, but drawing selection never does. The grid's host-facing
 workspace state is a small composition of the validated generic split layout, optional active/stable

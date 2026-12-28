@@ -407,7 +407,7 @@ stable identity and leaves one fresh default layout slot, so React cleanup does 
 ## Experimental surfaces
 
 Custom series, pane/series/canvas primitives, the exported custom-series/primitive feature packs,
-built-in plugin helpers, offscreen-worker charts, split-grid helpers, and shortcut helpers are
+built-in plugin helpers, offscreen-worker charts, and split-grid helpers are
 public experimental APIs. Their current lifecycle and containment behavior is tested, but their
 exact types may change in a pre-1.0 minor release.
 `create_delta_tooltip()` is intentionally unavailable on candlestick series; candles use the normal
@@ -437,9 +437,41 @@ objects or executable callbacks are never reconstructed from persisted JSON.
 Predictable failures throw `ChartError`, an `Error` subclass with one of these stable
 codes: `disposed`, `invalid_handle`, `stale_handle`, `invalid_data`, `invalid_options`,
 `unsupported_operation`, `reentrant_call`, `serialization_error`, `persistence_version_error`,
-`extension_error`, `renderer_platform_error`, `resource_limit`, `complete_build_required`, or
-`license_required`. The `unsupported` code was removed in 0.2.0; those calls throw
-`unsupported_operation`.
+`extension_error`, `renderer_platform_error`, `resource_limit`, `complete_build_required`,
+`license_required`, or `shortcut_conflict`. The `unsupported` code was removed in 0.2.0; those
+calls throw `unsupported_operation`.
+
+## Keyboard shortcuts
+
+Every chart (DOM and worker) reads keys through the engine shortcut table. `shortcuts()` lists each
+action with its current and default chords. `set_shortcut(id, keys)` replaces an action's chords,
+`disable_shortcut(id)` removes them, `reset_shortcut(id)` and `reset_shortcuts()` restore defaults,
+and `shortcut_for(chord)` returns the action bound to a chord or `null`. A change is validated
+first and changes nothing on error: an unknown id or invalid key text throws `invalid_options`,
+and a chord another action already uses throws `shortcut_conflict`. `Mod` is Cmd on Mac and Ctrl
+elsewhere. Keys never act while typing in a text field or during IME composition.
+
+| Action id | Default keys |
+| --- | --- |
+| `view.reset` | Home, Alt+R |
+| `view.zoom_in` / `view.zoom_out` | + / -, Mod+ArrowUp / Mod+ArrowDown |
+| `view.first_bar` | Alt+Shift+ArrowLeft |
+| `view.latest_bar` | End, Alt+Shift+ArrowRight |
+| `history.undo` | Mod+Z (Ctrl+Z also on Mac) |
+| `history.redo` | Mod+Y, Mod+Shift+Z (Ctrl+Shift+Z also on Mac) |
+| `scale.toggle_log` / `scale.toggle_percent` / `scale.toggle_invert` | Alt+L / Alt+P / Alt+I |
+| `drawing.toggle_hidden_all` | Ctrl+Alt+H |
+| `tool.trend_line`, `tool.horizontal_line`, `tool.horizontal_ray` | Alt+T, Alt+H, Alt+J |
+| `tool.vertical_line`, `tool.cross_line`, `tool.fibonacci` | Alt+V, Alt+C, Alt+F |
+| `tool.rectangle` | Alt+Shift+R |
+| `drawing.duplicate` | Alt+Shift+C |
+| `drawing.copy` / `drawing.paste` | Mod+C / Mod+V (DOM charts only) |
+| `grid.split_side_by_side` / `grid.split_stacked` | Alt+Shift+V / Alt+Shift+H (split grid only) |
+
+`shortcuts()` returns the full list, including arrow, page, delete, escape, drawing nudge and replay
+actions. Copy writes the system clipboard and keeps an in-memory copy; paste reads the clipboard and
+falls back to that copy, keeping each drawing's pane. The split grid's `shortcuts` option is `false`
+or a record of action id to chord list applied to every cell, including later splits.
 
 ## Brand rename
 

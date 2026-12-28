@@ -59,6 +59,7 @@ import type {
   visible_logical_range_handler, visible_time_range_handler,
   volume_profile_indicator_api, volume_profile_indicator_options, volume_profile_indicator_snapshot,
         custom_study_definition, custom_study_fault_event, custom_study_binding_options,
+  shortcut_entry,
 } from "./types.js";
 import {
   DRAWING_KIND_TO_U8, FEATURE_KIND_TO_U8, KIND_TO_U8, LINE_STYLE_TO_U8, LINE_TYPE_TO_U8,
@@ -3152,6 +3153,21 @@ class series_impl implements series_api {
   }
 }
 
+/** Host-scope actions every DOM chart performs itself: it owns clipboard access. */
+const DOM_HOST_SHORTCUTS = ["drawing.copy", "drawing.paste"] as const;
+
+/** The last copied drawings payload, shared by every chart so a grid cell can paste another's. */
+let last_copied_drawings: string | null = null;
+/** Whether the system clipboard failed to take `last_copied_drawings`; paste then uses memory. */
+let last_clipboard_write_failed = false;
+
+export function assert_shortcut_result(json: string): void {
+  const result = JSON.parse(json) as
+    | { ok: true }
+    | { ok: false; error: { code: ChartErrorCode; message: string } };
+  if (!result.ok) throw new ChartError(result.error.code, result.error.message);
+}
+
 function assert_trading_result(json: string): void {
   const result = JSON.parse(json) as
     | { ok: true }
@@ -4872,6 +4888,7 @@ export class chart_impl implements chart_api {
   private detach_gestures: (() => void) | null = null;
   /** Re-reads controller cursor, events, repaint, and input wake after a non-input command. */
   private sync_gesture_input: (() => void) | null = null;
+  private gesture_key: ((event: KeyboardEvent) => void) | null = null;
   private removed = false;
   private readonly series_by_id = new Map<number, series_impl>();
   /** Options-volume column series → the removal of their whole study. */
@@ -5207,6 +5224,7 @@ export class chart_impl implements chart_api {
   ) {
     this.wasm_instance = wasm;
     wasm.set_shortcut_platform(is_mac_platform());
+    assert_shortcut_result(wasm.set_host_shortcuts(JSON.stringify(DOM_HOST_SHORTCUTS)));
     const plugin_ctx = plugin_canvas.getContext("2d");
     if (plugin_ctx === null) {
       throw new ChartError("renderer_platform_error", "plugin canvas 2D context is unavailable");
@@ -5229,6 +5247,7 @@ export class chart_impl implements chart_api {
     const gestures = install_gestures(this);
     this.detach_gestures = gestures.detach;
     this.sync_gesture_input = gestures.sync;
+    this.gesture_key = gestures.key;
     if (auto_size) {
       this.wasm.enable_auto_resize();
       this.bind_dpr_watcher();
@@ -7783,6 +7802,96 @@ export class chart_impl implements chart_api {
     );
   }
 
+  /**
+   * Route a key from another chart-owned focus target (the accessibility layer) through the
+   * same engine shortcut path as the chart overlay. The engine ignores IME composition keys.
+   */
+  forward_chart_key(event: KeyboardEvent): void {
+    this.gesture_key?.(event);
+  }
+
+  /** Grid hook: receives host-scope `shortcut_action` ids the engine matched in this chart. */
+  shortcut_action_listener: ((id: string) => void) | null = null;
+
+  /**
+   * Enable host-scope shortcut actions. The DOM chart always owns `drawing.copy` and
+   * `drawing.paste` (it has clipboard access); a grid adds its split actions.
+   */
+  enable_host_shortcuts(extra: readonly string[]): void {
+    assert_shortcut_result(
+      this.wasm.set_host_shortcuts(JSON.stringify([...DOM_HOST_SHORTCUTS, ...extra])),
+    );
+  }
+
+  shortcuts(): shortcut_entry[] {
+    return JSON.parse(this.wasm.shortcuts_json()) as shortcut_entry[];
+  }
+
+  set_shortcut(id: string, keys: readonly string[]): void {
+    assert_shortcut_result(this.wasm.set_shortcut(id, JSON.stringify(keys)));
+  }
+
+  /** Replace several actions' chords at once; all apply or, on error, none (chords may swap). */
+  set_shortcuts(entries: Readonly<Record<string, readonly string[]>>): void {
+    assert_shortcut_result(this.wasm.set_shortcuts(JSON.stringify(entries)));
+  }
+
+  disable_shortcut(id: string): void {
+    assert_shortcut_result(this.wasm.disable_shortcut(id));
+  }
+
+  reset_shortcut(id: string): void {
+    assert_shortcut_result(this.wasm.reset_shortcut(id));
+  }
+
+  reset_shortcuts(): void {
+    this.wasm.reset_shortcuts();
+  }
+
+  shortcut_for(chord: string): string | null {
+    return this.wasm.shortcut_for(chord) ?? null;
+  }
+
+  /** Write a copied drawings payload during the key gesture; memory keeps it if the write fails. */
+  private copy_drawings_to_clipboard(payload: string): void {
+    last_copied_drawings = payload;
+    last_clipboard_write_failed = false;
+    const fail = () => {
+      // Only the newest copy's outcome decides where paste reads from.
+      if (last_copied_drawings === payload) last_clipboard_write_failed = true;
+    };
+    try {
+      if (typeof navigator.clipboard?.writeText !== "function") fail();
+      else navigator.clipboard.writeText(payload).catch(fail);
+    } catch {
+      // Clipboard unavailable (insecure context or policy): the in-memory copy still pastes.
+      fail();
+    }
+  }
+
+  /** Paste the system clipboard's drawings. The in-memory copy is used only when the clipboard
+   *  cannot be read or did not take the last copy; other clipboard text pastes nothing. */
+  private async paste_drawings_from_clipboard(): Promise<void> {
+    let text: string | null = null;
+    if (!last_clipboard_write_failed && typeof navigator.clipboard?.readText === "function") {
+      try {
+        text = await navigator.clipboard.readText();
+      } catch {
+        text = null;
+      }
+    }
+    try {
+      const payload = text ?? last_copied_drawings;
+      if (this.removed || payload === null) return;
+      const pasted = JSON.parse(this.wasm.paste_drawings_keeping_panes(payload)) as number[];
+      if (pasted.length === 0) return;
+      this.repaint();
+      this.emit_drawing_changes();
+    } catch (error) {
+      this.accessibility_handle?.announce(`Paste failed: ${String(error)}`);
+    }
+  }
+
   undo_drawing(): boolean {
     this.close_text_editor(true);
     const changed = this.wasm.undo_drawing();
@@ -8549,7 +8658,13 @@ export class chart_impl implements chart_api {
       | { kind: "general_brush_changed" }
       | { kind: "general_legend_changed" }
       | { kind: "panes_resized" }
-      | { kind: "replay_changed" };
+      | { kind: "replay_changed" }
+      | { kind: "drawings_copied"; payload: string }
+      | { kind: "paste_requested" }
+      | { kind: "shortcut_action"; id: string }
+      | { kind: "drawings_copy_failed"; code: string; message: string }
+      | { kind: "drawings_hidden_changed"; hidden: boolean }
+      | { kind: "price_scale_changed" };
     const json = this.wasm.take_input_events_json();
     const events = json === "[]" ? [] : JSON.parse(json) as controller_event[];
     let replay_changed = false;
@@ -8589,6 +8704,22 @@ export class chart_impl implements chart_api {
           break;
         case "replay_changed":
           replay_changed = true;
+          break;
+        case "drawings_copied":
+          this.copy_drawings_to_clipboard(event.payload);
+          break;
+        case "paste_requested":
+          void this.paste_drawings_from_clipboard();
+          break;
+        case "drawings_copy_failed":
+          this.accessibility_handle?.announce(`Copy failed: ${event.message}`);
+          break;
+        case "shortcut_action":
+          this.shortcut_action_listener?.(event.id);
+          break;
+        case "drawings_hidden_changed":
+        case "price_scale_changed":
+          this.repaint();
           break;
       }
     }
@@ -9419,6 +9550,7 @@ export class chart_impl implements chart_api {
     this.observer = null;
     this.detach_gestures = null;
     this.sync_gesture_input = null;
+    this.gesture_key = null;
     this.plugin_resize_observer = null;
     for (const series of this.series_by_id.values()) series.mark_removed();
     this.series_by_id.clear();

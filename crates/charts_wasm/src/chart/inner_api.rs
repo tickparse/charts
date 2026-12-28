@@ -2564,6 +2564,15 @@ impl ChartInner {
         )
         .unwrap_or_else(|_| "[]".to_string())
     }
+    pub fn paste_drawings_keeping_panes(&mut self, payload: &str) -> String {
+        serde_json::to_string(
+            &self
+                .engine
+                .paste_drawings_keeping_panes(payload)
+                .unwrap_or_default(),
+        )
+        .unwrap_or_else(|_| "[]".to_string())
+    }
     pub fn clone_drawing(&mut self, id: u32, logical_offset: f64, price_offset: f64) -> u32 {
         self.engine
             .clone_drawing(id, logical_offset, price_offset)

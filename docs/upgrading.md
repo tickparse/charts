@@ -194,14 +194,25 @@ The component classes changed as well, for example `button` and `button-*` becam
 
 ## Keyboard
 
-In a split grid (`create_chart_grid`), Ctrl+V now splits side by side (vertical divider) and Ctrl+H
-stacks (horizontal divider). 0.1.1 did the opposite. The action ids `grid.split_horizontal` and
-`grid.split_vertical` are unchanged, so a host that wants the 0.1.1 keys back passes:
+In a split grid (`create_chart_grid`), Ctrl+V and Ctrl+H no longer split. Alt+Shift+V splits side
+by side and Alt+Shift+H stacks. Ctrl+V pastes copied drawings and Ctrl+H passes through. Grid keys
+act only while focus is inside a grid cell. The actions are now `grid.split_side_by_side` and
+`grid.split_stacked`, and `shortcuts` takes chord lists. Ctrl+V cannot be given back to a split
+because it is the paste chord; a host that wants other split keys passes:
 
 ```ts
 create_chart_grid(container, {
-  shortcuts: { "grid.split_horizontal": "ctrl+h", "grid.split_vertical": "ctrl+v" },
+  shortcuts: { "grid.split_side_by_side": ["Alt+Shift+X"], "grid.split_stacked": ["Alt+Shift+Y"] },
 });
+```
+
+`DEFAULT_SHORTCUTS`, `install_shortcuts`, `shortcut_action`, `shortcut_binding` and
+`resolved_shortcut` were removed. Configure keys on each chart instead:
+
+```ts
+chart.set_shortcut("scale.toggle_log", ["Alt+Shift+L"]); // throws shortcut_conflict on a clash
+chart.disable_shortcut("tool.fibonacci");
+chart.reset_shortcuts();
 ```
 
 ## Stricter input
