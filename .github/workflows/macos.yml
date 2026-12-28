@@ -1,0 +1,28 @@
+# Separate from ci.yml, which gates publishing: hosted macOS runners can be unavailable for hours.
+name: macOS GPUI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-gpui-macos:
+    name: Native GPUI (macos-26)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@v2
+      - name: Test native GPUI backend
+        run: cargo test -p charts_render_gpui --features gpui-backend --all-targets --locked
