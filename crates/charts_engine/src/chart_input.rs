@@ -580,6 +580,7 @@ pub(crate) struct InputController {
     kinetic_active: bool,
     keyboard_pan: Option<KeyboardPan>,
     keyboard_nudge: Option<KeyboardNudge>,
+    pub(crate) shortcuts: crate::shortcuts::ShortcutTable,
     /// Newest captured freehand sample since the last frame. Native platforms may deliver motion
     /// at device cadence (Wayland: per HID report); the stroke samples display cadence instead.
     pending_capture: Option<(f64, f64, DrawingModifiers)>,

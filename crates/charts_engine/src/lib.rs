@@ -72,9 +72,14 @@ mod replay;
 mod resampling;
 mod series_query_api;
 mod session_zones;
+mod shortcuts;
 pub use session_zones::{
     MAX_SESSION_ZONES, SessionZoneDefinition, SessionZonesConfig, SessionZonesError, format_hhmm,
     parse_hhmm,
+};
+pub use shortcuts::{
+    KeyChord, KeyInput, MAX_SHORTCUT_CHORDS, ShortcutAction, ShortcutEntry, ShortcutPlatform,
+    ShortcutScope,
 };
 #[cfg(test)]
 mod tests;
@@ -735,6 +740,8 @@ pub enum ErrorCode {
     ExtensionError,
     RendererPlatformError,
     ResourceLimit,
+    /// A shortcut chord is already bound to another action in the same scope.
+    ShortcutConflict,
 }
 
 impl ErrorCode {
@@ -751,6 +758,7 @@ impl ErrorCode {
             Self::ExtensionError => "extension_error",
             Self::RendererPlatformError => "renderer_platform_error",
             Self::ResourceLimit => "resource_limit",
+            Self::ShortcutConflict => "shortcut_conflict",
         }
     }
 }
