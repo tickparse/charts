@@ -613,6 +613,15 @@ impl Probe {
             .expect("probe host shortcuts are host actions");
         probe.fit_on_first_frame = false;
         probe.replace_source_bars(interactive_root_bars(bars));
+        // Show the engine date label on a bar three quarters through the history; a click on the
+        // chart or Escape closes it through the engine input controller.
+        if let Some(&time) = probe
+            .source_bars
+            .times
+            .get(probe.source_bars.times.len() * 3 / 4)
+        {
+            probe.engine.show_date_label(time);
+        }
         probe
     }
 

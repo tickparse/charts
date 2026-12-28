@@ -161,6 +161,7 @@
   #inspector input[type="checkbox"], #inspector input[type="radio"] { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); flex-shrink: 0; }
   #inspector .hint { flex-basis: 100%; color: var(--text-muted); font-size: 11px; line-height: 1.6; }
   #inspector input, #inspector label > span, #feature_active_count, #comparison_count { font-variant-numeric: tabular-nums; }
+  #inspector textarea { flex-basis: 100%; min-width: 0; padding: 6px 8px; font: 11px/1.4 ui-monospace, monospace; color: var(--text-primary); background: var(--input-bg); border: 1px solid var(--input-border); border-radius: var(--radius-default); resize: vertical; }
 
   #feature_lab_group { display: block !important; }
   .feature-lab-intro { margin: 0 0 16px; color: var(--text-muted); font-size: 12px; line-height: 1.6; }
@@ -783,6 +784,22 @@
       <button id="clear_drawings" type="button" title="Remove every drawing">clear all</button>
       <label title="Keep the drawing tool armed after each shape; Esc or right-click cancels only an unfinished shape"><input type="checkbox" id="keep_drawing"> keep drawing</label>
       <span class="hint">Ctrl = snap (while drawing) · Alt+click chart = fullscreen · Alt+Shift+V/H = split ↔/↕ · Shift = straighten</span>
+    </div>
+
+    <div class="group" id="date_label_group" data-panel="drawings" data-caption="Date label">
+      <h2>Date label</h2>
+      <label title="Bars before the latest bar; the engine snaps the time to that bar's period">bars back <input type="number" id="date_label_bars_back" min="0" step="1" value="10"></label>
+      <button id="date_label_show" type="button" title="Show the engine date label on the chosen bar">show</button>
+      <button id="date_label_clear" type="button" title="Close the date label">clear</button>
+      <span class="hint" id="date_label_status" role="status"></span>
+    </div>
+
+    <div class="group" id="drawings_io_group" data-panel="drawings" data-caption="Drawings document">
+      <h2>Drawings document</h2>
+      <button id="drawings_export" type="button" title="Write the active chart's drawings as a JSON document below">export drawings</button>
+      <button id="drawings_import" type="button" title="Replace the active chart's drawings with the JSON document below">import drawings</button>
+      <textarea id="drawings_document" rows="4" spellcheck="false" aria-label="Drawings document JSON"></textarea>
+      <span class="hint" id="drawings_io_status" role="status"></span>
     </div>
 
     <div class="group" id="position_tool_group" data-panel="drawings" data-caption="Position tool">
@@ -2131,6 +2148,45 @@ document.getElementById("keep_drawing").addEventListener("change", (event) => {
 });
 document.getElementById("undo_drawing_btn").addEventListener("click", () => active_chart_router.undo_drawing());
 document.getElementById("redo_drawing_btn").addEventListener("click", () => active_chart_router.redo_drawing());
+// Typed ChartError failures show their code; anything else shows its message.
+const describe_chart_error = (error) => error?.name === "ChartError"
+  ? `${error.code}: ${error.message}`
+  : (error instanceof Error ? error.message : String(error));
+const date_label_status = document.getElementById("date_label_status");
+document.getElementById("date_label_show").addEventListener("click", () => {
+  const bars_back = Math.max(0, Math.floor(Number(document.getElementById("date_label_bars_back").value) || 0));
+  try {
+    // Demo bars are hourly; the engine snaps the time to the bar whose period contains it.
+    const bar_time = active_chart().show_date_label(data_end_time() - bars_back * 3600);
+    date_label_status.textContent = bar_time === null ? "No bar at that time" : `Label on bar ${new Date(bar_time * 1000).toISOString()}`;
+  } catch (error) {
+    date_label_status.textContent = describe_chart_error(error);
+  }
+});
+document.getElementById("date_label_clear").addEventListener("click", () => {
+  active_chart().clear_date_label();
+  date_label_status.textContent = "";
+});
+const drawings_document_input = document.getElementById("drawings_document");
+const drawings_io_status = document.getElementById("drawings_io_status");
+document.getElementById("drawings_export").addEventListener("click", () => {
+  try {
+    const exported = active_chart().export_drawings();
+    drawings_document_input.value = JSON.stringify(exported, null, 2);
+    drawings_io_status.textContent = `Exported ${exported.drawings.length} drawings`;
+  } catch (error) {
+    drawings_io_status.textContent = describe_chart_error(error);
+  }
+});
+document.getElementById("drawings_import").addEventListener("click", () => {
+  try {
+    const result = active_chart().import_drawings(drawings_document_input.value);
+    drawings_io_status.textContent = `Imported ${result.drawing_ids.length} drawings`;
+  } catch (error) {
+    drawings_io_status.textContent = describe_chart_error(error);
+  }
+  sync_drawing_inputs_from_selection();
+});
 sync_drawing_tool_buttons(null);
 
 status.textContent = `1000 bars · ${chart.backend()} · dpr ${(window.devicePixelRatio || 1).toFixed(3)}`;
