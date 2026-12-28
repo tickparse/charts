@@ -290,6 +290,14 @@ if (plan && (plan.kind() === "long_position" || plan.kind() === "short_position"
 Live trading objects, previews, and intent queues are chart-local runtime state and are deliberately
 excluded from `chart.export_state()`.
 
+`chart.export_drawings()` and `chart.import_drawings(doc)` save and restore every drawing apart
+from chart state; import replaces all drawings and clears drawing undo, so restore panes and
+indicators first ([drawings documents](docs/public_api.md#drawings-documents)).
+`chart.show_date_label(time)` points a date and time label at the bar containing `time`
+([date label](docs/public_api.md#date-label-on-a-bar)). Keyboard shortcuts come from an engine
+table that `shortcuts()`, `set_shortcut`, `disable_shortcut` and `reset_shortcuts` configure
+([keyboard shortcuts](docs/public_api.md#keyboard-shortcuts)).
+
 Give the container an explicit size; the chart canvases fill it.
 
 Import the portable design system once in browser hosts:

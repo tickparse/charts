@@ -410,6 +410,8 @@ Custom series, pane/series/canvas primitives, the exported custom-series/primiti
 built-in plugin helpers, offscreen-worker charts, and split-grid helpers are
 public experimental APIs. Their current lifecycle and containment behavior is tested, but their
 exact types may change in a pre-1.0 minor release.
+Worker charts run the series `last_price_animation` pulse and the `countdown_visible` candle-close
+countdown as DOM charts do, on the worker's own frame and timer loops; `remove()` stops both.
 `create_delta_tooltip()` is intentionally unavailable on candlestick series; candles use the normal
 hover `create_tooltip()` instead. Delta Tooltip remains available on non-candlestick series such as
 area/line/bar and is composed directly into the brushable-area interaction. Brushable Area is a

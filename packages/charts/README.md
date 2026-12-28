@@ -75,6 +75,19 @@ difference they made, so a step over several edits reports each drawing once, an
 selection they change carries their cause too. A restore that keeps drawing ids into a
 fresh chart reports them as `created`. A selection you made before the step keeps `edit`.
 
+`export_drawings()` saves every drawing apart from chart state, and `import_drawings(doc)`
+replaces every drawing with a saved document and clears drawing undo. Restore panes and
+indicators first. See
+[Drawings documents](https://github.com/tickparse/charts/blob/main/docs/public_api.md#drawings-documents).
+
+## Date label and keyboard shortcuts
+
+`chart.show_date_label(time)` points a date and time label at the bar containing `time`; see
+[Date label on a bar](https://github.com/tickparse/charts/blob/main/docs/public_api.md#date-label-on-a-bar).
+Chart keys come from one shortcut table: `shortcuts()` lists the actions, and
+`set_shortcut`, `disable_shortcut`, `reset_shortcut` and `reset_shortcuts` change them; see
+[Keyboard shortcuts](https://github.com/tickparse/charts/blob/main/docs/public_api.md#keyboard-shortcuts).
+
 ## Host events
 
 Mark earnings, releases or other dated events with data you supply. Event times use UTC
