@@ -674,7 +674,7 @@ impl ScrollAnimation {
 pub struct KeyboardKineticScroll {
     pub position: f64,
     /// Position at the press (or the latest retune) and its one-step delta: the tap target.
-    pub origin: f64,
+    pub press_position: f64,
     pub step: f64,
     pub velocity: f64,
     pub impulse_velocity: f64,
@@ -812,7 +812,7 @@ impl ChartEngine {
                 animation.kick();
             }
             animation.next_impulse_ms = now_ms + KEYBOARD_KINETIC_IMPULSE_INTERVAL_MS;
-            animation.origin = animation.position;
+            animation.press_position = animation.position;
             animation.step = delta_bars;
             let position = animation.position;
             self.scroll_to_position(position);
@@ -821,7 +821,7 @@ impl ChartEngine {
         let position = self.scroll_position();
         let mut animation = KeyboardKineticScroll {
             position,
-            origin: position,
+            press_position: position,
             step: delta_bars,
             velocity: 0.0,
             impulse_velocity,
@@ -840,9 +840,9 @@ impl ChartEngine {
         let Some(animation) = self.keyboard_scroll_animation.take() else {
             return;
         };
-        let travelled = (animation.position - animation.origin) * animation.step.signum();
+        let travelled = (animation.position - animation.press_position) * animation.step.signum();
         if travelled < animation.step.abs() {
-            self.scroll_to_position(animation.origin + animation.step);
+            self.scroll_to_position(animation.press_position + animation.step);
         }
     }
 
