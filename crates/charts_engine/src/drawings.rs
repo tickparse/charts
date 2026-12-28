@@ -3108,6 +3108,8 @@ impl ChartEngine {
         }
         if self.drawing_interval != interval {
             self.drawing_interval = interval;
+            // A new interval shows other bars, so the date label closes.
+            self.clear_date_label();
             self.invalidate_frame_drawings();
         }
     }

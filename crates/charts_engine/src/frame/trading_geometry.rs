@@ -4,19 +4,19 @@ use crate::trading::{OrderRole, OrderSide, OrderStatus, PositionSide, TradingGro
 use charts_core::style::RADIUS_DF;
 
 #[derive(Clone, Copy)]
-struct TradingChipLayout {
-    x: f64,
-    y: f64,
-    hpr: f64,
-    vpr: f64,
+pub(crate) struct TradingChipLayout {
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) hpr: f64,
+    pub(crate) vpr: f64,
 }
 
-/// Tooltip geometry from the design system, in CSS px.
+/// Tooltip geometry from the design system, in CSS px. The date label shares this chrome.
 const TOOLTIP_PAD_X: f64 = 9.0;
 const TOOLTIP_PAD_Y: f64 = 5.0;
-const TOOLTIP_GAP: f64 = 8.0;
+pub(crate) const TOOLTIP_GAP: f64 = 8.0;
 /// Half-width and height of the pointer: a 6 px square turned 45 degrees.
-const TOOLTIP_ARROW: f64 = 4.25;
+pub(crate) const TOOLTIP_ARROW: f64 = 4.25;
 const TOOLTIP_WEIGHT: u16 = 500;
 
 /// `--tooltip-bg` and `--tooltip-fg` for the painted theme.
@@ -1408,7 +1408,7 @@ impl ChartEngine {
     ) {
         let font_size = self.options.get().layout.font_size;
         let half_chip = (font_size + 5.0) / 2.0;
-        let above = layout.y - half_chip - TOOLTIP_GAP - Self::trading_tooltip_height(font_size);
+        let above = layout.y - half_chip - TOOLTIP_GAP - Self::trading_tooltip_height(font_size, 1);
         let arrow_down = above >= pane.top + 2.0;
         let y = if arrow_down {
             above
@@ -1418,13 +1418,15 @@ impl ChartEngine {
         self.push_trading_tooltip_box(out, text, TradingChipLayout { y, ..layout }, arrow_down);
     }
 
-    fn trading_tooltip_height(font_size: f64) -> f64 {
-        (font_size * 1.35).round() + TOOLTIP_PAD_Y * 2.0
+    /// Height in CSS px of a tooltip with `lines` text lines.
+    pub(crate) fn trading_tooltip_height(font_size: f64, lines: usize) -> f64 {
+        (font_size * 1.35).round() * lines.max(1) as f64 + TOOLTIP_PAD_Y * 2.0
     }
 
     /// Tooltip chrome centered on `layout.x` with its top edge at `layout.y` (CSS px). The pointer
-    /// sits on the bottom edge when `arrow_down`, otherwise on the top edge.
-    fn push_trading_tooltip_box(
+    /// sits on the bottom edge when `arrow_down`, otherwise on the top edge. Each `\n` in `text`
+    /// starts a new centered line.
+    pub(crate) fn push_trading_tooltip_box(
         &self,
         out: &mut Vec<Prim>,
         text: &str,
@@ -1438,15 +1440,15 @@ impl ChartEngine {
             vpr,
         } = layout;
         let font_size = self.options.get().layout.font_size;
-        let height = Self::trading_tooltip_height(font_size);
+        let family = &self.options.get().layout.font_family;
+        let lines = text.split('\n').count();
+        let height = Self::trading_tooltip_height(font_size, lines);
         let radius = (RADIUS_DF * hpr.min(vpr)) as f32;
-        let width = self.measure_text_run(
-            text,
-            font_size,
-            &self.options.get().layout.font_family,
-            TOOLTIP_WEIGHT,
-            false,
-        ) + TOOLTIP_PAD_X * 2.0;
+        let width = text
+            .split('\n')
+            .map(|line| self.measure_text_run(line, font_size, family, TOOLTIP_WEIGHT, false))
+            .fold(0.0_f64, f64::max)
+            + TOOLTIP_PAD_X * 2.0;
         let x = (center_x - width / 2.0).clamp(4.0, (self.pane_w - width - 4.0).max(4.0));
         let (top, bottom, text_y) = self.trading_text_box(y + height / 2.0, height, font_size, vpr);
         let left = (x * hpr).round();
@@ -1478,17 +1480,21 @@ impl ChartEngine {
             ],
             color: fill,
         });
-        out.push(Prim::Text {
-            x: ((left + right) / 2.0) as f32,
-            y: text_y as f32,
-            text: text.to_string(),
-            color: foreground,
-            size: (font_size * vpr) as f32,
-            family: self.options.get().layout.font_family.clone(),
-            align: TextAlign::Center,
-            weight: TOOLTIP_WEIGHT,
-            italic: false,
-        });
+        let line_step = ((font_size * 1.35).round() * vpr).round();
+        for (index, line) in text.split('\n').enumerate() {
+            let offset = (index as f64 - (lines - 1) as f64 / 2.0) * line_step;
+            out.push(Prim::Text {
+                x: ((left + right) / 2.0) as f32,
+                y: (text_y + offset) as f32,
+                text: line.to_string(),
+                color: foreground,
+                size: (font_size * vpr) as f32,
+                family: family.clone(),
+                align: TextAlign::Center,
+                weight: TOOLTIP_WEIGHT,
+                italic: false,
+            });
+        }
     }
 
     /// One execution mark centered on `(x_device, mark.y)`, drawn as open strokes with
@@ -1706,7 +1712,7 @@ impl ChartEngine {
                 crate::text::fills_count(self.language, fills.len())
             )
         };
-        let height = Self::trading_tooltip_height(self.options.get().layout.font_size);
+        let height = Self::trading_tooltip_height(self.options.get().layout.font_size, 1);
         let above = fills_top - TOOLTIP_GAP - height;
         let below = fills_bottom + TOOLTIP_GAP;
         let fits_above = above >= pane.top + 2.0;

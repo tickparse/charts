@@ -1635,6 +1635,11 @@ impl ChartEngine {
                 .filter(|state| state.active_id == Some(input.id))
             {
                 self.input.pointer = None;
+                // The tap that dismisses dormant tracking (within the tracking exit slop) also
+                // closes the date label; lifting the long-press finger is not a tap and keeps it.
+                if tracking.exit_on_release {
+                    self.clear_date_label();
+                }
                 if self.input.options.touch_tracking_exit_on_end || tracking.exit_on_release {
                     self.input.touch_tracking = None;
                     self.clear_pointer_hover();
@@ -1653,6 +1658,10 @@ impl ChartEngine {
         }
         let moved = press.moved
             || (x - press.start.0).abs() + (y - press.start.1).abs() >= CLICK_SLOP_MANHATTAN;
+        if !moved {
+            // A click or tap closes the date label and still does its normal job below.
+            self.clear_date_label();
+        }
         if press.double_candidate && !moved {
             // The second press opened a gesture session like any press; it closes here without
             // the release action, which the double-click replaces.
@@ -2321,6 +2330,7 @@ impl ChartEngine {
                 // `|=` evaluates every step: one Escape clears all transient state at once.
                 let mut cancelled = edit_cancelled;
                 cancelled |= self.replay_cancel_selection();
+                cancelled |= self.clear_date_label();
                 cancelled |= self.abandon_press();
                 cancelled |= self.discard_trading_interaction();
                 cancelled |= self.interrupt_drawing_tool();

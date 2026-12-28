@@ -13,6 +13,7 @@ mod axis_metrics;
 mod axis_primitives;
 mod chart_input;
 mod custom_studies;
+mod date_label;
 mod domains;
 mod drawing_contract;
 mod drawing_text_edit;
@@ -2491,6 +2492,8 @@ pub struct ChartEngine {
     /// Chart-wide drawing layer switch: while set, no drawing paints, hovers, hits, or selects.
     /// View state the host persists; never part of the drawings document, sync, or history.
     drawings_hidden: bool,
+    /// The date label a host jump shows; view state, never persisted, synced, or undone.
+    date_label: Option<date_label::DateLabel>,
     sync_events: VecDeque<ChartSyncEvent>,
     sync_revision: u64,
     sync_received: VecDeque<(String, u64)>,
@@ -2795,6 +2798,7 @@ impl ChartEngine {
             comparison_anchor: None,
             drawing_interval: None,
             drawings_hidden: false,
+            date_label: None,
             sync_events: VecDeque::new(),
             sync_revision: 0,
             sync_received: VecDeque::new(),
@@ -5661,6 +5665,7 @@ impl ChartEngine {
         }
         for id in replaced_series {
             self.restart_selection_anchor_snapshot_after_replacement(id);
+            self.date_label_after_replacement(id);
         }
         if any_timeline_rebuilt {
             self.invalidate_frame_all();
@@ -6307,6 +6312,7 @@ impl ChartEngine {
         }
         self.propagate_series_changes(&changes);
         self.restart_selection_anchor_snapshot_after_replacement(id);
+        self.date_label_after_replacement(id);
         let revision = self.bump_data_revision();
         for (sid, summary) in evictions {
             self.record_series_eviction(sid, revision, summary);
@@ -6373,6 +6379,7 @@ impl ChartEngine {
         }
         self.propagate_series_changes(&changes);
         self.restart_selection_anchor_snapshot_after_replacement(id);
+        self.date_label_after_replacement(id);
         let revision = self.bump_data_revision();
         for (sid, summary) in evictions {
             self.record_series_eviction(sid, revision, summary);
@@ -6438,6 +6445,7 @@ impl ChartEngine {
         }
         self.propagate_series_changes(&changes);
         self.restart_selection_anchor_snapshot_after_replacement(id);
+        self.date_label_after_replacement(id);
         let revision = self.bump_data_revision();
         for (sid, summary) in evictions {
             self.record_series_eviction(sid, revision, summary);
