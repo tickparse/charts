@@ -866,6 +866,8 @@ test("a host and the grid listener both hear a cell's tool changes", async ({ pa
   });
   expect(await page.evaluate(() => window.__heard)).toEqual([[], ["trend_line"]]);
   expect(await armed_buttons(page)).toEqual(["trend_line"]);
+  // The chart-level setter was removed in 0.2.0; only the grid keeps set_drawing_tool_listener.
+  expect(await page.evaluate(() => "set_drawing_tool_listener" in window.__grid.cells()[0].chart)).toBe(false);
 
   // The inactive cell still reports to its host but leaves the workspace toolbar alone.
   await page.evaluate(() => window.__grid.cells()[0].chart.set_drawing_tool("rectangle"));

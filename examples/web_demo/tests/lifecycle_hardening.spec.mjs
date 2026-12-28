@@ -56,6 +56,63 @@ test("retained chart disposal is idempotent and destroys every extension", async
   expect(result.loss_count).toBe(0);
 });
 
+test("0.2.0 calls throw disposed after remove, and repeated create and remove leaves nothing behind", async ({ page }) => {
+  await page.goto("/?backend=canvas2d");
+  await wait_for_chart(page);
+  const result = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const canvases = () => document.querySelectorAll("canvas").length;
+    const before = canvases();
+    const memory = [];
+    for (let round = 0; round < 6; round += 1) {
+      const host = document.createElement("div");
+      host.style.cssText = "width:400px;height:300px";
+      document.body.append(host);
+      const chart = await create_chart(host, { backend: "canvas2d", autoSize: false });
+      const series = chart.add_series("candlestick");
+      series.set_data(Array.from({ length: 200 }, (_, i) =>
+        ({ time: 1_700_000_000 + i * 60, open: 10, high: 12, low: 9, close: 11 })));
+      chart.add_indicator(series, "rsi");
+      chart.add_drawing("trend_line", [{ logical: 2, price: 10 }, { logical: 8, price: 11 }]);
+      chart.show_date_label(1_700_000_000 + 600);
+      chart.subscribe_drawing_tool_change(() => {});
+      memory.push(chart.frame_stats().memory_bytes);
+      chart.remove();
+      host.remove();
+    }
+    const host = document.createElement("div");
+    document.body.append(host);
+    const chart = await create_chart(host, { backend: "canvas2d", autoSize: false });
+    const document_before = chart.export_drawings();
+    chart.remove();
+    host.remove();
+    const code = (run) => {
+      try { run(); return "accepted"; } catch (error) { return error.code; }
+    };
+    const calls = {
+      export_drawings: () => chart.export_drawings(),
+      import_drawings: () => chart.import_drawings(document_before),
+      show_date_label: () => chart.show_date_label(1_700_000_000),
+      clear_date_label: () => chart.clear_date_label(),
+      subscribe_drawing_tool_change: () => chart.subscribe_drawing_tool_change(() => {}),
+      set_drawing_tool: () => chart.set_drawing_tool("trend_line"),
+      add_series: () => chart.add_series("line", { pane: 0 }),
+      add_pane: () => chart.add_pane(),
+      replay_select_start: () => chart.replay_select_start(),
+      export_state: () => chart.export_state(),
+    };
+    return {
+      codes: Object.fromEntries(Object.entries(calls).map(([name, run]) => [name, code(run)])),
+      memory,
+      leftover_canvases: canvases() - before,
+    };
+  });
+  expect(Object.values(result.codes)).toEqual(Array(10).fill("disposed"));
+  // WASM memory stays at the size the first chart reached; nothing grows per create and remove.
+  expect(new Set(result.memory.slice(1)).size).toBe(1);
+  expect(result.leftover_canvases).toBe(0);
+});
+
 test("ingestion exposes structured repair and impossible-OHLC diagnostics", async ({ page }) => {
   await page.goto("/?backend=canvas2d");
   await wait_for_chart(page);

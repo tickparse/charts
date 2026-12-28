@@ -7863,6 +7863,7 @@ export class chart_impl implements chart_api {
   }
 
   subscribe_drawing_tool_change(handler: drawing_tool_change_handler): void {
+    void this.wasm;
     this.tool_change_subs.add(handler);
   }
 

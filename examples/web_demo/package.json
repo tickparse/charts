@@ -6,7 +6,8 @@
     "build:g1-reference": "esbuild g1_recharts_reference.tsx --bundle --format=esm --jsx=automatic --outfile=dist/g1_recharts_reference.js",
     "build:echarts-reference": "bun build_echarts_reference.mjs",
     "test:browser": "playwright test",
-    "test:gpui-webgpu": "bun run build && bun run_gpui_webgpu_matrix.mjs"
+    "test:gpui-webgpu": "bun run build && bun run_gpui_webgpu_matrix.mjs",
+    "test:edge-webgpu": "playwright test --config playwright.edge.config.mjs"
   },
   "devDependencies": {
     "@hugeicons/core-free-icons": "^4.3.5",
