@@ -316,8 +316,9 @@ latest mode exposes only the most recently recorded visible-frame value and may 
 the series is not rendered.
 
 The declaration manifest at `packages/charts/api/public_api_v1.json` records every supported
-declaration file. CI runs `npm run check:api`; after deliberate review, update it with
-`npm run update:api`.
+declaration file. CI runs `bun run check:api`; after deliberate review, update it with
+`bun run update:api`. The same check compares public names and members with
+`packages/charts/api/release_baseline.json` (see [versioning.md](versioning.md#the-api-check)).
 
 Grid lines are engine-owned and default to visible dashed lines. Demo hosts may hide grid
 visibility without replacing the canonical grid style/color; that presentation choice is not a
@@ -580,19 +581,10 @@ host can offer to recreate them as scripts.
 
 ## Version policy
 
-`@tickparse/charts` starts at `0.1.0` and follows strict SemVer while below 1.0 (versions are never
-bumped automatically per commit):
-
-- patch (`0.1.0` -> `0.1.1`): compatible correctness, security, performance, documentation, and
-  small incremental fixes/updates;
-- minor (`0.1.x` -> `0.2.0`): major milestones, additive stable API milestones, or pre-1.0 breaking
-  changes;
-- major (including the eventual 1.0 boundary): post-1.0 removal/rename/signature change to stable
-  API, incompatible stable behavior, or ending a documented persistence compatibility window.
-
-Adding a drawing/series kind is normally a minor package feature, but changing the meaning of an
-existing kind is incompatible. Adding a new persistence schema does not invalidate V1; removing V1
-support follows the separately documented persistence window and is a major compatibility event.
+`@tickparse/charts` follows SemVer. Before 1.0.0 a breaking change needs a minor bump; from 1.0.0 a
+major bump. Saved-data `schema_version` numbers are separate from the package version. The full
+rules, what counts as breaking, the release steps and the limits of `bun run check:api` are in
+[versioning.md](versioning.md).
 
 ## Rust distribution
 

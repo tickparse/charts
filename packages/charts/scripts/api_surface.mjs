@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { check_compatibility, extract_surface, format_baseline } from "./api_compat.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const dist = join(root, "dist");
@@ -32,11 +33,32 @@ const files = walk(dist)
   });
 const snapshot = `${JSON.stringify({ schema: 1, files }, null, 2)}\n`;
 
-if (process.argv.includes("--update")) {
+const baseline_path = join(root, "api", "release_baseline.json");
+const version = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
+const read_dist = (path) => {
+  const file = join(dist, path);
+  return existsSync(file) ? readFileSync(file, "utf8") : undefined;
+};
+
+if (process.argv.includes("--release-baseline")) {
+  writeFileSync(baseline_path, format_baseline(version, extract_surface(read_dist)));
+  console.log(`updated ${baseline_path} for released version ${version}`);
+} else if (process.argv.includes("--update")) {
   writeFileSync(snapshot_path, snapshot);
   console.log(`updated ${snapshot_path}`);
 } else {
   assert.equal(readFileSync(snapshot_path, "utf8").replaceAll("\r\n", "\n"), snapshot,
     "public TypeScript declarations changed; review them, then run npm run update:api");
   console.log(`public API snapshot OK (${files.length} declaration files)`);
+
+  const baseline = JSON.parse(readFileSync(baseline_path, "utf8"));
+  const result = check_compatibility(baseline, extract_surface(read_dist), version);
+  if (result.removed.length > 0) {
+    console.log(`removed since ${baseline.version}:\n${result.removed.map((item) => `  ${item}`).join("\n")}`);
+  }
+  if (!result.ok) {
+    console.error(`release version check failed: ${result.message} (see docs/versioning.md)`);
+    process.exit(1);
+  }
+  console.log(`release version check OK: ${result.message}`);
 }

@@ -71,8 +71,9 @@
   "scripts": {
     "typecheck": "tsc --noEmit && tsc --noEmit -p type_tests",
     "check:namespace": "bun scripts/namespace_guard.mjs",
-    "check:api": "bun scripts/api_surface.mjs",
+    "check:api": "bun scripts/api_compat_test.mjs && bun scripts/api_surface.mjs",
     "update:api": "bun scripts/api_surface.mjs --update",
+    "update:api-baseline": "bun scripts/api_surface.mjs --release-baseline",
     "check:release-gates": "bun scripts/release_gate_guard.mjs",
     "clean": "bun -e \"const fs=require('fs');fs.rmSync('dist',{recursive:true,force:true});fs.rmSync('pkg',{recursive:true,force:true});fs.rmSync('pkg_complete',{recursive:true,force:true})\"",
     "build:wasm": "bun scripts/build_wasm.mjs",

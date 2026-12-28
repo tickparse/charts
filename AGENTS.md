@@ -170,10 +170,9 @@ builds, and CI gates run on Bun 1.5; the final registry upload in `publish.yml` 
 or manual `workflow_dispatch` after CI passes on that commit) to preserve npm OIDC trusted
 publishing and cryptographic provenance.
 
-`@tickparse/charts` follows strict SemVer starting from `0.1.0`:
-- Bump patch versions (`0.1.0` -> `0.1.1`) for fixes and small incremental updates.
-- Bump minor versions (`0.1.x` -> `0.2.0`) only for major milestones or breaking changes.
-- Never bump the version automatically per commit; only bump `packages/charts/package.json`
-  deliberately when cutting a release.
+`@tickparse/charts` follows SemVer. Before 1.0.0, a breaking change needs a minor bump and fixes a
+patch bump. Choose the version from the actual changes since the last release, never per commit, and
+stop if a requested number breaks the rules. [docs/versioning.md](docs/versioning.md) holds the full
+rules, the saved-data versions and the release steps.
 
 Do not stop at a plan when implementation is authorized and safe. Do not claim completion while a required check is failing.

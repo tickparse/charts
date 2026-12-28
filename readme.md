@@ -74,9 +74,9 @@ standard build throws an `ChartError` with code `complete_build_required` that n
 `/complete` entry. Use one build per page, because each build loads its own WebAssembly module.
 
 Releases are published to npm with provenance from `publish.yml` via a matching `v<version>` tag or
-manual `workflow_dispatch` once `CI` passes. Versions follow strict SemVer starting from
-`0.1.0` (`0.1.0` -> `0.1.1` for fixes and small updates; `0.2.0` only for major milestones or breaking
-changes) and are never bumped automatically per commit.
+manual `workflow_dispatch` once `CI` passes. Versions follow SemVer: before 1.0.0 a breaking change
+raises the minor version (`0.1.x` -> `0.2.0`). See [docs/versioning.md](docs/versioning.md) for the
+full rules.
 
 Create a chart with the asynchronous camel-case API:
 

@@ -1,7 +1,7 @@
 # Changelog
 
-Changes to `@tickparse/charts`. Versions follow the policy in
-[`docs/public_api.md`](../../docs/public_api.md#version-policy).
+Changes to `@tickparse/charts`. Versions follow the rules in
+[`docs/versioning.md`](../../docs/versioning.md).
 
 ## Unreleased
 
@@ -136,6 +136,9 @@ are now read at the slot where they are drawn.
   saying the size limit was reached, instead of `invalid_data` "no drawings could be copied".
 - `show_date_label(time)` points a date and time label at the bar whose period contains `time` and
   returns that bar's time, or `null`. `clear_date_label()` closes it. Screen readers announce it.
+- `bun run check:api` compares public names and members with the last release and fails when one
+  is removed without the version bump that [`docs/versioning.md`](../../docs/versioning.md)
+  requires.
 
 ### Fixed
 
