@@ -36,7 +36,7 @@ use charts_render::draw_list::{IRect, LineStyle, Prim, TextAlign};
 use charts_render_gpui::{
     GpuiChartRenderer, GpuiFrameMetrics, PreparedChartFrame,
     backend::measure_text,
-    input::{GpuiChartInput, cursor_style, install_text_metrics},
+    input::{GpuiChartInput, apply_clipboard_event, cursor_style, install_text_metrics},
 };
 use gpui::{
     AnyElement, App, Bounds, Context, CursorStyle, Entity, FocusHandle, Focusable, KeyDownEvent,
@@ -468,6 +468,20 @@ struct NativeFixtures {
     vertical_line: bool,
 }
 
+/// Host actions the interactive demo performs: drawings clipboard and workspace splits.
+const PROBE_HOST_SHORTCUTS: [&str; 4] = [
+    "drawing.copy",
+    "drawing.paste",
+    "grid.split_side_by_side",
+    "grid.split_stacked",
+];
+
+/// A chart cell asks its workspace to split it (the engine's `grid.split_*` host actions).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct SplitRequest(SplitDirection);
+
+impl gpui::EventEmitter<SplitRequest> for Probe {}
+
 /// The probe's chart state: an engine, the adapter, and the last built frame.
 struct Probe {
     engine: ChartEngine,
@@ -497,6 +511,10 @@ struct Probe {
     volume_profile: Option<(u32, SeriesId)>,
     legend: String,
     click_status: String,
+    /// Drained clipboard requests, performed with the GPUI context after input.
+    clipboard_effects: Vec<ChartInputEvent>,
+    /// A workspace split the engine's grid host action asked for, emitted to the workspace.
+    split_request: Option<SplitDirection>,
     bars: usize,
     painted: u64,
     frame_budget: Option<u64>,
@@ -565,6 +583,8 @@ impl Probe {
             volume_profile: None,
             legend: "O —  H —  L —  C —".to_string(),
             click_status: "ready".to_string(),
+            clipboard_effects: Vec::new(),
+            split_request: None,
             bars,
             painted: 0,
             frame_budget,
@@ -587,6 +607,10 @@ impl Probe {
             .expect("interactive demo grid visibility patch is valid");
         probe.engine.series[0].price_lines.clear();
         probe.engine.clear_drawings();
+        probe
+            .engine
+            .set_host_shortcuts(&PROBE_HOST_SHORTCUTS)
+            .expect("probe host shortcuts are host actions");
         probe.fit_on_first_frame = false;
         probe.replace_source_bars(interactive_root_bars(bars));
         probe
@@ -1317,11 +1341,24 @@ impl Probe {
                 ChartInputEvent::ReplayChanged => {
                     format!("replay {:?}", self.engine.replay_state().phase)
                 }
-                ChartInputEvent::DrawingsCopied(payload) => {
-                    format!("drawings copied ({} bytes)", payload.len())
+                ChartInputEvent::DrawingsCopied(ref payload) => {
+                    let status = format!("drawings copied ({} bytes)", payload.len());
+                    self.clipboard_effects.push(event);
+                    status
                 }
-                ChartInputEvent::PasteRequested => "paste requested".into(),
-                ChartInputEvent::ShortcutAction(id) => format!("shortcut {id}"),
+                ChartInputEvent::PasteRequested => {
+                    self.clipboard_effects.push(event);
+                    "paste requested".into()
+                }
+                ChartInputEvent::ShortcutAction(id) => {
+                    // Keys name the divider drawn; `SplitDirection` names how charts are arranged.
+                    self.split_request = match id {
+                        "grid.split_side_by_side" => Some(SplitDirection::Horizontal),
+                        "grid.split_stacked" => Some(SplitDirection::Vertical),
+                        _ => self.split_request,
+                    };
+                    format!("shortcut {id}")
+                }
                 ChartInputEvent::DrawingsCopyFailed(error) => {
                     format!("drawings copy failed: {}", error.message())
                 }
@@ -1335,6 +1372,17 @@ impl Probe {
 
     fn after_input(&mut self, cx: &mut Context<Self>) {
         self.consume_input_events();
+        let mut pasted = false;
+        for effect in std::mem::take(&mut self.clipboard_effects) {
+            pasted |= apply_clipboard_event(&mut self.engine, &effect, cx).is_some();
+        }
+        if pasted {
+            // The paste queued its own events; show them this frame.
+            self.consume_input_events();
+        }
+        if let Some(direction) = self.split_request.take() {
+            cx.emit(SplitRequest(direction));
+        }
         for request in self.engine.take_alert_create_requests() {
             self.click_status = format!(
                 "action requested: pane {} price {}",
@@ -1715,6 +1763,24 @@ enum DemoAction {
 struct DemoCell {
     id: u64,
     chart: Entity<Probe>,
+    _split_requests: Subscription,
+}
+
+impl DemoCell {
+    /// A workspace cell whose engine grid shortcuts split it in place.
+    fn new(id: u64, chart: Entity<Probe>, cx: &mut Context<InteractiveDemo>) -> Self {
+        let split_requests = cx.subscribe(&chart, move |demo, _, request, cx| {
+            let SplitRequest(direction) = *request;
+            demo.active = id;
+            demo.split(direction, false, cx);
+            cx.notify();
+        });
+        Self {
+            id,
+            chart,
+            _split_requests: split_requests,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -1758,7 +1824,7 @@ impl InteractiveDemo {
         let root_observer = cx.observe(&chart, |_, _, cx| cx.notify());
         Self {
             workspace: Workspace::new(),
-            cells: vec![DemoCell { id: 1, chart }],
+            cells: vec![DemoCell::new(1, chart, cx)],
             active: 1,
             maximized: None,
             swallow_mouse_up: false,
@@ -1844,7 +1910,8 @@ impl InteractiveDemo {
                     probe.focus_handle = Some(cx.focus_handle());
                     probe
                 });
-                self.cells.push(DemoCell { id, chart });
+                let cell = DemoCell::new(id, chart, cx);
+                self.cells.push(cell);
                 if activate_new {
                     self.active = id;
                 }
@@ -1892,21 +1959,6 @@ impl InteractiveDemo {
                 window.focus_next(cx);
             }
             cx.stop_propagation();
-            return;
-        }
-        if !(modifiers.control || modifiers.platform) || modifiers.shift || modifiers.alt {
-            return;
-        }
-        let direction = match event.keystroke.key.as_str() {
-            // Keys name the divider drawn; `SplitDirection` names how the charts are arranged.
-            "h" => Some(SplitDirection::Vertical),
-            "v" => Some(SplitDirection::Horizontal),
-            _ => None,
-        };
-        if let Some(direction) = direction {
-            self.split(direction, false, cx);
-            cx.stop_propagation();
-            cx.notify();
         }
     }
 
@@ -3419,6 +3471,54 @@ mod tests {
         probe.engine.input_pointer_down(pointer(x, y), 1);
         probe.engine.input_pointer_up(pointer(x, y));
         assert!(probe.engine.take_alert_create_requests().is_empty());
+    }
+
+    /// The workspace splits only on the engine's `grid.split_*` host actions (Alt+Shift+V/H), with
+    /// GPUI key-down events taking the adapter's real key path; the old Ctrl+V/H chords no longer
+    /// split.
+    #[test]
+    fn grid_split_keys_come_from_the_engine_host_actions() {
+        use charts_engine::ShortcutPlatform;
+        use charts_render_gpui::input::key_down_without_clipboard;
+        use gpui::{Keystroke, Modifiers};
+
+        let mut probe = Probe::new_interactive(32);
+        let press = |probe: &mut Probe, key: &str, alt, control| {
+            // As GPUI reports the key: the unmodified layout letter, Shift kept with Alt.
+            let event = KeyDownEvent {
+                keystroke: Keystroke {
+                    modifiers: Modifiers {
+                        control,
+                        alt,
+                        shift: alt,
+                        ..Modifiers::default()
+                    },
+                    key: key.into(),
+                    key_char: None,
+                },
+                is_held: false,
+                prefer_character_input: false,
+            };
+            let consumed =
+                key_down_without_clipboard(&mut probe.engine, &event, ShortcutPlatform::Other);
+            probe.consume_input_events();
+            (consumed, probe.split_request.take())
+        };
+        assert_eq!(
+            press(&mut probe, "v", true, false),
+            (true, Some(SplitDirection::Horizontal))
+        );
+        assert_eq!(
+            press(&mut probe, "h", true, false),
+            (true, Some(SplitDirection::Vertical))
+        );
+        assert_eq!(press(&mut probe, "h", false, true), (false, None));
+        let (_, split) = press(&mut probe, "v", false, true);
+        assert_eq!(split, None, "Ctrl+V is drawings paste, never a split");
+        assert_eq!(
+            std::mem::take(&mut probe.clipboard_effects),
+            vec![ChartInputEvent::PasteRequested]
+        );
     }
 
     #[test]

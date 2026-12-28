@@ -215,6 +215,11 @@ chart.disable_shortcut("tool.fibonacci");
 chart.reset_shortcuts();
 ```
 
+Native GPUI hosts that want drawing copy/paste or split keys enable them with
+`set_host_shortcuts`, then pass each drained input event to `input::apply_clipboard_event` and handle
+`ShortcutAction("grid.split_side_by_side" | "grid.split_stacked")` in their workspace. It returns
+the pasted drawing ids after a paste; drain input events again then to see the paste's own events.
+
 ## Stricter input
 
 - Panes. `add_series`, `add_custom_series`, `series.move_to_pane` and every `pane` option accept only

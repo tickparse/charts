@@ -9,8 +9,9 @@
 use std::time::{Duration, Instant};
 
 use charts_engine::{
-    CHART_KEY_BINDINGS, ChartCursor, ChartEngine, ChartKey, DrawingTextEditKey, InputModifiers,
-    KeyInput, PointerInput, ShortcutAction, ShortcutPlatform, WheelDeltaMode, WheelSample,
+    CHART_KEY_BINDINGS, ChartCursor, ChartEngine, ChartInputEvent, ChartKey, DrawingId,
+    DrawingTextEditKey, InputModifiers, KeyChord, KeyInput, PointerInput, ShortcutAction,
+    ShortcutPlatform, WheelDeltaMode, WheelSample,
 };
 use gpui::{
     App, Bounds, ClipboardItem, CursorStyle, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
@@ -197,17 +198,13 @@ impl GpuiChartInput {
     /// A key press while the chart has focus. An active typing session owns the keyboard first;
     /// otherwise chart key bindings apply. Returns whether the chart consumed the key.
     pub fn key_down(&self, engine: &mut ChartEngine, event: &KeyDownEvent, cx: &mut App) -> bool {
-        if engine.drawing_text_edit().is_some() {
-            if !clipboard_key(engine, event, cx) {
-                text_edit_key(engine, event);
-            }
-            return true;
-        }
-        let Some(input) = key_input(event) else {
-            return false;
-        };
-        engine.set_shortcut_platform(GPUI_SHORTCUT_PLATFORM);
-        engine.input_key_event(input, self.now_ms())
+        route_key_down(
+            engine,
+            event,
+            GPUI_SHORTCUT_PLATFORM,
+            self.now_ms(),
+            |engine, event| clipboard_key(engine, event, cx),
+        )
     }
 
     /// A key release; it ends the held pan or nudge the same key started, including a remapped key.
@@ -215,6 +212,65 @@ impl GpuiChartInput {
         let key = event.keystroke.key.as_str();
         engine.input_key_up_event(w3c_key(key), letter_code(key))
     }
+}
+
+/// [`GpuiChartInput::key_down`] with the platform and the text session's clipboard handling as
+/// parameters: the typing session takes every key first, and otherwise the press resolves through
+/// the engine's live shortcut table with `Mod` meaning the platform key of `platform`.
+fn route_key_down(
+    engine: &mut ChartEngine,
+    event: &KeyDownEvent,
+    platform: ShortcutPlatform,
+    now_ms: f64,
+    clipboard: impl FnOnce(&mut ChartEngine, &KeyDownEvent) -> bool,
+) -> bool {
+    if engine.drawing_text_edit().is_some() {
+        if !clipboard(engine, event) {
+            text_edit_key(engine, event);
+        }
+        return true;
+    }
+    let Some(input) = key_input(event) else {
+        return false;
+    };
+    engine.set_shortcut_platform(platform);
+    engine.input_key_event(input, now_ms)
+}
+
+/// Perform the GPUI clipboard side of a drained input event: copied drawings go to the system
+/// clipboard, and a paste request pastes the clipboard text through
+/// [`ChartEngine::paste_drawings_keeping_panes`] (text that is not a drawings payload pastes
+/// nothing). Hosts call this for each event from [`ChartEngine::take_input_events`]; it returns
+/// the pasted drawings when a paste happened, after which the host drains input events again to
+/// see the paste's own events this frame.
+pub fn apply_clipboard_event(
+    engine: &mut ChartEngine,
+    event: &ChartInputEvent,
+    cx: &mut App,
+) -> Option<Vec<DrawingId>> {
+    match event {
+        ChartInputEvent::DrawingsCopied(payload) => {
+            cx.write_to_clipboard(ClipboardItem::new_string(payload.to_string()));
+            None
+        }
+        ChartInputEvent::PasteRequested => {
+            let text = cx.read_from_clipboard()?.text()?;
+            engine.paste_drawings_keeping_panes(&text)
+        }
+        _ => None,
+    }
+}
+
+/// [`GpuiChartInput::key_down`] on a chosen `platform` with no clipboard, for tests that have no
+/// GPUI `App`: the press takes the adapter's real path, but a typing session's copy and paste keys
+/// edit as plain keys.
+#[doc(hidden)]
+pub fn key_down_without_clipboard(
+    engine: &mut ChartEngine,
+    event: &KeyDownEvent,
+    platform: ShortcutPlatform,
+) -> bool {
+    route_key_down(engine, event, platform, 0.0, |_, _| false)
 }
 
 /// Which key `Mod` means for GPUI hosts: the platform key is Cmd on macOS only.
@@ -243,8 +299,9 @@ const GPUI_W3C_KEYS: &[(&str, &str)] = &[
     ("space", " "),
 ];
 
-/// The engine's raw key vocabulary for a GPUI key press. GPUI reports the unmodified key, so
-/// Alt chords already name the physical key.
+/// The engine's raw key vocabulary for a GPUI key press. GPUI reports the layout's unmodified
+/// letter under Option (macOS) and Alt (Windows), so Alt+letter chords match the letter printed on
+/// the key, not the Option-composed character.
 fn key_input(event: &KeyDownEvent) -> Option<KeyInput<'_>> {
     let keystroke = &event.keystroke;
     let named = GPUI_W3C_KEYS
@@ -295,31 +352,8 @@ fn letter_code(key: &str) -> &'static str {
 pub fn chart_keystrokes_for(engine: &ChartEngine) -> Vec<Keystroke> {
     let mut keystrokes = Vec::new();
     for action in ShortcutAction::ALL {
-        for chord in engine.shortcut_chords(action) {
-            let chord = chord.on_platform(GPUI_SHORTCUT_PLATFORM);
-            let mac = GPUI_SHORTCUT_PLATFORM == ShortcutPlatform::Mac;
-            let key = GPUI_W3C_KEYS
-                .iter()
-                .find_map(|&(gpui, w3c)| (w3c == chord.key).then_some(gpui))
-                .map_or_else(|| chord.key.to_ascii_lowercase(), str::to_string);
-            // Each zoom chord is one key with or without Shift: `+`/`=` and `-`/`_`.
-            let alternate = match chord.key {
-                "+" => Some("="),
-                "-" => Some("_"),
-                _ => None,
-            };
-            for key in std::iter::once(key).chain(alternate.map(str::to_string)) {
-                let keystroke = Keystroke {
-                    modifiers: Modifiers {
-                        control: chord.control || (chord.primary && !mac),
-                        alt: chord.alt,
-                        shift: chord.shift,
-                        platform: chord.primary && mac,
-                        function: false,
-                    },
-                    key,
-                    key_char: None,
-                };
+        for &chord in engine.shortcut_chords(action) {
+            for keystroke in chord_keystrokes(chord, GPUI_SHORTCUT_PLATFORM) {
                 if !keystrokes.contains(&keystroke) {
                     keystrokes.push(keystroke);
                 }
@@ -329,6 +363,38 @@ pub fn chart_keystrokes_for(engine: &ChartEngine) -> Vec<Keystroke> {
     keystrokes
 }
 
+/// The GPUI keystrokes that press `chord` on `platform`.
+fn chord_keystrokes(chord: KeyChord, platform: ShortcutPlatform) -> Vec<Keystroke> {
+    let chord = chord.on_platform(platform);
+    let mac = platform == ShortcutPlatform::Mac;
+    let key = GPUI_W3C_KEYS
+        .iter()
+        .find_map(|&(gpui, w3c)| (w3c == chord.key).then_some(gpui))
+        .map_or_else(|| chord.key.to_ascii_lowercase(), str::to_string);
+    // Each zoom chord is one key with or without Shift: `+`/`=` and `-`/`_`.
+    let alternate = match chord.key {
+        "+" => Some("="),
+        "-" => Some("_"),
+        _ => None,
+    };
+    std::iter::once(key)
+        .chain(alternate.map(str::to_string))
+        .map(|key| Keystroke {
+            modifiers: Modifiers {
+                control: chord.control || (chord.primary && !mac),
+                alt: chord.alt,
+                shift: chord.shift,
+                platform: chord.primary && mac,
+                function: false,
+            },
+            key,
+            key_char: None,
+        })
+        .collect()
+}
+
+/// The legacy semantic key of a GPUI press; tests compare it with `CHART_KEY_BINDINGS`.
+#[cfg(test)]
 fn chart_key_down(event: &KeyDownEvent) -> Option<ChartKey> {
     match event.keystroke.key.as_str() {
         "z" if command_shortcut(event) => Some(if event.keystroke.modifiers.shift {
@@ -1179,5 +1245,271 @@ mod key_tests {
         text_edit_key(&mut chart, &key("enter", None, false));
         assert_eq!(chart.editing_drawing(), None);
         assert_eq!(chart.drawing(id).unwrap().text, "abc\nde");
+    }
+
+    const PLATFORMS: [ShortcutPlatform; 2] = [ShortcutPlatform::Other, ShortcutPlatform::Mac];
+
+    fn gpui_event(keystroke: Keystroke, prefer_character_input: bool) -> KeyDownEvent {
+        KeyDownEvent {
+            keystroke,
+            is_held: false,
+            prefer_character_input,
+        }
+    }
+
+    /// The first GPUI keystroke of a chord on `platform`, pressed through the adapter.
+    fn press_chord(chart: &mut ChartEngine, platform: ShortcutPlatform, text: &str) -> bool {
+        let chord = KeyChord::parse(text).unwrap();
+        let keystroke = chord_keystrokes(chord, platform).remove(0);
+        route_key_down(
+            chart,
+            &gpui_event(keystroke, false),
+            platform,
+            0.0,
+            |_, _| false,
+        )
+    }
+
+    fn shortcut_chart() -> ChartEngine {
+        let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+        let times: Vec<f64> = (0..60).map(|i| 1_000.0 + i as f64 * 60.0).collect();
+        let flat = vec![100.0; 60];
+        chart
+            .set_series_data(0, &times, &flat, &flat, &flat, &flat)
+            .unwrap();
+        chart.recompute_layout_with_measure(true, |_, _| 48.0, |_, _| 48.0);
+        chart.fit_content();
+        chart
+            .set_host_shortcuts(&[
+                "drawing.copy",
+                "drawing.paste",
+                "grid.split_side_by_side",
+                "grid.split_stacked",
+            ])
+            .unwrap();
+        chart
+    }
+
+    #[test]
+    fn every_engine_action_is_reachable_through_gpui_keystrokes_on_both_platforms() {
+        for platform in PLATFORMS {
+            for action in ShortcutAction::ALL {
+                for text in action.default_keys() {
+                    let chord = KeyChord::parse(text).unwrap();
+                    let keystrokes = chord_keystrokes(chord, platform);
+                    assert!(!keystrokes.is_empty(), "{text}");
+                    for keystroke in keystrokes {
+                        let event = gpui_event(keystroke.clone(), false);
+                        let input = key_input(&event)
+                            .unwrap_or_else(|| panic!("{text} {keystroke:?} {platform:?}"));
+                        assert_eq!(
+                            KeyChord::from_input(&input, platform),
+                            Some(chord.on_platform(platform)),
+                            "{} {text} {keystroke:?} {platform:?}",
+                            action.id()
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn gpui_key_down_runs_tools_toggles_hide_and_host_actions_on_both_platforms() {
+        use ChartInputEvent as E;
+        for platform in PLATFORMS {
+            let mut chart = shortcut_chart();
+            assert!(press_chord(&mut chart, platform, "Alt+F"), "{platform:?}");
+            assert_eq!(
+                chart.active_drawing_tool(),
+                Some(DrawingKind::FibonacciRetracement)
+            );
+            assert!(press_chord(&mut chart, platform, "Alt+Shift+R"));
+            assert_eq!(chart.active_drawing_tool(), Some(DrawingKind::Rectangle));
+            // Control+Option+H on Mac, Ctrl+Alt+H elsewhere.
+            assert!(press_chord(&mut chart, platform, "Ctrl+Alt+H"));
+            assert!(chart.drawings_hidden(), "{platform:?}");
+            chart.take_input_events();
+            assert!(press_chord(&mut chart, platform, "Alt+Shift+V"));
+            assert!(press_chord(&mut chart, platform, "Alt+Shift+H"));
+            assert!(press_chord(&mut chart, platform, "Mod+V"));
+            assert_eq!(
+                chart.take_input_events(),
+                vec![
+                    E::ShortcutAction("grid.split_side_by_side"),
+                    E::ShortcutAction("grid.split_stacked"),
+                    E::PasteRequested
+                ],
+                "{platform:?}"
+            );
+        }
+    }
+
+    /// Option+F as pinned GPUI's macOS `parse_keystroke` delivers it: the unmodified key "f", alt
+    /// set, the Option-composed "ƒ" only in `key_char`, and `prefer_character_input` always false.
+    #[test]
+    fn mac_option_f_as_gpui_delivers_it_arms_the_fibonacci_tool() {
+        let mut chart = shortcut_chart();
+        let event = gpui_event(
+            Keystroke {
+                modifiers: Modifiers {
+                    alt: true,
+                    ..Modifiers::default()
+                },
+                key: "f".into(),
+                key_char: Some("ƒ".into()),
+            },
+            false,
+        );
+        assert!(route_key_down(
+            &mut chart,
+            &event,
+            ShortcutPlatform::Mac,
+            0.0,
+            |_, _| false
+        ));
+        assert_eq!(
+            chart.active_drawing_tool(),
+            Some(DrawingKind::FibonacciRetracement)
+        );
+    }
+
+    #[test]
+    fn mod_means_cmd_only_on_mac() {
+        let key = |control: bool, platform: bool| {
+            gpui_event(
+                Keystroke {
+                    key: "v".into(),
+                    modifiers: Modifiers {
+                        control,
+                        platform,
+                        ..Modifiers::default()
+                    },
+                    key_char: None,
+                },
+                false,
+            )
+        };
+        let mut chart = shortcut_chart();
+        let mac = ShortcutPlatform::Mac;
+        let other = ShortcutPlatform::Other;
+        assert!(!route_key_down(
+            &mut chart,
+            &key(true, false),
+            mac,
+            0.0,
+            |_, _| false
+        ));
+        assert!(!route_key_down(
+            &mut chart,
+            &key(false, true),
+            other,
+            0.0,
+            |_, _| false
+        ));
+        assert!(chart.take_input_events().is_empty());
+        assert!(route_key_down(
+            &mut chart,
+            &key(false, true),
+            mac,
+            0.0,
+            |_, _| false
+        ));
+        assert!(route_key_down(
+            &mut chart,
+            &key(true, false),
+            other,
+            0.0,
+            |_, _| false
+        ));
+        assert_eq!(
+            chart.take_input_events(),
+            vec![ChartInputEvent::PasteRequested; 2]
+        );
+    }
+
+    #[test]
+    fn altgr_character_input_never_runs_ctrl_alt_chords() {
+        let key = |prefer_character_input| {
+            gpui_event(
+                Keystroke {
+                    key: "h".into(),
+                    modifiers: Modifiers {
+                        control: true,
+                        alt: true,
+                        ..Modifiers::default()
+                    },
+                    key_char: Some("\u{127}".into()),
+                },
+                prefer_character_input,
+            )
+        };
+        let other = ShortcutPlatform::Other;
+        let mut chart = shortcut_chart();
+        assert!(!route_key_down(
+            &mut chart,
+            &key(true),
+            other,
+            0.0,
+            |_, _| false
+        ));
+        assert!(!chart.drawings_hidden(), "AltGr+H types a character");
+        assert!(route_key_down(
+            &mut chart,
+            &key(false),
+            other,
+            0.0,
+            |_, _| false
+        ));
+        assert!(chart.drawings_hidden(), "a real Ctrl+Alt+H hides drawings");
+    }
+
+    #[test]
+    fn the_text_session_keeps_chart_and_host_keys() {
+        let other = ShortcutPlatform::Other;
+        let mut chart = shortcut_chart();
+        let id = chart
+            .add_drawing(
+                DrawingKind::Text,
+                0,
+                vec![DrawingPoint {
+                    logical: 10.0,
+                    price: 100.0,
+                }],
+                Some(r#"{"text":"note"}"#),
+            )
+            .unwrap();
+        assert!(chart.begin_drawing_text_edit(id, true));
+        chart.take_input_events();
+        for text in ["Alt+F", "Alt+Shift+V", "Ctrl+Alt+H", "Alt+L", "Delete"] {
+            assert!(press_chord(&mut chart, other, text), "{text}");
+        }
+        assert_eq!(chart.active_drawing_tool(), None);
+        assert!(!chart.drawings_hidden());
+        assert!(chart.drawing(id).is_some());
+        assert!(chart.drawing_text_edit().is_some());
+        let mut asked = false;
+        let paste = chord_keystrokes(KeyChord::parse("Mod+V").unwrap(), other).remove(0);
+        assert!(route_key_down(
+            &mut chart,
+            &gpui_event(paste, false),
+            other,
+            0.0,
+            |_, _| {
+                asked = true;
+                true
+            }
+        ));
+        assert!(asked, "Mod+V pastes text into the session");
+        assert!(
+            !chart.take_input_events().iter().any(|event| matches!(
+                event,
+                ChartInputEvent::ShortcutAction(_)
+                    | ChartInputEvent::PasteRequested
+                    | ChartInputEvent::DrawingsHiddenChanged(_)
+                    | ChartInputEvent::PriceScaleChanged
+            )),
+            "no chart or host shortcut ran while typing"
+        );
     }
 }

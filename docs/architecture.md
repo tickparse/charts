@@ -1222,6 +1222,18 @@ back through `paste_drawings_keeping_panes`. Keys that toggle hide-all or the pr
 The browser DOM chart enables `drawing.copy` and `drawing.paste` itself because it owns clipboard
 access: copy writes `navigator.clipboard.writeText` and keeps an in-memory copy, and paste reads the
 clipboard with the in-memory copy as fallback. Worker charts have no clipboard and leave both off.
+GPUI hosts enable the host actions they perform. `GpuiChartInput::key_down` gives the typing session
+every key first, then resolves the press through the live table. GPUI reports the layout's unmodified letter under
+Option on macOS and under Alt on Windows (it has no physical code), so Alt+L is `l`, not `¬`. Alt
+chords therefore match the layout letter rather than the key position the browser's `code` gives
+(AZERTY's physical Q is Alt+A in GPUI); macOS non-Latin layouts report the Latin command layout. AltGr text
+(Ctrl+Alt marked `prefer_character_input`) never runs a Ctrl+Alt chord. The adapter's
+`input::apply_clipboard_event` performs `DrawingsCopied` and `PasteRequested` with GPUI's
+`write_to_clipboard` and `read_from_clipboard` (pasting through `paste_drawings_keeping_panes`); the
+host calls it for each drained event because the adapter's key path has no clipboard of its own. It
+returns the pasted drawing ids, and the host drains input events again after a paste. The
+GPUI probe workspace splits on the `ShortcutAction` events of `grid.split_side_by_side` and
+`grid.split_stacked` and has no split keys of its own.
 The accessibility layer forwards every key it does not handle to the same engine key path, so a
 keyboard user focused on the layer gets every chart shortcut.
 `CHART_KEY_BINDINGS` lists the factory chords expressible as a `ChartKey` on Windows/Linux, and a test
