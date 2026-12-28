@@ -5958,6 +5958,25 @@ impl Chart {
         self.inner.borrow_mut().clear_crosshair_position();
     }
 
+    /// Show the engine date label on the main series bar whose period contains `time` (UTC
+    /// seconds). Returns that bar's time, or `undefined` when no bar qualifies. Does not scroll;
+    /// call `render()` after.
+    pub fn show_date_label(&mut self, time: f64) -> Option<f64> {
+        self.inner
+            .borrow_mut()
+            .engine
+            .show_date_label(time)
+            .map(|time| time as f64)
+    }
+    /// Remove the date label. Returns whether one was showing.
+    pub fn clear_date_label(&mut self) -> bool {
+        self.inner.borrow_mut().engine.clear_date_label()
+    }
+    /// The date label's screen-reader text, or `undefined` while none is visible.
+    pub fn date_label_text(&self) -> Option<String> {
+        self.inner.borrow().engine.date_label_text()
+    }
+
     pub fn crosshair_sync_json(&self) -> String {
         serde_json::to_string(&self.inner.borrow().crosshair_sync_position())
             .unwrap_or_else(|_| "null".to_string())

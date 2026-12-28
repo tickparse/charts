@@ -5359,6 +5359,25 @@ export interface chart_api {
   set_crosshair_position(price: number, time: time, series: series_api): void;
   /** Clear the crosshair position within the chart (reference `IChartApi.clearCrosshairPosition`). */
   clear_crosshair_position(): void;
+  /**
+   * Point a small label at the main price series bar whose period contains `time`, with the date
+   * on line one and the time on line two ("Sun 01 Feb '26" / "17:00"); daily and longer bars show
+   * only the date. `time` accepts the same forms as data times. A time in a gap between bars
+   * labels the nearest bar. Returns the labelled bar's time in UTC seconds, or `null` (and shows
+   * nothing) before the first bar, after the newest bar's period, or for a time past the replay
+   * clock. The call does not scroll the chart; the label hides while its bar is off screen.
+   *
+   * The label closes on a click or tap on the chart (the click still does its normal job), on
+   * Escape, and when the interval or symbol changes; a new call replaces it. It is never saved in
+   * chart state, drawings or undo. It uses the chart's time zone, language and 12/24-hour
+   * setting; a custom `time_formatter` does not change it. The text is announced to screen
+   * readers while accessibility is enabled.
+   *
+   * @throws {ChartError} `invalid_options` when `time` is not a valid time.
+   */
+  show_date_label(time: time): number | null;
+  /** Close the date label shown by `show_date_label`. Does nothing when none is showing. */
+  clear_date_label(): void;
   /** Read the semantic crosshair state for linked-chart coordinators. */
   crosshair_sync_position(): crosshair_sync_position | null;
   /** Apply a coordinator-provided crosshair without generating local pointer input. */

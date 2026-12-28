@@ -134,6 +134,8 @@ are now read at the slot where they are drawn.
   with a message that points to `paste_drawings`.
 - `copy_drawings` above the 64 KiB clipboard limit now throws `resource_limit` with a message
   saying the size limit was reached, instead of `invalid_data` "no drawings could be copied".
+- `show_date_label(time)` points a date and time label at the bar whose period contains `time` and
+  returns that bar's time, or `null`. `clear_date_label()` closes it. Screen readers announce it.
 
 ### Fixed
 

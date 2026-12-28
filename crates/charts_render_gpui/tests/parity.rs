@@ -1627,6 +1627,47 @@ fn a_real_engine_frame_has_draw_call_identical_quads_on_both_backends() {
 }
 
 #[test]
+fn date_label_reaches_canvas_and_gpui_as_the_same_text_runs() {
+    // Bar 90 of the fixture opens at 2020-09-13 13:56:40 UTC; minute bars show date and time.
+    let bar = 1_600_000_000 + 90 * 60;
+    for dpr in [1.0f64, 2.0] {
+        let mut engine = real_engine_frame(dpr);
+        assert_eq!(engine.show_date_label(bar as f64 + 30.0), Some(bar));
+        let frame = engine.build_frame();
+        let main = &frame.panes[0].main;
+        let canvas = canvas_rects(main, &frame.panes[0].points);
+        let (plan, metrics) = gpui_plan(main, &frame.panes[0].points);
+        assert_eq!(metrics.dropped_prims, 0, "DPR {dpr}: a primitive dropped");
+        let gpui_texts: Vec<&str> = plan
+            .ops
+            .iter()
+            .filter_map(|op| match op {
+                SceneOp::Text(run) => Some(run.text.as_str()),
+                _ => None,
+            })
+            .collect();
+        let canvas_texts: Vec<&str> = canvas.text_runs.iter().map(|run| run.0.as_str()).collect();
+        assert_eq!(gpui_texts, canvas_texts, "DPR {dpr}: text streams diverged");
+        for line in ["Sun 13 Sep '20", "13:56"] {
+            assert!(
+                gpui_texts.contains(&line),
+                "DPR {dpr}: label line {line:?} missing from {gpui_texts:?}"
+            );
+        }
+        assert!(engine.clear_date_label());
+        let frame = engine.build_frame();
+        let (plan, _) = gpui_plan(&frame.panes[0].main, &frame.panes[0].points);
+        assert!(
+            !plan
+                .ops
+                .iter()
+                .any(|op| matches!(op, SceneOp::Text(run) if run.text == "Sun 13 Sep '20")),
+            "DPR {dpr}: the label must leave the frame once cleared"
+        );
+    }
+}
+
+#[test]
 fn category_column_engine_frame_has_identical_canvas_and_gpui_quads() {
     for dpr in [1.0f64, 1.5, 2.0] {
         let mut engine = ChartEngine::new(420.0, 260.0, dpr);

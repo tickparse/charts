@@ -276,6 +276,25 @@ and Home/End move it to the ends of the caret line. Typed text is limited to 256
 commit trims leading and trailing whitespace while keeping inner line breaks. Lines are 1.2em apart,
 each takes the label's horizontal alignment, and the label's box, hit area, and focus border cover
 every line.
+
+### Date label on a bar
+
+`chart.show_date_label(time)` points a small label at the main price series bar whose period
+contains `time`, with the date on line one and the time on line two ("Sun 01 Feb '26" and
+"17:00"). Daily and longer bars show only the date. `time` takes the same forms as data times, and
+an invalid time throws `ChartError("invalid_options")`. The call returns the bar's time in UTC
+seconds. It returns `null` and shows nothing before the first bar, after the newest bar's period
+ends, or for a time past the replay clock. A time in a gap between bars labels the nearest bar.
+
+The call does not scroll the chart; the label hides while its bar is off screen. It closes on a
+click or tap on the chart (the click still does its normal job), on Escape, when the drawing
+interval changes, and when the data is replaced by different bars. `chart.clear_date_label()`
+closes it, and a new call replaces it. It is never saved in chart state, drawings or undo. It uses
+the chart's time zone, language and 12/24-hour setting; a custom `time_formatter` does not change
+it. While accessibility is enabled the text is announced through the chart's live region and
+removed when the label closes. Worker charts do not have these methods. GPUI draws the label from
+the same frame but has no screen-reader announcement.
+
 Generated `wasm-bindgen` classes, methods reachable only through implementation objects, telemetry,
 benchmark counters, demo globals, fixtures, and test hooks are internal even when JavaScript can
 inspect them at runtime. `drawings_json()` is an internal inspection shape, not persistence.

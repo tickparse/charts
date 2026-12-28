@@ -208,17 +208,30 @@ function clamp(value: number, minimum: number, maximum: number): number {
 
 class LiveWriter {
   private frame: number | null = null;
+  private pending: string | null = null;
   constructor(private readonly region: () => HTMLElement | null) {}
   write(message: string): void {
     const target = this.region();
     if (target === null || message.length === 0) return;
     target.textContent = "";
     if (this.frame !== null) cancelAnimationFrame(this.frame);
+    this.pending = message;
     this.frame = requestAnimationFrame(() => {
       this.frame = null;
+      this.pending = null;
       const current = this.region();
       if (current !== null) current.textContent = message;
     });
+  }
+  /** Remove `message` if it is still queued or showing; a newer message stays. */
+  withdraw(message: string): void {
+    if (this.pending === message && this.frame !== null) {
+      cancelAnimationFrame(this.frame);
+      this.frame = null;
+      this.pending = null;
+    }
+    const target = this.region();
+    if (target !== null && target.textContent === message) target.textContent = "";
   }
   dispose(): void {
     if (this.frame !== null) cancelAnimationFrame(this.frame);
@@ -1435,6 +1448,11 @@ class AccessibilityController implements accessibility_handle {
 
   announce(message: string): void {
     this.status_writer.write(message);
+  }
+
+  /** Withdraw an announcement whose subject closed, unless a newer message replaced it. */
+  withdraw(message: string): void {
+    this.status_writer.withdraw(message);
   }
 
   /** Rebuild focus targets after host objects change, keeping the focused one. */

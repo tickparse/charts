@@ -4860,6 +4860,8 @@ export class chart_impl implements chart_api {
     tracking_exit_mode: "on_next_tap",
   };
   private accessibility_handle: accessibility_handle | null = null;
+  /** Date label text last announced, withdrawn once the engine closes or hides the label. */
+  private announced_date_label: string | null = null;
   /** DPR used by the engine/canvas, including an explicit manual-resize override. */
   private pixel_ratio = window.devicePixelRatio || 1;
   private readonly ts = new time_scale_impl(this);
@@ -5349,6 +5351,7 @@ export class chart_impl implements chart_api {
       // repaint-driving change — new series, type change, data, removal — re-syncs the loop.
       this.sync_animation();
       this.emit_drawing_changes();
+      this.sync_date_label_announcement();
     }
   }
 
@@ -9247,6 +9250,34 @@ export class chart_impl implements chart_api {
     this.wasm.clear_crosshair_position();
     this.repaint();
     this.emit_crosshair_left();
+  }
+
+  show_date_label(time: time): number | null {
+    const seconds = time_to_utc_seconds(time);
+    if (!Number.isFinite(seconds)) {
+      throw new ChartError("invalid_options", "date label time must be a finite UTC second or a valid business day");
+    }
+    const bar_time = undef_to_null(this.wasm.show_date_label(seconds));
+    this.repaint();
+    const text = this.wasm.date_label_text();
+    if (text !== undefined) {
+      this.announced_date_label = text;
+      this.accessibility_handle?.announce(text);
+    }
+    return bar_time;
+  }
+
+  clear_date_label(): void {
+    if (this.wasm.clear_date_label()) this.repaint();
+  }
+
+  /** The engine closes the label on its own (click, Escape, interval or data change, replay), so
+   * every repaint withdraws an announcement whose label is no longer visible. */
+  private sync_date_label_announcement(): void {
+    const announced = this.announced_date_label;
+    if (announced === null || this.wasm.date_label_text() !== undefined) return;
+    this.announced_date_label = null;
+    (this.accessibility_handle as { withdraw?: (message: string) => void } | null)?.withdraw?.(announced);
   }
 
   crosshair_sync_position(): crosshair_sync_position | null {
