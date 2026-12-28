@@ -542,6 +542,12 @@ mod complete {
         assert_eq!(camera_of(&chart, bars), Camera3d::default());
         assert_eq!(camera_of(&chart, scatter), Camera3d::default());
 
+        // A disabled chord neither orbits nor is consumed.
+        chart.disable_shortcut("view.move_left").unwrap();
+        assert!(!key(&mut chart, ChartKey::ArrowLeft, false));
+        assert_eq!(camera_of(&chart, bars), Camera3d::default());
+        chart.reset_shortcuts();
+
         // Escape and cancel restore the camera from before the drag.
         press_and_drag(&mut chart, start, (20.0, -20.0));
         assert_ne!(camera_of(&chart, bars), Camera3d::default());

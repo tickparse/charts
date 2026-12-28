@@ -3,6 +3,17 @@ import type { chart_impl } from "./impl.js";
 
 const MODIFIER_KEYS = new Set(["Control", "Meta", "Shift", "Alt"]);
 
+/**
+ * Whether the host is a Mac, where the engine's `Mod` shortcuts use Cmd. Works in windows and
+ * workers (`WorkerNavigator.platform`); `userAgentData` is preferred where the browser has it.
+ */
+export function is_mac_platform(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
+  const platform = nav.userAgentData?.platform ?? nav.platform ?? "";
+  return /mac|iphone|ipad/i.test(platform);
+}
+
 /** One pointer ABI shared by DOM and worker hosts: device | modifiers | options. */
 export function controller_pointer_flags(device: number, modifiers: number, options: number): number {
   return (((options & 0xffff) << 16) | ((modifiers & 0xff) << 8) | (device & 0xff)) >>> 0;
@@ -314,8 +325,8 @@ export function install_gestures(chart: chart_impl): { detach: () => void; sync:
   };
   const on_keydown = (event: KeyboardEvent) => {
     const cfg = chart.gesture_config();
-    const handled = wasm.input_key_down(event.key, modifiers(event), event.repeat,
-      event.timeStamp, chart.prefers_reduced_motion(), cfg.wheel_zoom);
+    const handled = wasm.input_key_event(event.key, event.code, modifiers(event), event.repeat,
+      event.isComposing, event.timeStamp, chart.prefers_reduced_motion(), cfg.wheel_zoom);
     // An unconsumed key can still change the chart: Escape always drops hover.
     if (!handled && !wasm.frame_pending()) return;
     if (handled && !MODIFIER_KEYS.has(event.key)) event.preventDefault();
@@ -326,7 +337,7 @@ export function install_gestures(chart: chart_impl): { detach: () => void; sync:
     if (wasm.input_animating()) ensure_input_frames();
   };
   const on_keyup = (event: KeyboardEvent) => {
-    if (!wasm.input_key_up(event.key, modifiers(event))) return;
+    if (!wasm.input_key_up_event(event.key, event.code, modifiers(event))) return;
     if (!MODIFIER_KEYS.has(event.key)) event.preventDefault();
     chart.repaint();
     chart.announce_view();

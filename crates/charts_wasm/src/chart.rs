@@ -328,6 +328,18 @@ fn chart_key_from_dom(key: &str, modifiers: InputModifiers) -> Option<charts_eng
     })
 }
 
+/// The JSON result shape of the shortcut configuration methods.
+fn shortcut_result(result: Result<(), charts_engine::ChartError>) -> String {
+    match result {
+        Ok(()) => serde_json::json!({ "ok": true }).to_string(),
+        Err(error) => serde_json::json!({
+            "ok": false,
+            "error": { "code": error.code().name(), "message": error.message() }
+        })
+        .to_string(),
+    }
+}
+
 fn broadcast_gpu_loss() {
     let generation = GPU_LOSS_GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
     notify_charts_backend_loss(generation);
@@ -5160,19 +5172,121 @@ impl Chart {
         reduced_motion: bool,
         wheel_zoom: bool,
     ) -> bool {
+        self.input_key_event(
+            key,
+            "",
+            modifier_bits,
+            repeat,
+            false,
+            timestamp_ms,
+            reduced_motion,
+            wheel_zoom,
+        )
+    }
+
+    /// Route a browser key press through the engine's live shortcut table. `code` is
+    /// `KeyboardEvent.code` (may be empty) and `composing` is `KeyboardEvent.isComposing`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn input_key_event(
+        &mut self,
+        key: &str,
+        code: &str,
+        modifier_bits: u8,
+        repeat: bool,
+        composing: bool,
+        timestamp_ms: f64,
+        reduced_motion: bool,
+        wheel_zoom: bool,
+    ) -> bool {
         let modifiers = input_modifiers_from_u8(modifier_bits);
         let mut inner = self.inner.borrow_mut();
         inner.engine.input_modifiers_changed(modifiers);
-        let Some(chart_key) = chart_key_from_dom(key, modifiers) else {
-            return matches!(key, "Control" | "Meta" | "Shift" | "Alt");
-        };
+        if matches!(key, "Control" | "Meta" | "Shift" | "Alt") {
+            return true;
+        }
         let mut options = inner.engine.interaction_options();
         options.reduced_motion = reduced_motion;
         options.wheel_zoom = wheel_zoom;
         inner.engine.set_interaction_options(options);
-        inner
+        let input = charts_engine::KeyInput {
+            key,
+            code,
+            ctrl: modifiers.control,
+            meta: modifiers.meta,
+            alt: modifiers.alt,
+            shift: modifiers.shift,
+            repeat,
+            composing,
+        };
+        inner.engine.input_key_event(input, timestamp_ms)
+    }
+
+    /// Every shortcut action as JSON `[{"id","keys","default_keys"}]`.
+    pub fn shortcuts_json(&self) -> String {
+        let entries: Vec<_> = self
+            .inner
+            .borrow()
             .engine
-            .input_key_down(chart_key, modifiers, repeat, timestamp_ms)
+            .shortcuts()
+            .into_iter()
+            .map(|entry| {
+                serde_json::json!({
+                    "id": entry.id,
+                    "keys": entry.keys,
+                    "default_keys": entry.default_keys,
+                })
+            })
+            .collect();
+        serde_json::Value::Array(entries).to_string()
+    }
+
+    /// Replace an action's chords from a JSON string array. Returns `{"ok":true}` or
+    /// `{"ok":false,"error":{"code","message"}}`; nothing changes on error.
+    pub fn set_shortcut(&mut self, id: &str, keys_json: &str) -> String {
+        let keys: Vec<String> = match serde_json::from_str(keys_json) {
+            Ok(keys) => keys,
+            Err(error) => {
+                return shortcut_result(Err(charts_engine::ChartError::new(
+                    charts_engine::ErrorCode::InvalidOptions,
+                    format!("shortcut keys must be a JSON string array: {error}"),
+                )));
+            }
+        };
+        let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+        shortcut_result(self.inner.borrow_mut().engine.set_shortcut(id, &keys))
+    }
+
+    pub fn disable_shortcut(&mut self, id: &str) -> String {
+        shortcut_result(self.inner.borrow_mut().engine.disable_shortcut(id))
+    }
+
+    pub fn reset_shortcut(&mut self, id: &str) -> String {
+        shortcut_result(self.inner.borrow_mut().engine.reset_shortcut(id))
+    }
+
+    pub fn reset_shortcuts(&mut self) {
+        self.inner.borrow_mut().engine.reset_shortcuts();
+    }
+
+    /// The action id bound to a chord in text form, or `undefined`.
+    pub fn shortcut_for(&self, chord: &str) -> Option<String> {
+        self.inner
+            .borrow()
+            .engine
+            .shortcut_for(chord)
+            .map(str::to_string)
+    }
+
+    /// `true` makes `Mod` mean Cmd (Mac); `false` makes it Ctrl.
+    pub fn set_shortcut_platform(&mut self, is_mac: bool) {
+        self.inner
+            .borrow_mut()
+            .engine
+            .set_shortcut_platform(if is_mac {
+                charts_engine::ShortcutPlatform::Mac
+            } else {
+                charts_engine::ShortcutPlatform::Other
+            });
     }
 
     /// Route a key from a focused accessibility target through the engine's target bindings.
@@ -5272,14 +5386,20 @@ impl Chart {
     }
 
     pub fn input_key_up(&mut self, key: &str, modifier_bits: u8) -> bool {
+        self.input_key_up_event(key, "", modifier_bits)
+    }
+
+    /// A browser key release. It ends the held pan or nudge the same key started, including a
+    /// remapped key; `code` is `KeyboardEvent.code` (may be empty).
+    pub fn input_key_up_event(&mut self, key: &str, code: &str, modifier_bits: u8) -> bool {
         let mut inner = self.inner.borrow_mut();
         inner
             .engine
             .input_modifiers_changed(input_modifiers_from_u8(modifier_bits));
-        let Some(chart_key) = chart_key_from_dom(key, InputModifiers::default()) else {
-            return matches!(key, "Control" | "Meta" | "Shift" | "Alt");
-        };
-        inner.engine.input_key_up(chart_key)
+        if matches!(key, "Control" | "Meta" | "Shift" | "Alt") {
+            return true;
+        }
+        inner.engine.input_key_up_event(key, code)
     }
 
     /// Browser window modifier events can arrive while the chart overlay is not keyboard-

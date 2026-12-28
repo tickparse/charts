@@ -615,6 +615,9 @@ pub const KEYBOARD_KINETIC_IMPULSE_INTERVAL_MS: f64 = 70.0;
 pub const KEYBOARD_KINETIC_IMPULSE_SPEED_PER_STEP: f64 = 0.0045;
 /// Hard velocity ceiling per arrow step. Ctrl/Shift retain the existing 10x relationship.
 pub const KEYBOARD_KINETIC_MAX_SPEED_PER_STEP: f64 = 0.020;
+/// How long an arrow must stay held after its one-step press before the glide starts; close to
+/// common OS key-repeat delays.
+pub const KEYBOARD_HOLD_DELAY_MS: f64 = 300.0;
 
 /// reference pane-widget.ts `pinchEvent`: the incremental scale multiplier per pinch step.
 pub const PINCH_ZOOM_INTENSITY: f64 = 5.0;
@@ -822,6 +825,25 @@ impl ChartEngine {
         };
         animation.kick();
         self.keyboard_scroll_animation = Some(animation);
+    }
+
+    /// A fresh arrow press: move exactly `delta_bars` now, then glide only if the key is still held
+    /// after [`KEYBOARD_HOLD_DELAY_MS`], so a tap never moves more than one step.
+    pub fn start_keyboard_step(&mut self, delta_bars: f64, now_ms: f64) {
+        self.cancel_keyboard_scroll();
+        if !delta_bars.is_finite() || delta_bars == 0.0 || !now_ms.is_finite() {
+            return;
+        }
+        let position = self.scroll_position() + delta_bars;
+        self.scroll_to_position(position);
+        self.keyboard_scroll_animation = Some(KeyboardKineticScroll {
+            position,
+            velocity: 0.0,
+            impulse_velocity: delta_bars * KEYBOARD_KINETIC_IMPULSE_SPEED_PER_STEP,
+            max_velocity: delta_bars.abs() * KEYBOARD_KINETIC_MAX_SPEED_PER_STEP,
+            last_time_ms: now_ms,
+            next_impulse_ms: now_ms + KEYBOARD_HOLD_DELAY_MS,
+        });
     }
 
     /// Apply one held keyboard-pan tick. `None` means no key-owned kinetic session is active.

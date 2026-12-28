@@ -600,6 +600,7 @@ impl ChartEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{DrawingKind, DrawingPoint};
 
     fn chart() -> ChartEngine {
         let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
@@ -615,6 +616,39 @@ mod tests {
         chart.fit_content();
         chart.autoscale_visible();
         chart
+    }
+
+    fn note(chart: &mut ChartEngine) -> crate::DrawingId {
+        chart
+            .add_drawing(
+                DrawingKind::Text,
+                0,
+                vec![DrawingPoint {
+                    logical: 10.0,
+                    price: 100.0,
+                }],
+                Some(r#"{"text":"note"}"#),
+            )
+            .unwrap()
+    }
+
+    fn key(key: &'static str, code: &'static str) -> KeyInput<'static> {
+        KeyInput {
+            key,
+            code,
+            ..KeyInput::default()
+        }
+    }
+
+    fn ctrl(input: KeyInput<'static>) -> KeyInput<'static> {
+        KeyInput {
+            ctrl: true,
+            ..input
+        }
+    }
+
+    fn press(chart: &mut ChartEngine, input: KeyInput<'_>) -> bool {
+        chart.input_key_event(input, 0.0)
     }
 
     #[test]
@@ -700,5 +734,298 @@ mod tests {
         chart.reset_shortcuts();
         assert_eq!(chart.shortcuts(), before);
         assert_eq!(chart.shortcut_platform(), ShortcutPlatform::Mac);
+    }
+
+    #[test]
+    fn remapped_and_disabled_actions_drive_input() {
+        let mut chart = chart();
+        chart.set_bar_spacing(20.0);
+        chart.set_shortcut("view.reset", &["Alt+Q"]).unwrap();
+        assert!(!press(&mut chart, key("Home", "Home")));
+        assert_eq!(chart.bar_spacing(), 20.0);
+        let alt_q = KeyInput {
+            alt: true,
+            ..key("œ", "KeyQ")
+        };
+        assert!(press(&mut chart, alt_q));
+        assert_eq!(chart.bar_spacing(), 6.0);
+
+        let id = note(&mut chart);
+        chart.disable_shortcut("history.undo").unwrap();
+        assert!(!press(&mut chart, ctrl(key("z", "KeyZ"))));
+        assert!(chart.drawing(id).is_some());
+    }
+
+    #[test]
+    fn mod_is_cmd_on_mac_and_ctrl_elsewhere() {
+        let meta_z = KeyInput {
+            meta: true,
+            ..key("z", "KeyZ")
+        };
+        let mut other = chart();
+        let id = note(&mut other);
+        assert!(
+            !press(&mut other, meta_z),
+            "Win/Super+Z is not undo outside Mac"
+        );
+        assert!(other.drawing(id).is_some());
+        assert!(press(&mut other, ctrl(key("z", "KeyZ"))));
+        assert!(other.drawing(id).is_none());
+
+        let mut mac = chart();
+        mac.set_shortcut_platform(ShortcutPlatform::Mac);
+        let id = note(&mut mac);
+        assert!(press(&mut mac, meta_z));
+        assert!(mac.drawing(id).is_none());
+        let id = note(&mut mac);
+        assert!(
+            press(&mut mac, ctrl(key("z", "KeyZ"))),
+            "literal Ctrl+Z still undoes on Mac"
+        );
+        assert!(mac.drawing(id).is_none());
+        let ctrl_escape = ctrl(key("Escape", "Escape"));
+        assert_eq!(
+            mac.input.shortcuts.resolve(
+                KeyChord::from_input(&ctrl_escape, ShortcutPlatform::Mac).unwrap(),
+                false,
+                false
+            ),
+            Some(ShortcutAction::DrawingCancel),
+            "Ctrl+Escape cancels on Mac while the magnet is held"
+        );
+    }
+
+    #[test]
+    fn letters_follow_the_layout_and_alt_follows_the_physical_key() {
+        let other = ShortcutPlatform::Other;
+        let undo = KeyChord::parse("Mod+Z");
+        // AZERTY: the Z letter sits on the physical W key.
+        assert_eq!(KeyChord::from_input(&ctrl(key("z", "KeyW")), other), undo);
+        // Cyrillic: no Latin letter, so the physical key decides.
+        assert_eq!(KeyChord::from_input(&ctrl(key("я", "KeyZ")), other), undo);
+        let alt_l = KeyInput {
+            alt: true,
+            ..key("¬", "KeyL")
+        };
+        assert_eq!(
+            KeyChord::from_input(&alt_l, other),
+            KeyChord::parse("Alt+L")
+        );
+        assert_eq!(
+            KeyChord::from_input(&key("_", "Minus"), other),
+            KeyChord::parse("-")
+        );
+
+        let mut chart = chart();
+        for input in [ctrl(key("z", "KeyW")), ctrl(key("я", "KeyZ"))] {
+            let id = note(&mut chart);
+            assert!(press(&mut chart, input), "{input:?}");
+            assert!(chart.drawing(id).is_none(), "{input:?}");
+        }
+    }
+
+    #[test]
+    fn composition_and_held_non_repeating_keys_do_nothing() {
+        let mut chart = chart();
+        let id = note(&mut chart);
+        for input in [
+            KeyInput {
+                composing: true,
+                ..ctrl(key("z", "KeyZ"))
+            },
+            ctrl(key("Process", "KeyZ")),
+        ] {
+            assert!(!press(&mut chart, input));
+        }
+        assert!(chart.drawing(id).is_some());
+
+        chart.set_bar_spacing(20.0);
+        let held_home = KeyInput {
+            repeat: true,
+            ..key("Home", "Home")
+        };
+        assert!(
+            press(&mut chart, held_home),
+            "a held chart key stays the chart's"
+        );
+        assert_eq!(chart.bar_spacing(), 20.0, "view.reset does not repeat");
+        let held_escape = KeyInput {
+            repeat: true,
+            ..key("Escape", "Escape")
+        };
+        assert!(
+            !press(&mut chart, held_escape),
+            "a held Escape with nothing to cancel is the host's"
+        );
+    }
+
+    /// `CHART_KEY_BINDINGS` is exactly the `ChartKey`-expressible part of the factory table.
+    #[test]
+    fn chart_key_bindings_match_the_factory_table() {
+        use crate::{CHART_KEY_BINDINGS, ChartKey, ChartKeyBinding, InputModifiers};
+        let chart = chart();
+        let name = |key: ChartKey, shift: bool| match key {
+            ChartKey::ArrowLeft => "ArrowLeft",
+            ChartKey::ArrowRight => "ArrowRight",
+            ChartKey::ArrowUp => "ArrowUp",
+            ChartKey::ArrowDown => "ArrowDown",
+            ChartKey::Tab => "Tab",
+            ChartKey::PageUp => "PageUp",
+            ChartKey::PageDown => "PageDown",
+            ChartKey::ZoomIn => "+",
+            ChartKey::ZoomOut => "-",
+            ChartKey::Home => "Home",
+            ChartKey::End => "End",
+            ChartKey::Enter => "Enter",
+            ChartKey::Backspace => "Backspace",
+            ChartKey::Delete => "Delete",
+            ChartKey::Escape => "Escape",
+            ChartKey::Undo => "Z",
+            ChartKey::Redo if shift => "Z",
+            ChartKey::Redo => "Y",
+        };
+        for binding in CHART_KEY_BINDINGS {
+            let m = binding.modifiers;
+            let chord = KeyChord {
+                key: name(binding.key, m.shift),
+                primary: m.control,
+                control: false,
+                alt: m.alt,
+                shift: m.shift,
+            }
+            .canonical();
+            assert!(
+                chart.shortcut_for(&chord.text()).is_some(),
+                "{binding:?} is not in the table"
+            );
+        }
+        let keys = [
+            ChartKey::ArrowLeft,
+            ChartKey::ArrowRight,
+            ChartKey::ArrowUp,
+            ChartKey::ArrowDown,
+            ChartKey::PageUp,
+            ChartKey::PageDown,
+            ChartKey::ZoomIn,
+            ChartKey::ZoomOut,
+            ChartKey::Home,
+            ChartKey::End,
+            ChartKey::Enter,
+            ChartKey::Backspace,
+            ChartKey::Delete,
+            ChartKey::Escape,
+            ChartKey::Undo,
+            ChartKey::Redo,
+        ];
+        for action in ShortcutAction::ALL {
+            for chord in action.default_chords() {
+                let chord = chord.on_platform(ShortcutPlatform::Other);
+                let Some(&key) = keys.iter().find(|&&key| {
+                    name(key, chord.shift) == chord.key
+                        && (!matches!(key, ChartKey::Undo | ChartKey::Redo)
+                            || (key == ChartKey::Undo) == (chord.key == "Z" && !chord.shift))
+                }) else {
+                    continue;
+                };
+                let modifiers = InputModifiers {
+                    shift: chord.shift,
+                    control: chord.primary,
+                    alt: chord.alt,
+                    meta: false,
+                };
+                // `+`/`-` ignore Shift, so either Shift state is listed.
+                assert!(
+                    CHART_KEY_BINDINGS.contains(&ChartKeyBinding { key, modifiers }),
+                    "{} of {} is missing from CHART_KEY_BINDINGS",
+                    chord.text(),
+                    action.id()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn navigation_keys_move_by_the_documented_amounts() {
+        let mut chart = chart();
+        chart.scroll_to_position(-30.0);
+        assert!(press(&mut chart, key("ArrowLeft", "ArrowLeft")));
+        assert_eq!(
+            chart.scroll_position(),
+            -31.0,
+            "a press moves exactly one bar"
+        );
+        chart.input_tick(100.0);
+        assert_eq!(chart.scroll_position(), -31.0, "a tap never glides");
+        assert!(chart.input_key_up(crate::ChartKey::ArrowLeft));
+        assert!(press(&mut chart, ctrl(key("ArrowLeft", "ArrowLeft"))));
+        assert_eq!(chart.scroll_position(), -41.0);
+        assert!(chart.input_key_up(crate::ChartKey::ArrowLeft));
+        assert!(press(&mut chart, ctrl(key("ArrowRight", "ArrowRight"))));
+        assert_eq!(chart.scroll_position(), -31.0);
+        assert!(chart.input_key_up(crate::ChartKey::ArrowRight));
+
+        let spacing = chart.bar_spacing();
+        assert!(press(&mut chart, ctrl(key("ArrowUp", "ArrowUp"))));
+        assert!(chart.bar_spacing() > spacing);
+        let zoomed = chart.bar_spacing();
+        assert!(press(&mut chart, ctrl(key("ArrowDown", "ArrowDown"))));
+        assert!(chart.bar_spacing() < zoomed);
+
+        chart.set_bar_spacing(20.0);
+        chart.scroll_to_latest();
+        let alt_shift = |name| KeyInput {
+            alt: true,
+            shift: true,
+            ..key(name, name)
+        };
+        assert!(press(&mut chart, alt_shift("ArrowLeft")));
+        let (from, _) = chart.visible_logical_range().unwrap();
+        assert!(
+            (-1.0..0.5).contains(&from),
+            "first bar at the left edge: {from}"
+        );
+        assert!(press(&mut chart, alt_shift("ArrowRight")));
+        assert!(chart.is_at_latest());
+
+        let id = note(&mut chart);
+        chart.set_bar_spacing(20.0);
+        let alt_r = KeyInput {
+            alt: true,
+            ..key("®", "KeyR")
+        };
+        assert!(press(&mut chart, alt_r));
+        assert_eq!(chart.bar_spacing(), 6.0);
+        assert!(
+            chart.drawing(id).is_some(),
+            "resetting the view keeps drawings"
+        );
+
+        assert!(press(&mut chart, ctrl(key("z", "KeyZ"))));
+        assert!(chart.drawing(id).is_none());
+        assert!(press(&mut chart, ctrl(key("y", "KeyY"))));
+        assert!(chart.drawing(id).is_some(), "Ctrl+Y redoes");
+    }
+
+    #[test]
+    fn releasing_a_remapped_pan_key_ends_its_hold() {
+        let mut chart = chart();
+        chart.set_shortcut("view.move_left", &["A"]).unwrap();
+        chart.scroll_to_position(-30.0);
+        assert!(press(&mut chart, key("a", "KeyA")));
+        assert_eq!(chart.scroll_position(), -31.0);
+        let held = KeyInput {
+            repeat: true,
+            ..key("a", "KeyA")
+        };
+        assert!(chart.input_key_event(held, 400.0));
+        assert!(
+            !chart.input_key_up_event("b", "KeyB"),
+            "another key does not end the hold"
+        );
+        assert!(chart.input_key_up_event("a", "KeyA"));
+        let stopped = chart.scroll_position();
+        chart.input_tick(800.0);
+        assert_eq!(chart.scroll_position(), stopped, "the glide ended");
+        assert!(!chart.input_key_up_event("a", "KeyA"));
     }
 }

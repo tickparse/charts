@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use charts_engine::{
     CHART_KEY_BINDINGS, ChartCursor, ChartEngine, ChartKey, DrawingTextEditKey, InputModifiers,
-    PointerInput, WheelDeltaMode, WheelSample,
+    KeyInput, PointerInput, ShortcutAction, ShortcutPlatform, WheelDeltaMode, WheelSample,
 };
 use gpui::{
     App, Bounds, ClipboardItem, CursorStyle, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
@@ -203,31 +203,141 @@ impl GpuiChartInput {
             }
             return true;
         }
-        let Some(key) = chart_key_down(event) else {
+        let Some(input) = key_input(event) else {
             return false;
         };
-        engine.input_key_down(
-            key,
-            input_modifiers(&event.keystroke.modifiers),
-            event.is_held,
-            self.now_ms(),
-        )
+        engine.set_shortcut_platform(GPUI_SHORTCUT_PLATFORM);
+        engine.input_key_event(input, self.now_ms())
     }
 
+    /// A key release; it ends the held pan or nudge the same key started, including a remapped key.
     pub fn key_up(&self, engine: &mut ChartEngine, event: &KeyUpEvent) -> bool {
-        chart_key(&event.keystroke.key).is_some_and(|key| engine.input_key_up(key))
+        let key = event.keystroke.key.as_str();
+        engine.input_key_up_event(w3c_key(key), letter_code(key))
     }
 }
 
+/// Which key `Mod` means for GPUI hosts: the platform key is Cmd on macOS only.
+const GPUI_SHORTCUT_PLATFORM: ShortcutPlatform = if cfg!(target_os = "macos") {
+    ShortcutPlatform::Mac
+} else {
+    ShortcutPlatform::Other
+};
+
+/// GPUI key names and their W3C `KeyboardEvent.key` equivalents.
+const GPUI_W3C_KEYS: &[(&str, &str)] = &[
+    ("left", "ArrowLeft"),
+    ("right", "ArrowRight"),
+    ("up", "ArrowUp"),
+    ("down", "ArrowDown"),
+    ("pageup", "PageUp"),
+    ("pagedown", "PageDown"),
+    ("home", "Home"),
+    ("end", "End"),
+    ("enter", "Enter"),
+    ("escape", "Escape"),
+    ("backspace", "Backspace"),
+    ("delete", "Delete"),
+    ("insert", "Insert"),
+    ("tab", "Tab"),
+    ("space", " "),
+];
+
+/// The engine's raw key vocabulary for a GPUI key press. GPUI reports the unmodified key, so
+/// Alt chords already name the physical key.
+fn key_input(event: &KeyDownEvent) -> Option<KeyInput<'_>> {
+    let keystroke = &event.keystroke;
+    let named = GPUI_W3C_KEYS
+        .iter()
+        .find_map(|&(gpui, w3c)| (gpui == keystroke.key).then_some(w3c));
+    // A key the platform wants as typed text is not a chart chord.
+    if named.is_none() && event.prefer_character_input {
+        return None;
+    }
+    let modifiers = keystroke.modifiers;
+    Some(KeyInput {
+        key: named.unwrap_or(keystroke.key.as_str()),
+        code: letter_code(&keystroke.key),
+        ctrl: modifiers.control,
+        meta: modifiers.platform,
+        alt: modifiers.alt,
+        shift: modifiers.shift,
+        repeat: event.is_held,
+        composing: false,
+    })
+}
+
+/// The W3C `KeyboardEvent.key` of a GPUI key name.
+fn w3c_key(key: &str) -> &str {
+    GPUI_W3C_KEYS
+        .iter()
+        .find_map(|&(gpui, w3c)| (gpui == key).then_some(w3c))
+        .unwrap_or(key)
+}
+
+const LETTER_CODES: [&str; 26] = [
+    "KeyA", "KeyB", "KeyC", "KeyD", "KeyE", "KeyF", "KeyG", "KeyH", "KeyI", "KeyJ", "KeyK", "KeyL",
+    "KeyM", "KeyN", "KeyO", "KeyP", "KeyQ", "KeyR", "KeyS", "KeyT", "KeyU", "KeyV", "KeyW", "KeyX",
+    "KeyY", "KeyZ",
+];
+
+/// The W3C `KeyboardEvent.code` of a GPUI letter key, which GPUI reports unmodified; empty for
+/// other keys, whose `key` already names them.
+fn letter_code(key: &str) -> &'static str {
+    match key.as_bytes() {
+        &[c @ b'a'..=b'z'] => LETTER_CODES[usize::from(c - b'a')],
+        _ => "",
+    }
+}
+
+/// Every GPUI keystroke the engine's live shortcut table binds on this platform. Hosts check
+/// their application shortcuts against it after any remap.
+pub fn chart_keystrokes_for(engine: &ChartEngine) -> Vec<Keystroke> {
+    let mut keystrokes = Vec::new();
+    for action in ShortcutAction::ALL {
+        for chord in engine.shortcut_chords(action) {
+            let chord = chord.on_platform(GPUI_SHORTCUT_PLATFORM);
+            let mac = GPUI_SHORTCUT_PLATFORM == ShortcutPlatform::Mac;
+            let key = GPUI_W3C_KEYS
+                .iter()
+                .find_map(|&(gpui, w3c)| (w3c == chord.key).then_some(gpui))
+                .map_or_else(|| chord.key.to_ascii_lowercase(), str::to_string);
+            // Each zoom chord is one key with or without Shift: `+`/`=` and `-`/`_`.
+            let alternate = match chord.key {
+                "+" => Some("="),
+                "-" => Some("_"),
+                _ => None,
+            };
+            for key in std::iter::once(key).chain(alternate.map(str::to_string)) {
+                let keystroke = Keystroke {
+                    modifiers: Modifiers {
+                        control: chord.control || (chord.primary && !mac),
+                        alt: chord.alt,
+                        shift: chord.shift,
+                        platform: chord.primary && mac,
+                        function: false,
+                    },
+                    key,
+                    key_char: None,
+                };
+                if !keystrokes.contains(&keystroke) {
+                    keystrokes.push(keystroke);
+                }
+            }
+        }
+    }
+    keystrokes
+}
+
 fn chart_key_down(event: &KeyDownEvent) -> Option<ChartKey> {
-    if command_shortcut(event) && event.keystroke.key == "z" {
-        Some(if event.keystroke.modifiers.shift {
+    match event.keystroke.key.as_str() {
+        "z" if command_shortcut(event) => Some(if event.keystroke.modifiers.shift {
             ChartKey::Redo
         } else {
             ChartKey::Undo
-        })
-    } else {
-        chart_key(&event.keystroke.key)
+        }),
+        "y" if command_shortcut(event) => Some(ChartKey::Redo),
+        key => chart_key(key),
     }
 }
 
@@ -288,7 +398,10 @@ pub fn chart_keystrokes() -> Vec<Keystroke> {
             });
         };
         match binding.key {
-            ChartKey::Undo | ChartKey::Redo => push("z"),
+            ChartKey::Undo => push("z"),
+            // Ctrl+Y and Ctrl+Shift+Z.
+            ChartKey::Redo if binding.modifiers.shift => push("z"),
+            ChartKey::Redo => push("y"),
             key => CHART_KEY_NAMES
                 .iter()
                 .filter(|&&(_, named)| named == key)
@@ -822,6 +935,48 @@ mod key_tests {
             return false;
         };
         chart.input_key_down(key, input_modifiers(&event.keystroke.modifiers), false, 0.0)
+    }
+
+    #[test]
+    fn gpui_raw_keys_follow_a_remapped_table_through_press_and_release() {
+        let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+        let times: Vec<f64> = (0..60).map(|i| 1_000.0 + i as f64 * 60.0).collect();
+        let flat = vec![100.0; 60];
+        chart
+            .set_series_data(0, &times, &flat, &flat, &flat, &flat)
+            .unwrap();
+        chart.recompute_layout_with_measure(true, |_, _| 48.0, |_, _| 48.0);
+        chart.fit_content();
+        chart.set_shortcut("view.move_left", &["A"]).unwrap();
+        chart.scroll_to_position(-30.0);
+        let event = KeyDownEvent {
+            keystroke: Keystroke {
+                key: "a".into(),
+                ..Keystroke::default()
+            },
+            is_held: false,
+            prefer_character_input: false,
+        };
+        let input = key_input(&event).unwrap();
+        assert_eq!(input.code, "KeyA");
+        assert!(chart.input_key_event(input, 0.0));
+        assert_eq!(chart.scroll_position(), -31.0);
+        assert!(
+            chart.input_key_up_event(w3c_key("a"), letter_code("a")),
+            "releasing the remapped key ends its hold"
+        );
+        assert!(!chart.input_key_up_event(w3c_key("left"), letter_code("left")));
+        let left = KeyDownEvent {
+            keystroke: Keystroke {
+                key: "left".into(),
+                ..Keystroke::default()
+            },
+            ..event
+        };
+        assert!(
+            !chart.input_key_event(key_input(&left).unwrap(), 0.0),
+            "the remapped-away arrow is the host's"
+        );
     }
 
     #[test]

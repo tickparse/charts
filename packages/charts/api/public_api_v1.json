@@ -63,8 +63,8 @@
     },
     {
       "path": "offscreen.d.ts",
-      "bytes": 8985,
-      "sha256": "474d1ded5555c54c190672fdef759c3b114d80f5c129a486728f96cdf679b2f9"
+      "bytes": 9242,
+      "sha256": "8dcda8e5051aee603150eaa58c865b78722b06d95d24757888b48a2111430923"
     },
     {
       "path": "primitive_features.d.ts",

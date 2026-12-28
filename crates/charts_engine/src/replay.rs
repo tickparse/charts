@@ -1100,6 +1100,34 @@ mod tests {
         assert!(chart.replay_step_forward().is_err());
     }
 
+    #[test]
+    fn replay_keys_win_over_a_selected_drawing_nudge() {
+        let mut chart = chart();
+        let id = chart
+            .add_drawing(
+                crate::DrawingKind::Text,
+                0,
+                vec![crate::DrawingPoint {
+                    logical: 2.0,
+                    price: 100.0,
+                }],
+                Some(r#"{"text":"note"}"#),
+            )
+            .unwrap();
+        chart.set_selected_drawing(Some(id));
+        let before = chart.drawing(id).unwrap().points.clone();
+        chart.replay_select_start().unwrap();
+        chart.replay_select_time(time(5) * M).unwrap();
+        let replayed = bars(&chart);
+        assert!(chart.input_key_down(ChartKey::ArrowRight, shift(), false, 0.0));
+        assert_eq!(bars(&chart), replayed + 1, "Shift+Right steps replay");
+        assert_eq!(
+            chart.drawing(id).unwrap().points,
+            before,
+            "the drawing stays"
+        );
+    }
+
     fn trade(seconds: i64, price: f64) -> FootprintTrade {
         FootprintTrade {
             timestamp_micros: seconds * M,

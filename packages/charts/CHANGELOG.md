@@ -38,6 +38,12 @@ Keyboard.
 - In a split grid (`create_chart_grid`), Ctrl+V now splits side by side (vertical divider) and
   Ctrl+H stacks (horizontal divider). 0.1.1 did the opposite. The action ids are unchanged, so a
   `shortcuts` override keeps working.
+- On Windows and Linux the Win/Super key no longer acts as Ctrl for chart keys. These chords were
+  removed: Win/Super+Z (undo), Win/Super+Shift+Z (redo), Win/Super+Escape and
+  Win/Super+Shift+Escape (cancel). `Mod` in a shortcut means Cmd only on Mac; on Mac the literal
+  Ctrl+Z, Ctrl+Shift+Z, Ctrl+Escape and Ctrl+Shift+Escape keep working as before.
+- A tapped Left/Right arrow moves exactly one bar (Ctrl: ten) instead of starting a short glide.
+  Holding the key still pans.
 
 Removed.
 
@@ -157,6 +163,9 @@ are now read at the slot where they are drawn.
 
 ### Added
 
+- Chart keys: Ctrl+Up/Down zoom, Alt+Shift+Left jumps to the first loaded bar, Alt+Shift+Right to
+  the latest, Alt+R resets the view and Ctrl+Y redoes. In the browser, chart keys now match
+  non-Latin and AZERTY layouts and ignore IME composition, and Cmd is the command key on Mac.
 - 22 built-in studies, from RSI and MACD to Ichimoku and Keltner channels, with a catalog, parameter
   editing and removal by binding.
 - Bulk history merge and correction, and atomic commits across several series.

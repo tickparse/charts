@@ -6,7 +6,7 @@
 // @ts-ignore -- pkg is a build artifact, present after build:wasm
 import init, { Chart, license_notice } from "../pkg/charts_wasm.js";
 
-import { install_gestures } from "./gestures.js";
+import { install_gestures, is_mac_platform } from "./gestures.js";
 import logo_light_theme from "./assets/brand/brand_logo_light.png";
 import logo_dark_theme from "./assets/brand/brand_logo_dark.png";
 import style_tokens from "../../../crates/charts_core/style_tokens.json";
@@ -5206,6 +5206,7 @@ export class chart_impl implements chart_api {
     private readonly commercial_licensed = false,
   ) {
     this.wasm_instance = wasm;
+    wasm.set_shortcut_platform(is_mac_platform());
     const plugin_ctx = plugin_canvas.getContext("2d");
     if (plugin_ctx === null) {
       throw new ChartError("renderer_platform_error", "plugin canvas 2D context is unavailable");

@@ -216,33 +216,38 @@ pub struct ChartKeyBinding {
     pub modifiers: InputModifiers,
 }
 
-const fn binding(key: ChartKey, shift: bool, control: bool, meta: bool) -> ChartKeyBinding {
+const fn binding(key: ChartKey, shift: bool, control: bool, alt: bool) -> ChartKeyBinding {
     ChartKeyBinding {
         key,
         modifiers: InputModifiers {
             shift,
             control,
-            alt: false,
-            meta,
+            alt,
+            meta: false,
         },
     }
 }
 
-/// Every chart-wide binding of [`ChartEngine::input_key_down`]. A key pressed with any other
-/// modifier set is not the chart's: it is left unconsumed and unprocessed so the host's
-/// application shortcuts receive it. Hosts publish this table to keep their own shortcuts off
-/// chart keys. Focused-target bindings ([`ChartEngine::input_target_key_down`]) are separate.
+/// The [`ChartKey`]-expressible chords of the factory shortcut table on Windows/Linux (see
+/// [`crate::ShortcutAction`]). A key pressed with any other modifier set is not the chart's: it
+/// is left unconsumed and unprocessed so the host's application shortcuts receive it. The live,
+/// remappable table is [`ChartEngine::shortcuts`]. Focused-target bindings
+/// ([`ChartEngine::input_target_key_down`]) are separate.
 pub const CHART_KEY_BINDINGS: &[ChartKeyBinding] = &[
     binding(ChartKey::ArrowLeft, false, false, false),
     binding(ChartKey::ArrowLeft, true, false, false),
     binding(ChartKey::ArrowLeft, false, true, false),
+    binding(ChartKey::ArrowLeft, true, false, true),
     binding(ChartKey::ArrowRight, false, false, false),
     binding(ChartKey::ArrowRight, true, false, false),
     binding(ChartKey::ArrowRight, false, true, false),
+    binding(ChartKey::ArrowRight, true, false, true),
     binding(ChartKey::ArrowUp, false, false, false),
     binding(ChartKey::ArrowUp, true, false, false),
+    binding(ChartKey::ArrowUp, false, true, false),
     binding(ChartKey::ArrowDown, false, false, false),
     binding(ChartKey::ArrowDown, true, false, false),
+    binding(ChartKey::ArrowDown, false, true, false),
     binding(ChartKey::PageUp, false, false, false),
     binding(ChartKey::PageDown, false, false, false),
     // `+` and `_` need Shift on common layouts.
@@ -260,16 +265,79 @@ pub const CHART_KEY_BINDINGS: &[ChartKeyBinding] = &[
     binding(ChartKey::Escape, true, false, false),
     binding(ChartKey::Escape, false, true, false),
     binding(ChartKey::Escape, true, true, false),
-    binding(ChartKey::Escape, false, false, true),
-    binding(ChartKey::Escape, true, false, true),
     binding(ChartKey::Undo, false, true, false),
-    binding(ChartKey::Undo, false, false, true),
+    // Ctrl+Y and Ctrl+Shift+Z.
+    binding(ChartKey::Redo, false, true, false),
     binding(ChartKey::Redo, true, true, false),
-    binding(ChartKey::Redo, true, false, true),
 ];
 
-fn chart_key_bound(key: ChartKey, modifiers: InputModifiers) -> bool {
-    CHART_KEY_BINDINGS.contains(&ChartKeyBinding { key, modifiers })
+/// The W3C `KeyboardEvent.key` name of a [`ChartKey`].
+fn chart_key_name(key: ChartKey, shift: bool) -> &'static str {
+    match key {
+        ChartKey::ArrowLeft => "ArrowLeft",
+        ChartKey::ArrowRight => "ArrowRight",
+        ChartKey::ArrowUp => "ArrowUp",
+        ChartKey::ArrowDown => "ArrowDown",
+        ChartKey::Tab => "Tab",
+        ChartKey::PageUp => "PageUp",
+        ChartKey::PageDown => "PageDown",
+        ChartKey::ZoomIn => "+",
+        ChartKey::ZoomOut => "-",
+        ChartKey::Home => "Home",
+        ChartKey::End => "End",
+        ChartKey::Enter => "Enter",
+        ChartKey::Backspace => "Backspace",
+        ChartKey::Delete => "Delete",
+        ChartKey::Escape => "Escape",
+        ChartKey::Undo => "z",
+        ChartKey::Redo if shift => "z",
+        ChartKey::Redo => "y",
+    }
+}
+
+/// The [`ChartKey`] of a chord key a 3D orbit camera reacts to.
+#[cfg(feature = "complete")]
+fn chord_chart_key(key: &str) -> Option<ChartKey> {
+    Some(match key {
+        "ArrowLeft" => ChartKey::ArrowLeft,
+        "ArrowRight" => ChartKey::ArrowRight,
+        "ArrowUp" => ChartKey::ArrowUp,
+        "ArrowDown" => ChartKey::ArrowDown,
+        "Home" => ChartKey::Home,
+        "+" => ChartKey::ZoomIn,
+        "-" => ChartKey::ZoomOut,
+        _ => return None,
+    })
+}
+
+/// Whether a chord drives a 3D orbit camera: arrows (Shift/Mod speed up), plain Home, and plain
+/// zoom keys while wheel zoom is on.
+#[cfg(feature = "complete")]
+fn orbit_chord(chord: KeyChord, key: ChartKey, options: InteractionOptions) -> bool {
+    if chord.alt || chord.control {
+        return false;
+    }
+    match key {
+        ChartKey::Home => !chord.shift && !chord.primary,
+        ChartKey::ZoomIn | ChartKey::ZoomOut => options.wheel_zoom && !chord.primary,
+        _ => true,
+    }
+}
+
+/// The arrow and ten-step flag of a drawing nudge action.
+fn nudge_direction(action: ShortcutAction) -> Option<(ChartKey, bool)> {
+    use ShortcutAction as A;
+    Some(match action {
+        A::DrawingMoveLeft => (ChartKey::ArrowLeft, false),
+        A::DrawingMoveLeft10 => (ChartKey::ArrowLeft, true),
+        A::DrawingMoveRight => (ChartKey::ArrowRight, false),
+        A::DrawingMoveRight10 => (ChartKey::ArrowRight, true),
+        A::DrawingMoveUp => (ChartKey::ArrowUp, false),
+        A::DrawingMoveUp10 => (ChartKey::ArrowUp, true),
+        A::DrawingMoveDown => (ChartKey::ArrowDown, false),
+        A::DrawingMoveDown10 => (ChartKey::ArrowDown, true),
+        _ => return None,
+    })
 }
 
 /// The chart region under a pane-space point.
@@ -533,7 +601,8 @@ struct Press {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct KeyboardPan {
-    key: ChartKey,
+    /// The chord key that started the hold ([`KeyChord::key`]); its release ends the hold.
+    key: &'static str,
     delta: f64,
 }
 
@@ -542,6 +611,8 @@ struct KeyboardPan {
 #[derive(Clone, Debug)]
 struct KeyboardNudge {
     key: ChartKey,
+    /// The chord key that started the hold; its release commits the nudge.
+    release: &'static str,
     before: Drawing,
 }
 
@@ -580,6 +651,7 @@ pub(crate) struct InputController {
     kinetic_active: bool,
     keyboard_pan: Option<KeyboardPan>,
     keyboard_nudge: Option<KeyboardNudge>,
+    /// Live shortcut table; configuration, so gesture resets keep it.
     pub(crate) shortcuts: crate::shortcuts::ShortcutTable,
     /// Newest captured freehand sample since the last frame. Native platforms may deliver motion
     /// at device cadence (Wayland: per HID report); the stroke samples display cadence instead.
@@ -2188,9 +2260,9 @@ impl ChartEngine {
 
     // --- keyboard ---
 
-    /// A key press while the chart has focus. Text editing is routed by the host first because its
-    /// key conventions are platform-specific. Only [`CHART_KEY_BINDINGS`] are processed; Escape is
-    /// consumed only when it cancelled something. Returns whether the chart consumed the key.
+    /// A key press while the chart has focus, as a [`ChartKey`] with its modifiers. It resolves
+    /// through the live shortcut table exactly like [`Self::input_key_event`]; Escape is consumed
+    /// only when it cancelled something. Returns whether the chart consumed the key.
     pub fn input_key_down(
         &mut self,
         key: ChartKey,
@@ -2198,173 +2270,167 @@ impl ChartEngine {
         repeat: bool,
         now_ms: f64,
     ) -> bool {
-        self.publishing_time_range(|chart| chart.handle_key_down(key, modifiers, repeat, now_ms))
+        let input = KeyInput {
+            key: chart_key_name(key, modifiers.shift),
+            code: "",
+            ctrl: modifiers.control,
+            meta: modifiers.meta,
+            alt: modifiers.alt,
+            shift: modifiers.shift,
+            repeat,
+            composing: false,
+        };
+        self.input_key_event(input, now_ms)
     }
 
-    fn handle_key_down(
-        &mut self,
-        key: ChartKey,
-        modifiers: InputModifiers,
-        repeat: bool,
-        now_ms: f64,
-    ) -> bool {
-        if !chart_key_bound(key, modifiers) {
+    /// A raw key press while the chart has focus. Text editing is routed by the host first because
+    /// its key conventions are platform-specific. The press resolves through the live shortcut
+    /// table ([`Self::shortcuts`]); an unbound chord is left unconsumed and unprocessed so the
+    /// host's application shortcuts receive it. Returns whether the chart consumed the key.
+    pub fn input_key_event(&mut self, input: KeyInput<'_>, now_ms: f64) -> bool {
+        self.publishing_time_range(|chart| chart.handle_key_down(input, now_ms))
+    }
+
+    fn handle_key_down(&mut self, input: KeyInput<'_>, now_ms: f64) -> bool {
+        use crate::ShortcutAction as A;
+        let Some(chord) = KeyChord::from_input(&input, self.input.shortcuts.platform) else {
             return false;
-        }
-        if self.replay_active()
-            && modifiers
-                == (InputModifiers {
-                    shift: true,
-                    ..InputModifiers::default()
-                })
-            && matches!(
-                key,
-                ChartKey::ArrowLeft | ChartKey::ArrowRight | ChartKey::ArrowDown
-            )
+        };
+        let repeat = input.repeat;
+        let action = self.input.shortcuts.resolve(
+            chord,
+            self.replay_active(),
+            self.keyboard_nudge_drawing().is_some(),
+        );
+        // Over a 3D plot, or with no pointer and a 3D pane on the chart, arrows orbit its camera,
+        // zoom keys dolly it and Home restores the default view. Replay and drawing keys win, and
+        // only a chord bound to a chart action orbits, so a disabled or remapped-away chord is
+        // left to the host. Up/Down have no chart action and orbit through their nudge binding.
+        #[cfg(feature = "complete")]
+        if !matches!(
+            action.map(ShortcutAction::scope),
+            Some(ShortcutScope::Replay | ShortcutScope::Drawing)
+        ) && let Some(key) =
+            chord_chart_key(chord.key).filter(|&key| orbit_chord(chord, key, self.input.options))
+            && (self.input.shortcuts.resolve(chord, false, false).is_some()
+                || (matches!(key, ChartKey::ArrowUp | ChartKey::ArrowDown)
+                    && self.input.shortcuts.resolve(chord, false, true).is_some()))
+            && let Some(owner) = self.orbit_key_target(self.input.pointer)
         {
-            // Replay owns Shift+arrows while active, even at either end of the data. A clock the
+            self.commit_keyboard_nudge();
+            self.commit_drawing_edit_session();
+            self.orbit_key(owner, key, chord.shift || chord.primary);
+            self.stop_kinetic_coast();
+            self.input.frame_dirty = true;
+            self.refresh_input_cursor();
+            return true;
+        }
+        let Some(action) = action else {
+            return false;
+        };
+        if repeat && !action.repeats() {
+            // A held key that does not repeat runs once. View jumps and the replay toggle always
+            // consume their first press, so their repeats stay the chart's; delete, cancel and
+            // finish consume only what they changed, so their repeats go back to the host (a held
+            // Escape with nothing left to cancel reaches the host's own Escape handling).
+            return matches!(
+                action,
+                A::ViewFirstBar | A::ViewLatestBar | A::ViewReset | A::ReplayTogglePlay
+            );
+        }
+        if action.scope() == ShortcutScope::Replay {
+            // Replay owns its keys while active, even at either end of the data. A clock the
             // data cannot take leaves replay where it was.
-            let changed = match key {
-                ChartKey::ArrowRight => self.replay_step_forward(),
-                ChartKey::ArrowLeft => self.replay_step_back(),
+            let changed = match action {
+                A::ReplayForward => self.replay_step_forward(),
+                A::ReplayBack => self.replay_step_back(),
                 _ => self.replay_toggle_play().map(|()| true),
             };
             self.input.frame_dirty |= changed.unwrap_or(false);
             return true;
         }
-        let options = self.input.options;
-        let step = if modifiers.control || modifiers.shift {
-            10.0
-        } else {
-            1.0
-        };
+        let nudge = nudge_direction(action);
         if !(repeat
-            && self
-                .input
-                .keyboard_nudge
-                .as_ref()
-                .is_some_and(|nudge| nudge.key == key))
+            && nudge.is_some_and(|(key, _)| {
+                self.input
+                    .keyboard_nudge
+                    .as_ref()
+                    .is_some_and(|open| open.key == key)
+            }))
         {
             self.commit_keyboard_nudge();
         }
-        let edit_cancelled = if key == ChartKey::Escape {
+        let edit_cancelled = if action == A::DrawingCancel {
             self.cancel_drawing_edit_session()
         } else {
             self.commit_drawing_edit_session();
             false
         };
-        let arrow = matches!(
-            key,
-            ChartKey::ArrowLeft | ChartKey::ArrowRight | ChartKey::ArrowUp | ChartKey::ArrowDown
-        );
-        // Over a 3D plot, or with no pointer and a 3D pane on the chart, arrows orbit its camera,
-        // zoom keys dolly it and Home restores the default view.
-        #[cfg(feature = "complete")]
-        let orbit = if arrow
-            || key == ChartKey::Home
-            || (options.wheel_zoom && matches!(key, ChartKey::ZoomIn | ChartKey::ZoomOut))
-        {
-            self.orbit_key_target(self.input.pointer)
-        } else {
-            None
-        };
+        let options = self.input.options;
         let mut panned = false;
-        let handled = match key {
-            _ if arrow && !modifiers.control && self.keyboard_nudge_drawing().is_some() => {
-                self.keyboard_nudge_selected_drawing(key, modifiers.shift)
-            }
-            #[cfg(feature = "complete")]
-            _ if orbit.is_some() => {
-                if let Some(owner) = orbit {
-                    self.orbit_key(owner, key, modifiers.shift || modifiers.control);
+        let handled = if let Some((key, shift)) = nudge {
+            self.keyboard_nudge_selected_drawing(key, chord.key, shift)
+        } else {
+            match action {
+                A::ViewMoveLeft | A::ViewMoveLeft10 | A::ViewMoveRight | A::ViewMoveRight10 => {
+                    panned = true;
+                    let step = if matches!(action, A::ViewMoveLeft10 | A::ViewMoveRight10) {
+                        10.0
+                    } else {
+                        1.0
+                    };
+                    let delta = if matches!(action, A::ViewMoveLeft | A::ViewMoveLeft10) {
+                        -step
+                    } else {
+                        step
+                    };
+                    // The hold records its chord key, so releasing a remapped key ends it.
+                    self.begin_keyboard_pan(chord.key, delta, repeat, now_ms);
+                    true
                 }
-                true
-            }
-            ChartKey::ArrowUp | ChartKey::ArrowDown | ChartKey::Tab => false,
-            ChartKey::ArrowLeft | ChartKey::ArrowRight => {
-                panned = true;
-                let delta = if key == ChartKey::ArrowLeft {
-                    -step
-                } else {
-                    step
-                };
-                self.begin_keyboard_pan(key, delta, repeat, now_ms);
-                true
-            }
-            ChartKey::PageUp | ChartKey::PageDown => {
-                let page = (self.pane_w / self.bar_spacing() * KEYBOARD_PAGE_FRACTION).max(1.0);
-                let direction = if key == ChartKey::PageUp { -1.0 } else { 1.0 };
-                self.scroll_to_position(self.scroll_position() + direction * page);
-                true
-            }
-            ChartKey::ZoomIn | ChartKey::ZoomOut if options.wheel_zoom => {
-                let step = if key == ChartKey::ZoomIn {
-                    KEYBOARD_ZOOM_STEP
-                } else {
-                    -KEYBOARD_ZOOM_STEP
-                };
-                self.time_scale_zoom(self.pane_w / 2.0, step);
-                true
-            }
-            ChartKey::ZoomIn | ChartKey::ZoomOut => false,
-            ChartKey::Home => {
-                self.reset_view();
-                self.input.layout_dirty = true;
-                true
-            }
-            ChartKey::End => {
-                self.scroll_to_latest();
-                true
-            }
-            ChartKey::Enter => {
-                let update = self.drawing_tool_finish();
-                self.note_drawing_created(update.created);
-                update.created.is_some()
-            }
-            ChartKey::Backspace
-                if self.drawing_tool_sequence_active() && self.drawing_create_active() =>
-            {
-                self.drawing_tool_pop_anchor()
-            }
-            ChartKey::Backspace | ChartKey::Delete => self.delete_selection(),
-            ChartKey::Escape => {
-                // `|=` evaluates every step: one Escape clears all transient state at once.
-                let mut cancelled = edit_cancelled;
-                cancelled |= self.replay_cancel_selection();
-                cancelled |= self.clear_date_label();
-                cancelled |= self.abandon_press();
-                cancelled |= self.discard_trading_interaction();
-                cancelled |= self.interrupt_drawing_tool();
-                cancelled |= self.selected_drawing().is_some();
-                self.set_selected_drawing(None);
-                cancelled |= self.set_selected_alert(None);
-                cancelled |= self.clear_volume_profile_selection();
-                cancelled |= self.clear_brushable_ranges();
-                if self.general_selected_hit().is_some() {
-                    self.clear_general_selection();
-                    cancelled = true;
+                A::ViewPageBack | A::ViewPageForward => {
+                    let page = (self.pane_w / self.bar_spacing() * KEYBOARD_PAGE_FRACTION).max(1.0);
+                    let direction = if action == A::ViewPageBack { -1.0 } else { 1.0 };
+                    self.scroll_to_position(self.scroll_position() + direction * page);
+                    true
                 }
-                if self.general_layout_selected_hit().is_some() {
-                    self.clear_general_layout_selection();
-                    cancelled = true;
+                A::ViewZoomIn | A::ViewZoomOut if options.wheel_zoom => {
+                    let step = if action == A::ViewZoomIn {
+                        KEYBOARD_ZOOM_STEP
+                    } else {
+                        -KEYBOARD_ZOOM_STEP
+                    };
+                    self.time_scale_zoom(self.pane_w / 2.0, step);
+                    true
                 }
-                if self.general_brush_state().is_some() {
-                    self.clear_general_brush();
-                    self.push_input_event(ChartInputEvent::GeneralBrushChanged);
-                    cancelled = true;
+                A::ViewFirstBar => self.scroll_to_first_bar(),
+                A::ViewLatestBar => {
+                    self.scroll_to_latest();
+                    true
                 }
-                // Dismissing a keyboard focus tooltip, like dropping hover, is not consumed.
-                self.dismiss_focus_tooltip();
-                // Escape always drops hover so crosshair subscribers hear the cursor leave, but
-                // hover alone is not consumed: the host's own Escape handling still runs.
-                self.clear_pointer_hover();
-                self.push_input_event(ChartInputEvent::CrosshairLeft);
-                self.input.frame_dirty = true;
-                self.refresh_input_cursor();
-                cancelled
+                A::ViewReset => {
+                    self.reset_view();
+                    self.input.layout_dirty = true;
+                    true
+                }
+                A::HistoryUndo => self.undo(),
+                A::HistoryRedo => self.redo(),
+                A::DrawingFinish => {
+                    let update = self.drawing_tool_finish();
+                    self.note_drawing_created(update.created);
+                    update.created.is_some()
+                }
+                A::DrawingDelete
+                    if chord.key == "Backspace"
+                        && self.drawing_tool_sequence_active()
+                        && self.drawing_create_active() =>
+                {
+                    self.drawing_tool_pop_anchor()
+                }
+                A::DrawingDelete => self.delete_selection(),
+                A::DrawingCancel => self.cancel_on_escape(edit_cancelled),
+                _ => false,
             }
-            ChartKey::Undo => self.undo(),
-            ChartKey::Redo => self.redo(),
         };
         if handled {
             if !panned {
@@ -2376,22 +2442,86 @@ impl ChartEngine {
         handled
     }
 
-    /// Key release. Only a held arrow pan or drawing nudge reacts.
-    pub fn input_key_up(&mut self, key: ChartKey) -> bool {
-        self.publishing_time_range(|chart| chart.handle_key_up(key))
+    /// Scroll so the first loaded bar sits at the left edge, keeping the visible bar count.
+    fn scroll_to_first_bar(&mut self) -> bool {
+        let Some((from, to)) = self.visible_logical_range() else {
+            return false;
+        };
+        self.cancel_scroll_animation();
+        self.set_visible_logical_range(-0.5, to - from - 0.5);
+        true
     }
 
-    fn handle_key_up(&mut self, key: ChartKey) -> bool {
+    /// One Escape: clears every piece of transient state at once. Returns whether anything was
+    /// cancelled; hover alone is not consumed so the host's own Escape handling still runs.
+    fn cancel_on_escape(&mut self, edit_cancelled: bool) -> bool {
+        // `|=` evaluates every step: one Escape clears all transient state at once.
+        let mut cancelled = edit_cancelled;
+        cancelled |= self.replay_cancel_selection();
+        cancelled |= self.clear_date_label();
+        cancelled |= self.abandon_press();
+        cancelled |= self.discard_trading_interaction();
+        cancelled |= self.interrupt_drawing_tool();
+        cancelled |= self.selected_drawing().is_some();
+        self.set_selected_drawing(None);
+        cancelled |= self.set_selected_alert(None);
+        cancelled |= self.clear_volume_profile_selection();
+        cancelled |= self.clear_brushable_ranges();
+        if self.general_selected_hit().is_some() {
+            self.clear_general_selection();
+            cancelled = true;
+        }
+        if self.general_layout_selected_hit().is_some() {
+            self.clear_general_layout_selection();
+            cancelled = true;
+        }
+        if self.general_brush_state().is_some() {
+            self.clear_general_brush();
+            self.push_input_event(ChartInputEvent::GeneralBrushChanged);
+            cancelled = true;
+        }
+        // Dismissing a keyboard focus tooltip, like dropping hover, is not consumed.
+        self.dismiss_focus_tooltip();
+        // Escape always drops hover so crosshair subscribers hear the cursor leave, but
+        // hover alone is not consumed: the host's own Escape handling still runs.
+        self.clear_pointer_hover();
+        self.push_input_event(ChartInputEvent::CrosshairLeft);
+        self.input.frame_dirty = true;
+        self.refresh_input_cursor();
+        cancelled
+    }
+
+    /// Key release as a [`ChartKey`]. Only a held pan or drawing nudge reacts.
+    pub fn input_key_up(&mut self, key: ChartKey) -> bool {
+        self.input_key_up_event(chart_key_name(key, false), "")
+    }
+
+    /// A raw key release in W3C `KeyboardEvent` terms. It ends the held pan or drawing nudge that
+    /// the same key started, including a remapped key. Returns whether the chart consumed it.
+    pub fn input_key_up_event(&mut self, key: &str, code: &str) -> bool {
+        let input = KeyInput {
+            key,
+            code,
+            ..KeyInput::default()
+        };
+        self.publishing_time_range(|chart| chart.handle_key_up(input))
+    }
+
+    fn handle_key_up(&mut self, input: KeyInput<'_>) -> bool {
         if self
             .input
             .keyboard_nudge
             .as_ref()
-            .is_some_and(|nudge| nudge.key == key)
+            .is_some_and(|nudge| input.is_key(nudge.release))
         {
             self.commit_keyboard_nudge();
             return true;
         }
-        if self.input.keyboard_pan.is_none_or(|pan| pan.key != key) {
+        if self
+            .input
+            .keyboard_pan
+            .is_none_or(|pan| !input.is_key(pan.key))
+        {
             return false;
         }
         self.input.keyboard_pan = None;
@@ -2751,13 +2881,19 @@ impl ChartEngine {
     }
 
     /// Move the selected drawing one arrow step, joining a held key's open nudge.
-    fn keyboard_nudge_selected_drawing(&mut self, key: ChartKey, shift: bool) -> bool {
+    fn keyboard_nudge_selected_drawing(
+        &mut self,
+        key: ChartKey,
+        release: &'static str,
+        shift: bool,
+    ) -> bool {
         let Some(drawing) = self.keyboard_nudge_drawing() else {
             return false;
         };
         if self.input.keyboard_nudge.is_none() {
             self.input.keyboard_nudge = Some(KeyboardNudge {
                 key,
+                release,
                 before: drawing.clone(),
             });
         }
@@ -3425,7 +3561,7 @@ impl ChartEngine {
         }
     }
 
-    fn begin_keyboard_pan(&mut self, key: ChartKey, delta: f64, repeat: bool, now_ms: f64) {
+    fn begin_keyboard_pan(&mut self, key: &'static str, delta: f64, repeat: bool, now_ms: f64) {
         self.stop_kinetic_coast();
         self.cancel_scroll_animation();
         if self.input.options.reduced_motion {
@@ -3434,10 +3570,14 @@ impl ChartEngine {
             self.scroll_to_position(self.scroll_position() + delta);
             return;
         }
-        // The engine owns the repeat cadence, so an unchanged OS repeat must not reset velocity;
-        // only a new direction or modifier speed retunes the live session.
+        // A fresh press moves exactly one step and glides only if still held. The engine owns the
+        // repeat cadence, so an unchanged OS repeat must not reset velocity; only a new direction
+        // or modifier speed retunes the live session.
         let current = self.input.keyboard_pan;
-        if !repeat || current != Some(KeyboardPan { key, delta }) {
+        if !repeat {
+            self.start_keyboard_step(delta, now_ms);
+            self.input.keyboard_pan = Some(KeyboardPan { key, delta });
+        } else if current != Some(KeyboardPan { key, delta }) {
             self.start_keyboard_scroll(delta, now_ms);
             self.input.keyboard_pan = Some(KeyboardPan { key, delta });
         }

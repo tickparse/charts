@@ -1199,12 +1199,26 @@ editing sessions. Hosts keep event
 translation, pointer capture, applying the cursor, timer and frame scheduling, menus, clipboard, and
 product persistence; they never re-implement routing, cursor priority, or key bindings. A new
 interaction is therefore added to the controller once and every native host inherits it.
-`CHART_KEY_BINDINGS` is the complete chart-wide keyboard contract: each key with the exact modifier
-sets it accepts. A key outside the table (Alt+Left, Ctrl+PageUp, Alt+Enter) is neither processed nor
-consumed, and Escape is consumed only when it cancelled transient state, so the host's application
+The engine shortcut table (`charts_engine` `shortcuts.rs`) is the complete chart-wide keyboard
+contract. Each `ShortcutAction` has a stable id (`view.move_left`, `history.undo`), factory chords in
+text form (`Mod+Z`, `Alt+Shift+ArrowLeft`), a scope (chart, selected drawing, replay; replay wins,
+then drawing) and a repeat flag. Hosts pass raw key events (`ChartEngine::input_key_event` and
+`input_key_up_event` with W3C `key` and `code`); a release ends the hold its own key started, so a
+remapped pan or nudge key stops on key-up. The engine ignores IME composition, matches Alt chords by
+physical `code` and other letters by the layout letter with a `code` fallback for non-Latin layouts,
+and reads `Mod` as Cmd on Mac and Ctrl elsewhere (`set_shortcut_platform`). The browser package
+passes `KeyboardEvent.code` and `isComposing` and sets the platform once from
+`navigator.userAgentData.platform` or `navigator.platform` (worker charts too). GPUI reports no
+physical code or composition flag, so its adapter derives `code` only for its unmodified letter key
+names, skips keys GPUI prefers as typed text, and takes the platform from the build target. Hosts remap, disable and reset actions
+through `set_shortcut`, `disable_shortcut`, `reset_shortcut` and `reset_shortcuts`; every change is
+validated before it applies and fails with `invalid_options` or `shortcut_conflict`.
+`CHART_KEY_BINDINGS` lists the factory chords expressible as a `ChartKey` on Windows/Linux, and a test
+keeps it in sync with the table. A chord outside the live table (Alt+Left, Ctrl+PageUp, Alt+Enter) is
+neither processed nor consumed, and Escape is consumed only when it cancelled transient state, so the host's application
 shortcuts receive every other chord. Escape still drops hover and reports the crosshair leaving, so
-hosts drain input events and repaint whenever `frame_pending` holds, not only after a consumed key. The GPUI adapter publishes the table as GPUI keystrokes
-(`input::chart_keystrokes`) so an application keymap can reject a shortcut that would shadow a chart
+hosts drain input events and repaint whenever `frame_pending` holds, not only after a consumed key. The GPUI adapter publishes the live table as GPUI keystrokes
+(`input::chart_keystrokes_for`; `input::chart_keystrokes` lists the factory bindings) so an application keymap can reject a shortcut that would shadow a chart
 key. Typed scale
 commands resolve the effective series, propagate price format across a scale, toggle series/axis
 chrome, and move every attached series between price axes as one operation; hosts do not walk engine

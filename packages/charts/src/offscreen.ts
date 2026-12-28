@@ -8,7 +8,7 @@ import {
   announce_license, apply_series_options, can_adopt_primary, ensure_init, require_series_kind,
   require_series_options, time_to_utc_seconds,
 } from "./impl.js";
-import { controller_pointer_flags } from "./gestures.js";
+import { controller_pointer_flags, is_mac_platform } from "./gestures.js";
 import { ChartError } from "./errors.js";
 import { default_theme_name, theme_options, theme_palette, type theme_name } from "./theme.js";
 import {
@@ -175,7 +175,12 @@ export interface offscreen_wheel_event {
 }
 
 export interface offscreen_key_event {
+  /** `KeyboardEvent.key`. */
   key: string;
+  /** `KeyboardEvent.code`; lets letter and Alt shortcuts match on non-Latin layouts. */
+  code?: string;
+  /** `KeyboardEvent.isComposing`; an IME composition key is never a chart shortcut. */
+  composing?: boolean;
   /** Omit for a discrete press; use down/up for a held key. */
   type?: "press" | "down" | "up";
   ctrl_key?: boolean;
@@ -243,6 +248,7 @@ export class offscreen_chart {
     this.height = height;
     this.dpr = dpr;
     this.last_backend = this.wasm.backend_kind() as "webgpu" | "canvas2d";
+    this.wasm.set_shortcut_platform(is_mac_platform());
     // Device-loss dispatch can occur while a wasm export still owns `Chart`; defer re-entry
     // so wasm-bindgen's recursive-use guard cannot trip.
     this.backend_loss_handler = () => {
@@ -673,10 +679,11 @@ export class offscreen_chart {
     const modifiers = (event.shift_key ? 1 : 0) | (event.ctrl_key ? 2 : 0)
       | (event.alt_key ? 4 : 0) | (event.meta_key ? 8 : 0);
     if (event.reduced_motion !== undefined) this.reduced_motion = event.reduced_motion;
+    const code = event.code ?? "";
     const handled = event.type === "up"
-      ? this.wasm.input_key_up(event.key, modifiers)
-      : this.wasm.input_key_down(event.key, modifiers, event.repeat ?? false,
-        event.timestamp_ms ?? performance.now(),
+      ? this.wasm.input_key_up_event(event.key, code, modifiers)
+      : this.wasm.input_key_event(event.key, code, modifiers, event.repeat ?? false,
+        event.composing ?? false, event.timestamp_ms ?? performance.now(),
         event.type === "down" ? this.reduced_motion : true, true);
     // An unconsumed key can still change the chart: Escape always drops hover.
     if (handled || this.wasm.frame_pending()) {
