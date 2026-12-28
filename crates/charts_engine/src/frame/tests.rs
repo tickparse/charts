@@ -21821,8 +21821,11 @@ fn idle_drawings_sit_below_price_and_active_drawings_promote() {
     let n = 10;
     let times: Vec<f64> = (0..n).map(|i| (i * 3600) as f64).collect();
     let values = [11.0, 12.0, 11.0, 10.0, 11.0, 12.0, 13.0, 12.0, 11.0, 10.0];
+    // Bars with a high-low range, so candles paint wicks (a flat doji paints no Rect).
+    let high = values.map(|v| v + 0.5);
+    let low = values.map(|v| v - 0.5);
     chart
-        .set_series_data(0, &times, &values, &values, &values, &values)
+        .set_series_data(0, &times, &values, &high, &low, &values)
         .unwrap();
     chart.time_scale.set_width(800.0);
     chart.fit_content();

@@ -4966,7 +4966,15 @@ fn series_apply_options_accepts_the_style_fields_returned_by_options() {
 fn unparseable_verbatim_colors_fall_back_at_render_time() {
     use charts_render::draw_list::Prim;
     let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
-    install_bars(&mut chart, 3);
+    // Rising bars with a real body, so the up color paints (a flat doji paints no body).
+    let times = [1.0, 2.0, 3.0];
+    let open = [100.0, 101.0, 102.0];
+    let close = open.map(|v| v + 4.0);
+    let high = open.map(|v| v + 6.0);
+    let low = open.map(|v| v - 2.0);
+    chart
+        .set_series_data(0, &times, &open, &high, &low, &close)
+        .unwrap();
     chart.series[0].up_color = Some("rebeccapurple".to_string()); // stored, unparseable
     chart.time_scale.set_width(800.0);
     chart.fit_content();

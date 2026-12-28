@@ -262,7 +262,13 @@ bytes over the earlier v7 ceiling.
 | Complete JavaScript | 80,638 | 81,153 | +515 |
 | Complete WASM | 1,481,993 | 1,482,823 | +830 |
 
-Not checked: a real screen reader, WebGPU and GPUI study captures, and hardware-GPU timing.
+Checked on hardware WebGPU (Edge, NVIDIA Lovelace) against Canvas2D in dark and light themes
+(`examples/web_demo/tests_edge/visual_parity_edge.spec.mjs`): flat fills match, and frame timing is
+about 2.4 ms median and 2.7-3.6 ms p95. Line geometry agrees within one device pixel for every
+study color. The dense 11-study scene is still open: its mean channel residual (0.506) exceeds the
+0.5 gate, so that test fails on purpose. GPUI draw-stream parity for Bollinger, Ichimoku, Supertrend,
+RSI and MACD is covered in `crates/charts_render_gpui/tests/parity.rs`. Not checked: a real screen
+reader.
 
 ### E08 · Comparison and scale semantics — verify and fill gaps
 
@@ -302,7 +308,12 @@ E07 closing build. All four pass [policy v8](../benchmarks/budgets.json).
 | Complete JavaScript | 81,153 | 81,153 | 0 |
 | Complete WASM | 1,482,823 | 1,484,588 | +1,765 |
 
-Not checked: a real screen reader, WebGPU and GPUI comparison captures, and hardware-GPU timing.
+Checked on hardware WebGPU (Edge, NVIDIA Lovelace) against Canvas2D in dark and light themes
+(`tests_edge/visual_parity_edge.spec.mjs`). The scenes were three instruments in percentage mode and
+three signed series on a log scale. Flat fills match, line geometry agrees within one device pixel,
+and frame timing is 0.405-0.45 ms median and 0.63-0.82 ms p95. GPUI draw-stream parity for
+percentage, indexed-to-100 and log modes is covered in `crates/charts_render_gpui/tests/parity.rs`.
+Not checked: a real screen reader.
 
 ### E09 · Drawing identity, edits and synchronization — verify and fill gaps
 
@@ -343,7 +354,13 @@ E08 closing build. All four pass [policy v8](../benchmarks/budgets.json).
 | Complete JavaScript | 81,153 | 81,299 | +146 |
 | Complete WASM | 1,484,588 | 1,487,306 | +2,718 |
 
-Not checked: a real screen reader, WebGPU and GPUI drawing captures, and hardware-GPU timing.
+Checked on hardware WebGPU (Edge, NVIDIA Lovelace) against Canvas2D in dark and light themes
+(`tests_edge/visual_parity_edge.spec.mjs`). The scene had a styled trend line, a locked rectangle,
+dashed and hidden horizontal lines, and a selected drawing with anchors. Line geometry agrees within
+one device pixel, flat fills match in both themes, and frame timing is 0.41-0.59 ms median and
+0.49-0.76 ms p95. The scenes turn off the last-price pulse: it animates with wall time, so the two
+captures could catch it at different phases. GPUI draw-stream parity for the
+same drawings is covered in `crates/charts_render_gpui/tests/parity.rs`. Not checked: a real screen reader.
 
 ### E10 · Additional financial presentation modes — prototype first
 
@@ -385,8 +402,12 @@ E09 closing build. All four pass [policy v8](../benchmarks/budgets.json).
 | Complete JavaScript | 81,299 | 81,523 | +224 |
 | Complete WASM | 1,487,306 | 1,491,480 | +4,174 |
 
-Not checked: a real screen reader, WebGPU and GPUI captures of the E10 modes and event lane, and
-hardware-GPU timing.
+Checked on hardware WebGPU (Edge, NVIDIA Lovelace) against Canvas2D in dark and light themes
+(`tests_edge/visual_parity_edge.spec.mjs`). The scene had hollow previous-close candles, a marker,
+high-low bars, HLC area, histogram columns and the host event lane with a cluster. Flat fills match,
+and frame timing is 0.46-0.50 ms median and 0.60-0.82 ms p95. GPUI draw-stream parity for the same
+modes and the event lane is covered in `crates/charts_render_gpui/tests/parity.rs`. Not checked: a
+real screen reader.
 
 ---
 

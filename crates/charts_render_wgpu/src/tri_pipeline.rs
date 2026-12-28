@@ -47,7 +47,10 @@ fn vs_main(@location(0) pos: vec2<f32>, @location(1) color: vec4<f32>) -> VsOut 
 const SHADER_FRAGMENT: &str = r#"
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    return charts_source_over(in.color);
+    // Under MSAA the varying is evaluated at the pixel center, which can lie outside a thin
+    // coverage-ramp triangle. Vertex colors are in [0, 1], so anything outside is
+    // extrapolation; unclamped, an alpha above 1 over-brightens line pixels past their color.
+    return charts_source_over(clamp(in.color, vec4<f32>(0.0), vec4<f32>(1.0)));
 }
 "#;
 
@@ -179,5 +182,21 @@ impl TriRenderer {
         pass.set_bind_group(0, &self.bind_group, &[]);
         pass.set_vertex_buffer(0, vertices.slice(..));
         pass.draw(first..first + count, 0..1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shader_source;
+
+    #[test]
+    fn fragment_clamps_extrapolated_stroke_coverage() {
+        // Center-sampled varyings at MSAA edge pixels can extrapolate past [0, 1]; an unclamped
+        // alpha above 1 painted line pixels brighter than their own color on hardware WebGPU.
+        assert!(
+            shader_source()
+                .contains("charts_source_over(clamp(in.color, vec4<f32>(0.0), vec4<f32>(1.0)))"),
+            "tri fragment must clamp the interpolated color before source-over"
+        );
     }
 }

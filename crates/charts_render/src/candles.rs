@@ -82,25 +82,22 @@ fn draw_wicks(items: &[CandleItem], params: &CandlesParams, wick_width: i32, out
 
         let width = right - left + 1;
 
-        // upper wick: high -> body top; lower wick: body bottom + 1 -> low
-        out.push(Prim::Rect {
-            rect: IRect {
-                x: left,
-                y: high,
-                w: width,
-                h: top - high,
-            },
-            color: bar.wick_color,
-        });
-        out.push(Prim::Rect {
-            rect: IRect {
-                x: left,
-                y: bottom + 1,
-                w: width,
-                h: low - bottom,
-            },
-            color: bar.wick_color,
-        });
+        // upper wick: high -> body top; lower wick: body bottom + 1 -> low. A wick whose
+        // extreme rounds onto the body edge has no height and paints nothing, so it is not
+        // emitted (a log scale compresses many such wicks to zero rows).
+        for (y, h) in [(high, top - high), (bottom + 1, low - bottom)] {
+            if h > 0 {
+                out.push(Prim::Rect {
+                    rect: IRect {
+                        x: left,
+                        y,
+                        w: width,
+                        h,
+                    },
+                    color: bar.wick_color,
+                });
+            }
+        }
     }
 }
 
@@ -438,6 +435,23 @@ mod tests {
         let body = rects(&out)[2];
         assert_eq!(body.h, 1);
         assert_eq!(body.y, 40);
+    }
+
+    #[test]
+    fn wicks_that_round_onto_the_body_emit_no_empty_rects() {
+        // high == body top and low == body bottom: neither wick has a row to paint.
+        let items = [candle(100.0, 50.0, 30.0, 50.0, 30.0)];
+        let p = CandlesParams {
+            border_visible: false,
+            ..params(6.0, 1.0)
+        };
+        let mut out = Vec::new();
+        build_candles(&items, &p, &mut out);
+        assert!(
+            rects(&out).iter().all(|rect| rect.w > 0 && rect.h > 0),
+            "{out:?}"
+        );
+        assert_eq!(out.len(), 1, "only the body remains: {out:?}");
     }
 
     #[test]

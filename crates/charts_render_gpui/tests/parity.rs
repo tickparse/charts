@@ -3128,6 +3128,184 @@ fn measure_tools_reach_canvas_and_gpui_with_identical_quads_strokes_and_text() {
     }
 }
 
+/// Every pane layer of `engine`'s next frame must reach Canvas2D and GPUI as the same quad stream,
+/// with no prim GPUI fails to lower. Returns the total number of prims checked.
+fn assert_frame_parity(engine: &mut ChartEngine, what: &str) -> usize {
+    let frame = engine.build_frame();
+    let mut prims = 0usize;
+    for (index, pane) in frame.panes.iter().enumerate() {
+        for layer in [&pane.under, &pane.main, &pane.top_prims] {
+            if layer.is_empty() {
+                continue;
+            }
+            let canvas = canvas_rects(layer, &pane.points);
+            let (plan, metrics) = gpui_plan(layer, &pane.points);
+            assert_eq!(
+                gpui_quads(&plan),
+                canvas.rects,
+                "{what}: pane {index} quads diverged from Canvas2D"
+            );
+            // The engine emits no zero-area rects, so every prim must lower to GPUI geometry.
+            if metrics.dropped_prims != 0 {
+                let dropped: Vec<String> = layer
+                    .iter()
+                    .filter(|prim| {
+                        gpui_plan(std::slice::from_ref(*prim), &pane.points)
+                            .1
+                            .dropped_prims
+                            > 0
+                    })
+                    .take(6)
+                    .map(|prim| format!("{prim:?}").chars().take(240).collect())
+                    .collect();
+                panic!("{what}: pane {index} GPUI dropped painting prims {dropped:#?} {metrics:?}");
+            }
+            prims += layer.len();
+        }
+    }
+    prims
+}
+
+#[test]
+fn financial_studies_comparisons_drawings_and_modes_match_canvas_and_gpui() {
+    use charts_engine::{
+        CandleBody, CandleColorBasis, DrawingKind, DrawingPoint, HostEventMarker,
+        HostOverlaySnapshot, Marker, PriceScaleMode, marker_pos, marker_shape,
+    };
+    let point = |logical: f64, price: f64| DrawingPoint { logical, price };
+    for dpr in [1.0f64, 1.5, 2.0] {
+        // E07: overlay and pane studies on the candle series.
+        let mut engine = real_engine_frame(dpr);
+        for kind in [
+            IndicatorKind::Bollinger {
+                period: 20,
+                deviation: 2.0,
+            },
+            IndicatorKind::Ichimoku {
+                conversion: 9,
+                base: 26,
+                span: 52,
+                displacement: 26,
+            },
+            IndicatorKind::Supertrend {
+                period: 10,
+                multiplier: 3.0,
+            },
+            IndicatorKind::Rsi { period: 14 },
+            IndicatorKind::Macd {
+                fast: 12,
+                slow: 26,
+                signal: 9,
+            },
+        ] {
+            assert!(!engine.add_indicator_kind(0, kind, None).is_empty());
+        }
+        engine.fit_content();
+        assert!(assert_frame_parity(&mut engine, &format!("E07 DPR {dpr}")) > 50);
+
+        // E08: the same instruments on percentage, indexed-to-100 and log scales.
+        for mode in [
+            PriceScaleMode::Percentage,
+            PriceScaleMode::IndexedTo100,
+            PriceScaleMode::Logarithmic,
+        ] {
+            let mut engine = real_engine_frame(dpr);
+            engine.set_price_scale_mode(0, false, mode);
+            assert!(assert_frame_parity(&mut engine, &format!("E08 {mode:?} DPR {dpr}")) > 50);
+        }
+
+        // E09: trend line, locked rectangle, dashed and hidden horizontal lines, one selected.
+        let mut engine = real_engine_frame(dpr);
+        engine.build_frame();
+        for (kind, points, options) in [
+            (
+                DrawingKind::TrendLine,
+                vec![point(20.0, 95.0), point(120.0, 106.0)],
+                r##"{"color":"#ff0000","width":2}"##,
+            ),
+            (
+                DrawingKind::Rectangle,
+                vec![point(40.0, 99.0), point(90.0, 104.0)],
+                r#"{"locked":true}"#,
+            ),
+            (
+                DrawingKind::HorizontalLine,
+                vec![point(60.0, 108.0)],
+                r#"{"style":"dashed"}"#,
+            ),
+            (
+                DrawingKind::HorizontalLine,
+                vec![point(60.0, 96.0)],
+                r#"{"visible":false}"#,
+            ),
+        ] {
+            engine
+                .add_drawing(kind, 0, points, Some(options))
+                .expect("drawing");
+        }
+        let selected = engine
+            .add_drawing(
+                DrawingKind::TrendLine,
+                0,
+                vec![point(30.0, 107.0), point(80.0, 93.0)],
+                None,
+            )
+            .expect("selected drawing");
+        assert!(engine.set_selected_drawings(&[selected]));
+        assert!(assert_frame_parity(&mut engine, &format!("E09 DPR {dpr}")) > 50);
+
+        // E10: hollow previous-close candles, a marker, HLC and high-low bars, and the event lane.
+        let mut engine = real_engine_frame(dpr);
+        engine.series[0].candle_body = CandleBody::HollowBullish;
+        engine.series[0].candle_color_basis = CandleColorBasis::PreviousClose;
+        let time = |i: usize| 1_600_000_000 + i as i64 * 60;
+        engine.set_series_markers(
+            0,
+            vec![Marker {
+                time: time(40),
+                position: marker_pos::ABOVE,
+                shape: marker_shape::ARROW_DOWN,
+                color: Color::rgb(0xef, 0x53, 0x50),
+                text: "Earnings".into(),
+                id: "news".into(),
+                size: 1.0,
+                price: None,
+            }],
+        );
+        let bars = engine.add_series(SeriesKind::Bar);
+        let rows: Vec<f64> = (0..180)
+            .map(|i| 100.0 + (i as f64 * 0.13).sin() * 8.0)
+            .collect();
+        let times: Vec<f64> = (0..180).map(|i| time(i) as f64).collect();
+        let high: Vec<f64> = rows.iter().map(|v| v + 2.0).collect();
+        let low: Vec<f64> = rows.iter().map(|v| v - 2.0).collect();
+        engine
+            .set_series_data(bars, &times, &rows, &high, &low, &rows)
+            .expect("bars load");
+        engine.set_series_pane(bars, 1, Some(1.0));
+        let events = [("earnings", 20, 2), ("dividend", 21, 0), ("split", 120, 0)]
+            .map(|(id, i, importance)| HostEventMarker {
+                id: id.into(),
+                time: time(i),
+                importance,
+                label: id.into(),
+                icon: None,
+            })
+            .to_vec();
+        engine
+            .set_host_overlay(HostOverlaySnapshot {
+                events,
+                windows: Vec::new(),
+            })
+            .expect("host events");
+        engine.set_host_event_lane(true);
+        let content_h = (520.0 - engine.time_axis_height()).max(1.0);
+        engine.layout_panes(content_h);
+        engine.fit_content();
+        assert!(assert_frame_parity(&mut engine, &format!("E10 DPR {dpr}")) > 50);
+    }
+}
+
 #[test]
 fn a_real_engine_frame_lowers_every_prim_it_contains() {
     let mut engine = real_engine_frame(1.5);
