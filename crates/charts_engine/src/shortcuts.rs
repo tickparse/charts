@@ -1206,20 +1206,22 @@ mod tests {
         let mut chart = chart();
         chart.scroll_to_position(-30.0);
         assert!(press(&mut chart, key("ArrowLeft", "ArrowLeft")));
+        assert!(chart.input_key_up(crate::ChartKey::ArrowLeft));
         assert_eq!(
             chart.scroll_position(),
             -31.0,
-            "a press moves exactly one bar"
+            "a tap moves exactly one bar"
         );
         chart.input_tick(100.0);
         assert_eq!(chart.scroll_position(), -31.0, "a tap never glides");
-        assert!(chart.input_key_up(crate::ChartKey::ArrowLeft));
         assert!(press(&mut chart, ctrl(key("ArrowLeft", "ArrowLeft"))));
-        assert_eq!(chart.scroll_position(), -41.0);
         assert!(chart.input_key_up(crate::ChartKey::ArrowLeft));
+        assert_eq!(chart.scroll_position(), -41.0);
         assert!(press(&mut chart, ctrl(key("ArrowRight", "ArrowRight"))));
-        assert_eq!(chart.scroll_position(), -31.0);
         assert!(chart.input_key_up(crate::ChartKey::ArrowRight));
+        assert_eq!(chart.scroll_position(), -31.0);
+        chart.input_tick(200.0);
+        assert_eq!(chart.scroll_position(), -31.0, "a released tap stays put");
 
         let spacing = chart.bar_spacing();
         assert!(press(&mut chart, ctrl(key("ArrowUp", "ArrowUp"))));
@@ -1269,7 +1271,13 @@ mod tests {
         chart.set_shortcut("view.move_left", &["A"]).unwrap();
         chart.scroll_to_position(-30.0);
         assert!(press(&mut chart, key("a", "KeyA")));
-        assert_eq!(chart.scroll_position(), -31.0);
+        assert!(chart.input_key_up_event("a", "KeyA"));
+        assert_eq!(
+            chart.scroll_position(),
+            -31.0,
+            "a remapped tap moves one bar"
+        );
+        assert!(press(&mut chart, key("a", "KeyA")));
         let held = KeyInput {
             repeat: true,
             ..key("a", "KeyA")

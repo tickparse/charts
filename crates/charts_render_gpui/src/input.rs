@@ -1026,10 +1026,14 @@ mod key_tests {
         let input = key_input(&event).unwrap();
         assert_eq!(input.code, "KeyA");
         assert!(chart.input_key_event(input, 0.0));
-        assert_eq!(chart.scroll_position(), -31.0);
         assert!(
             chart.input_key_up_event(w3c_key("a"), letter_code("a")),
             "releasing the remapped key ends its hold"
+        );
+        assert_eq!(
+            chart.scroll_position(),
+            -31.0,
+            "a remapped tap moves one bar"
         );
         assert!(!chart.input_key_up_event(w3c_key("left"), letter_code("left")));
         let left = KeyDownEvent {

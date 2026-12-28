@@ -2626,7 +2626,7 @@ impl ChartEngine {
             return false;
         }
         self.input.keyboard_pan = None;
-        self.cancel_keyboard_scroll();
+        self.release_keyboard_scroll();
         self.input.frame_dirty = true;
         true
     }
@@ -3671,12 +3671,13 @@ impl ChartEngine {
             self.scroll_to_position(self.scroll_position() + delta);
             return;
         }
-        // A fresh press moves exactly one step and glides only if still held. The engine owns the
-        // repeat cadence, so an unchanged OS repeat must not reset velocity; only a new direction
-        // or modifier speed retunes the live session.
+        // A fresh press glides at once; key-up completes one exact step if the glide has not
+        // covered it (a tap). The engine owns the repeat cadence, so an unchanged OS repeat must
+        // not reset velocity; only a new direction or modifier speed retunes the live session.
         let current = self.input.keyboard_pan;
         if !repeat {
-            self.start_keyboard_step(delta, now_ms);
+            self.cancel_keyboard_scroll();
+            self.start_keyboard_scroll(delta, now_ms);
             self.input.keyboard_pan = Some(KeyboardPan { key, delta });
         } else if current != Some(KeyboardPan { key, delta }) {
             self.start_keyboard_scroll(delta, now_ms);
@@ -6470,6 +6471,33 @@ mod tests {
         assert!(chart.input_key_down(ChartKey::ArrowRight, InputModifiers::default(), true, 25.0));
         assert_eq!(chart.scroll_position(), start + 2.0);
         assert!(!chart.input_animating());
+    }
+
+    #[test]
+    fn held_arrow_glides_from_the_first_frames_and_release_stops_at_once() {
+        let mut chart = chart();
+        chart.scroll_to_position(-30.0);
+        let none = InputModifiers::default();
+        assert!(chart.input_key_down(ChartKey::ArrowLeft, none, false, 0.0));
+        chart.input_tick(50.0);
+        let at_50 = chart.scroll_position();
+        assert!(at_50 < -30.0, "a held arrow moves within 50 ms: {at_50}");
+        chart.input_tick(100.0);
+        let at_100 = chart.scroll_position();
+        assert!(at_100 < at_50, "and keeps moving through 100 ms: {at_100}");
+        assert!(
+            -30.0 - at_100 > 0.0 && at_50 - at_100 > -30.0 - at_50,
+            "held motion builds velocity"
+        );
+
+        chart.input_tick(400.0);
+        let held = chart.scroll_position();
+        assert!(held < -31.0, "a long hold travels past one step: {held}");
+        assert!(chart.input_key_up(ChartKey::ArrowLeft));
+        assert_eq!(chart.scroll_position(), held, "release stops at once");
+        assert!(!chart.input_animating());
+        chart.input_tick(800.0);
+        assert_eq!(chart.scroll_position(), held, "no coast after release");
     }
 
     #[test]
