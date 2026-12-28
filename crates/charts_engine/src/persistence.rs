@@ -593,10 +593,94 @@ fn resource(message: impl Into<String>) -> ChartError {
     ChartError::new(ErrorCode::ResourceLimit, message)
 }
 
-fn validate_color(value: &str, field: &str) -> Result<(), ChartError> {
+/// Rejects a color string longer than any restore accepts.
+pub(crate) fn validate_color_bytes(value: &str, field: &str) -> Result<(), ChartError> {
     if value.len() > MAX_COLOR_BYTES {
         return Err(resource(format!("{field} exceeds {MAX_COLOR_BYTES} bytes")));
     }
+    Ok(())
+}
+
+/// The limits every drawing restore shares, so chart-state import and the drawings document
+/// accept the same drawings: the drawing count, unique ids, anchors per drawing and in total,
+/// safe anchor values, and text per drawing and in total.
+pub(crate) struct DrawingRestoreBudget {
+    ids: HashSet<u32>,
+    points: usize,
+    text: usize,
+}
+
+impl DrawingRestoreBudget {
+    pub(crate) fn new(drawings: usize) -> Result<Self, ChartError> {
+        if drawings > PERSISTENCE_MAX_DRAWINGS {
+            return Err(resource(format!(
+                "at most {PERSISTENCE_MAX_DRAWINGS} drawings can be saved or restored"
+            )));
+        }
+        Ok(Self {
+            ids: HashSet::with_capacity(drawings),
+            points: 0,
+            text: 0,
+        })
+    }
+
+    /// Admits a saved drawing id. `0`, `u32::MAX` and repeated ids are rejected.
+    pub(crate) fn id(&mut self, id: u32) -> Result<(), ChartError> {
+        if id == 0 || id == u32::MAX || !self.ids.insert(id) {
+            return Err(invalid(format!("drawing id {id} is invalid or duplicated")));
+        }
+        Ok(())
+    }
+
+    /// Admits `count` anchors of one drawing whose numeric coordinates are `values`.
+    pub(crate) fn anchors(
+        &mut self,
+        drawing: &str,
+        count: usize,
+        mut values: impl Iterator<Item = f64>,
+    ) -> Result<(), ChartError> {
+        if count > PERSISTENCE_MAX_POINTS_PER_DRAWING {
+            return Err(resource(format!(
+                "{drawing} exceeds {PERSISTENCE_MAX_POINTS_PER_DRAWING} anchors"
+            )));
+        }
+        self.points = self
+            .points
+            .checked_add(count)
+            .ok_or_else(|| resource("drawing anchor count overflow"))?;
+        if self.points > PERSISTENCE_MAX_TOTAL_POINTS {
+            return Err(resource(format!(
+                "at most {PERSISTENCE_MAX_TOTAL_POINTS} total anchors can be saved or restored"
+            )));
+        }
+        if values.any(|value| !value.is_finite() || value.abs() > MAX_SAFE_VALUE) {
+            return Err(invalid(format!("{drawing} has an invalid anchor")));
+        }
+        Ok(())
+    }
+
+    /// Admits one drawing's text.
+    pub(crate) fn text(&mut self, drawing: &str, text: &str) -> Result<(), ChartError> {
+        if text.len() > MAX_TEXT_BYTES {
+            return Err(resource(format!("{drawing} text is too large")));
+        }
+        self.text = self
+            .text
+            .checked_add(text.len())
+            .ok_or_else(|| resource("drawing text size overflow"))?;
+        if self.text > MAX_TOTAL_TEXT_BYTES {
+            return Err(resource("drawing text exceeds the document limit"));
+        }
+        Ok(())
+    }
+
+    pub(crate) const fn points(&self) -> usize {
+        self.points
+    }
+}
+
+fn validate_color(value: &str, field: &str) -> Result<(), ChartError> {
+    validate_color_bytes(value, field)?;
     if !value.is_empty() && Color::parse_css(value).is_none() {
         return Err(invalid(format!("{field} is not a supported CSS color")));
     }
@@ -1779,11 +1863,7 @@ impl ChartEngine {
                 "V1 supports at most {PERSISTENCE_MAX_PANES} panes"
             )));
         }
-        if state.drawings.len() > PERSISTENCE_MAX_DRAWINGS {
-            return Err(resource(format!(
-                "V1 supports at most {PERSISTENCE_MAX_DRAWINGS} drawings"
-            )));
-        }
+        let mut budget = DrawingRestoreBudget::new(state.drawings.len())?;
 
         let mut pane_ids = HashSet::with_capacity(state.panes.len());
         let mut panes = Vec::with_capacity(state.panes.len());
@@ -1819,28 +1899,22 @@ impl ChartEngine {
             .enumerate()
             .map(|(index, pane)| (pane.persistent_id, index))
             .collect::<std::collections::HashMap<_, _>>();
-        let mut drawing_ids = HashSet::with_capacity(state.drawings.len());
         let mut drawings = Vec::with_capacity(state.drawings.len());
         let mut drawing_anchor_times = HashMap::new();
         let mut drawing_unix_times = HashMap::new();
         let mut max_drawing_id = 0;
-        let mut total_points = 0usize;
-        let mut total_text = 0usize;
         for item in state.drawings {
-            if item.id == 0 || item.id == u32::MAX || !drawing_ids.insert(item.id) {
-                return Err(invalid(format!(
-                    "drawing id {} is invalid or duplicated",
-                    item.id
-                )));
-            }
+            budget.id(item.id)?;
             let kind = DrawingKind::from_name(&item.kind)
                 .ok_or_else(|| invalid(format!("unknown drawing kind {:?}", item.kind)))?;
-            if item.anchors.len() > PERSISTENCE_MAX_POINTS_PER_DRAWING {
-                return Err(resource(format!(
-                    "drawing {} exceeds {PERSISTENCE_MAX_POINTS_PER_DRAWING} anchors",
-                    item.id
-                )));
-            }
+            let label = format!("drawing {}", item.id);
+            budget.anchors(
+                &label,
+                item.anchors.len(),
+                item.anchors
+                    .iter()
+                    .flat_map(|point| [point.logical, point.price]),
+            )?;
             if (!item.anchor_times_micros.is_empty()
                 && item.anchor_times_micros.len() != item.anchors.len())
                 || (!item.anchor_times.is_empty() && item.anchor_times.len() != item.anchors.len())
@@ -1848,14 +1922,6 @@ impl ChartEngine {
                 return Err(invalid(format!(
                     "drawing {} has an anchor-time count different from its anchors",
                     item.id
-                )));
-            }
-            total_points = total_points
-                .checked_add(item.anchors.len())
-                .ok_or_else(|| resource("drawing anchor count overflow"))?;
-            if total_points > PERSISTENCE_MAX_TOTAL_POINTS {
-                return Err(resource(format!(
-                    "V1 supports at most {PERSISTENCE_MAX_TOTAL_POINTS} total anchors"
                 )));
             }
             if !kind.valid_point_count(item.anchors.len()) {
@@ -1869,17 +1935,6 @@ impl ChartEngine {
             }
             if !item.anchor_times.is_empty() {
                 drawing_unix_times.insert(item.id, item.anchor_times);
-            }
-            if item.anchors.iter().any(|point| {
-                !point.logical.is_finite()
-                    || !point.price.is_finite()
-                    || point.logical.abs() > MAX_SAFE_VALUE
-                    || point.price.abs() > MAX_SAFE_VALUE
-            }) {
-                return Err(invalid(format!(
-                    "drawing {} has an invalid anchor",
-                    item.id
-                )));
             }
             let pane_id = parse_pane_wire_id(&item.pane_id).ok_or_else(|| {
                 invalid(format!("drawing {} has an invalid pane reference", item.id))
@@ -2249,15 +2304,7 @@ impl ChartEngine {
                 drawing.snap_time_to_data = snap;
             }
             if let Some(text) = style.text {
-                if text.len() > MAX_TEXT_BYTES {
-                    return Err(resource(format!("drawing {} text is too large", item.id)));
-                }
-                total_text = total_text
-                    .checked_add(text.len())
-                    .ok_or_else(|| resource("drawing text size overflow"))?;
-                if total_text > MAX_TOTAL_TEXT_BYTES {
-                    return Err(resource("drawing text exceeds the document limit"));
-                }
+                budget.text(&label, &text)?;
                 // Documents written before multi-line labels hold no line breaks, so they load
                 // unchanged; a hand-edited `\r\n` loads as one break.
                 drawing.text = crate::drawings::normalize_drawing_text(&text);
@@ -2392,7 +2439,7 @@ impl ChartEngine {
             drawing_unix_times,
             max_drawing_id,
             max_persistent_pane_id,
-            points: total_points,
+            points: budget.points(),
         })
     }
 

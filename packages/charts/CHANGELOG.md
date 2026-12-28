@@ -127,6 +127,13 @@ are now read at the slot where they are drawn.
 - A `crosshair.snapToIndicators` option that lets the magnet snap to indicator lines, studies and
   overlaid volume.
 - A `crosshair.cursorStyle` option: `"cross"` (default), `"dot"` or `"arrow"`.
+- `export_drawings()` and `import_drawings(document)` save and restore every drawing as a
+  versioned document. Import replaces all drawings, clears drawing undo, and changes nothing when
+  it fails. It throws `ChartError` with `invalid_data`, `serialization_error`,
+  `persistence_version_error` or `resource_limit`. Clipboard data from `copy_drawings` is refused
+  with a message that points to `paste_drawings`.
+- `copy_drawings` above the 64 KiB clipboard limit now throws `resource_limit` with a message
+  saying the size limit was reached, instead of `invalid_data` "no drawings could be copied".
 
 ### Fixed
 
@@ -149,6 +156,12 @@ are now read at the slot where they are drawn.
 - Worker charts (`create_offscreen_chart`) now animate the last-price pulse and tick the
   candle-close countdown every second on their own. Before, both stayed frozen until the next
   input or data update.
+- When a pane closes because its last series left (for example by undoing an indicator), its
+  drawings, trading objects and alert lines detach as with `remove_pane`, and those on lower panes
+  move up with their pane. Before, they kept stale pane numbers and could land on the wrong pane.
+  Undoing the indicator's removal, or redoing a drawing made on its pane, puts them back on the
+  restored pane. Every such pane move, and a `remove_pane` that moves drawings, now advances the
+  drawing revision and reports an edited drawing change, so saving and sync hosts see it.
 
 ### Size
 

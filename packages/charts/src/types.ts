@@ -3818,6 +3818,22 @@ export interface persistence_restore_result {
   skipped_indicators?: string[];
 }
 
+/**
+ * A versioned drawings document written by `export_drawings`. Each entry is a drawing's
+ * `drawings()` record plus restore data (anchor `time` or `sequence_bar`, frozen bars).
+ * Treat it as opaque JSON: store it and pass it back to `import_drawings`.
+ */
+export interface drawings_document {
+  schema: "charts-drawings";
+  schema_version: 1;
+  drawings: Record<string, unknown>[];
+}
+
+/** Old-to-new id mapping returned by `import_drawings`, in document order. */
+export interface drawings_import_result {
+  drawing_ids: { document_id: number | null; id: number }[];
+}
+
 /** A live handle to an engine-owned drawing. */
 export interface drawing_api {
   readonly id: number;
@@ -5426,8 +5442,37 @@ export interface chart_api {
   drawing_object_tree(): unknown[];
   /** Set host-supplied interval metadata used by interval visibility. */
   set_drawing_interval(interval: drawing_interval | null): void;
-  /** Copy selected or explicit drawings into a bounded payload. */
+  /**
+   * Copy selected or explicit drawings into a clipboard payload for `paste_drawings`.
+   * Throws {@link ChartError} `resource_limit` when the payload would exceed the 64 KiB
+   * clipboard size limit.
+   */
   copy_drawings(ids?: readonly number[]): string;
+  /**
+   * Every committed drawing as a versioned drawings document, in z-order. Anchors carry the UTC
+   * time (or sequence bar) they denote, so the document restores onto another history window or
+   * interval of the same instrument. Never returns a partial document: throws
+   * {@link ChartError} `resource_limit` when the drawings exceed what `import_drawings` accepts
+   * (10,000 drawings, 250,000 anchors, 64 KiB text per drawing, 1 MiB text, 8 MiB document).
+   */
+  export_drawings(): drawings_document;
+  /**
+   * Replace every drawing with a document from `export_drawings` and clear drawing undo/redo
+   * history. Each drawing returns to its saved `pane_index`, so restore panes and indicators
+   * (for example with `import_state` or `add_indicator`) before importing drawings. New ids are
+   * allocated; the result maps each document id to its live id.
+   *
+   * The whole document is validated first. On any failure nothing changes, including when a
+   * drawing names a pane this chart lacks. Throws {@link ChartError}: `serialization_error` for
+   * malformed JSON, a wrong schema, or clipboard data from `copy_drawings` (paste that with
+   * `paste_drawings`); `persistence_version_error` for an unsupported `schema_version`;
+   * `invalid_data` for an unknown kind, missing pane, duplicate id, or non-finite/unsafe anchor;
+   * `resource_limit` for documents over the limits listed on `export_drawings`.
+   *
+   * A known option with an invalid value (an unparseable color, a negative width) is ignored and
+   * the drawing keeps its default, as with `apply_options`.
+   */
+  import_drawings(document: drawings_document | string): drawings_import_result;
   /** Paste a payload into a pane and return newly allocated drawing handles. */
   paste_drawings(payload: string, pane_index?: number, logical_offset?: number, price_offset?: number): drawing_api[];
   /** Clone one drawing with a semantic anchor offset. */

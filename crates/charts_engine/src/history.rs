@@ -12,14 +12,15 @@
 //! per-binding state follow it.
 
 use std::any::Any;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::drawings::{Drawing, DrawingChangeCause, DrawingCommand};
 use crate::indicators::{IndicatorPane, indicator_output_style};
 use crate::native_primitives::NativeSeriesPrimitiveKind;
 use crate::{
-    ChartEngine, IndicatorInputSource, IndicatorKind, IndicatorOutputStyle, NativePrimitiveId,
-    SeriesId, VolumeProfileIndicatorOptions,
+    AlertId, ChartEngine, DrawingId, ExecutionId, IndicatorInputSource, IndicatorKind,
+    IndicatorOutputStyle, NativePrimitiveId, OrderId, PANELESS, PositionId, SeriesId,
+    VolumeProfileIndicatorOptions,
 };
 
 /// Committed edits kept per chart; the oldest is forgotten past this bound.
@@ -83,6 +84,22 @@ pub(crate) struct IndicatorSnapshot {
     pane_slot: Option<(usize, f64)>,
     /// Custom studies keep a per-output placement instead of one binding pane.
     dedicated_outputs: Vec<bool>,
+    /// What the binding's pane held when its removal collapsed it, put back when it returns.
+    detached: Option<DetachedPane>,
+}
+
+/// The objects an empty pane's collapse left pane-less, by identity. Restoring the indicator
+/// whose removal collapsed the pane puts them back on the pane it returns to.
+#[derive(Clone, Default)]
+pub(crate) struct DetachedPane {
+    index: usize,
+    drawings: Vec<DrawingId>,
+    /// Drawings whose recorded copies in the history were on the pane.
+    recorded: Vec<DrawingId>,
+    positions: Vec<PositionId>,
+    orders: Vec<OrderId>,
+    executions: Vec<ExecutionId>,
+    alerts: Vec<AlertId>,
 }
 
 impl IndicatorSnapshot {
@@ -224,6 +241,8 @@ pub(crate) struct ChartHistory {
     group_depth: usize,
     /// Set while an undo or redo step applies, so the edits it performs are not recorded again.
     applying: bool,
+    /// Drawings a pane removal or return moved while a step applied, reported by the step.
+    pub(crate) moved_drawings: Vec<DrawingId>,
     next_host_edit: u64,
     changes: VecDeque<ChartHistoryChange>,
 }
@@ -285,13 +304,28 @@ impl ChartHistory {
     }
 
     /// Follow a pane removal, swap or move in every recorded drawing.
-    pub(crate) fn remap_drawing_panes<F>(&mut self, map: F)
-    where
-        F: Fn(usize) -> usize + Copy,
-    {
-        self.for_each_drawing(&mut |command| command.remap_panes_with(map));
+    pub(crate) fn remap_drawing_panes(&mut self, map: impl Fn(usize) -> usize) {
+        self.for_each_recorded_drawing(&mut |drawing| drawing.pane_index = map(drawing.pane_index));
+    }
+
+    /// The drawings whose recorded copies sit on pane `index`.
+    fn recorded_drawings_on(&mut self, index: usize) -> Vec<DrawingId> {
+        let mut ids = Vec::new();
+        self.for_each_recorded_drawing(&mut |drawing| {
+            if drawing.pane_index == index {
+                ids.push(drawing.id);
+            }
+        });
+        ids.sort_unstable();
+        ids.dedup();
+        ids
+    }
+
+    /// Visit every drawing copy the history keeps, including the options-edit baselines.
+    fn for_each_recorded_drawing(&mut self, apply: &mut impl FnMut(&mut Drawing)) {
+        self.for_each_drawing(&mut |command| command.for_each_drawing_mut(&mut *apply));
         for drawing in &mut self.options_edit {
-            drawing.pane_index = map(drawing.pane_index);
+            apply(drawing);
         }
     }
 
@@ -443,12 +477,14 @@ impl ChartEngine {
                     other.remap(&ids);
                 }
             }
-            if drawings {
+            let moved = std::mem::take(&mut self.history.moved_drawings);
+            if let Some(before) = before {
+                // The before-copy already reports a pane the step moved a drawing to.
                 self.bump_drawing_sync_revision();
                 self.drawing_revision = self.drawing_revision.wrapping_add(1);
-            }
-            if let Some(before) = before {
                 self.note_drawing_replacement(&before, cause);
+            } else {
+                self.note_drawing_panes_changed(moved, cause);
             }
             // Restoring a study or profile can change the drawing selection too.
             self.note_drawing_selection(cause);
@@ -570,6 +606,7 @@ impl ChartEngine {
             pane,
             pane_slot,
             dedicated_outputs,
+            detached: None,
         })
     }
 
@@ -612,7 +649,20 @@ impl ChartEngine {
         }
     }
 
-    pub(crate) fn record_indicators_removed(&mut self, bindings: Vec<IndicatorSnapshot>) {
+    /// Record removed bindings. `collapsed` is what the removed `series` left behind when its
+    /// pane collapsed; the binding owning it brings it back on undo.
+    pub(crate) fn record_indicators_removed(
+        &mut self,
+        mut bindings: Vec<IndicatorSnapshot>,
+        series: SeriesId,
+        collapsed: Option<DetachedPane>,
+    ) {
+        if let Some(owner) = bindings
+            .iter_mut()
+            .find(|binding| binding.outputs.contains(&series))
+        {
+            owner.detached = collapsed;
+        }
         if !bindings.is_empty() {
             self.history.push(HistoryEntry::Indicators {
                 added: false,
@@ -637,7 +687,8 @@ impl ChartEngine {
                 .iter()
                 .filter_map(|indicator| indicator.outputs.first().copied())
                 .collect::<Vec<_>>();
-            let tombstones = self.remove_series_tracked(snapshot.binding());
+            let (tombstones, collapsed) = self.remove_series_collapsing(snapshot.binding());
+            snapshot.detached = collapsed;
             for binding in live.into_iter().filter(|id| tombstones.contains(id)) {
                 self.history
                     .note(ChartHistoryChange::IndicatorRemoved(binding));
@@ -666,6 +717,9 @@ impl ChartEngine {
                 ids.series.insert(old, new);
             }
             snapshot.outputs = outputs;
+            if let Some(detached) = snapshot.detached.take() {
+                self.reattach_pane(&detached, snapshot);
+            }
             self.history.note(ChartHistoryChange::IndicatorRestored {
                 previous,
                 binding: snapshot.binding(),
@@ -750,6 +804,107 @@ impl ChartEngine {
         if index != current && index > 0 && index < self.panes.len() {
             let _ = self.move_pane(current, index);
         }
+    }
+
+    /// What sits on pane `index`, read just before an empty pane collapses.
+    pub(crate) fn pane_contents(&mut self, index: usize) -> DetachedPane {
+        let trading = &self.trading_state;
+        DetachedPane {
+            index,
+            drawings: (self.drawings.iter())
+                .filter(|drawing| drawing.pane_index == index)
+                .map(|drawing| drawing.id)
+                .collect(),
+            recorded: self.history.recorded_drawings_on(index),
+            positions: (trading.positions.iter())
+                .filter(|value| value.pane_index == index)
+                .map(|value| value.id.clone())
+                .collect(),
+            orders: (trading.orders.iter())
+                .filter(|value| value.pane_index == index)
+                .map(|value| value.id.clone())
+                .collect(),
+            executions: (trading.executions.iter())
+                .filter(|value| value.pane_index == index)
+                .map(|value| value.id.clone())
+                .collect(),
+            alerts: (self.alert_state.lines.iter())
+                .filter(|line| line.pane_index == index)
+                .map(|line| line.id.clone())
+                .collect(),
+        }
+    }
+
+    /// Put the objects a collapse left pane-less back on the pane a restored binding returned
+    /// to. Nothing moves unless the binding came back alone on that pane (without room for a
+    /// pane it shares another), and an object placed on a pane since then stays there. Lower
+    /// panes already followed the returning pane through `move_pane`.
+    fn reattach_pane(&mut self, detached: &DetachedPane, snapshot: &IndicatorSnapshot) {
+        let pane = detached.index;
+        let mut on_pane = self
+            .series
+            .iter()
+            .filter(|series| !series.removed && series.pane_index == pane)
+            .peekable();
+        if on_pane.peek().is_none() || !on_pane.all(|series| snapshot.outputs.contains(&series.id))
+        {
+            return;
+        }
+        // Returns whether the object moved back.
+        let back = |index: &mut usize| {
+            let moved = *index == PANELESS;
+            if moved {
+                *index = pane;
+            }
+            moved
+        };
+        // Up to 4,096 objects of each kind, so membership is a hash lookup.
+        fn set<T: Eq + std::hash::Hash>(ids: &[T]) -> HashSet<&T> {
+            ids.iter().collect()
+        }
+        let mut moved = Vec::new();
+        let drawings = set(&detached.drawings);
+        for drawing in &mut self.drawings {
+            if drawings.contains(&drawing.id) && back(&mut drawing.pane_index) {
+                moved.push(drawing.id);
+            }
+        }
+        let recorded = set(&detached.recorded);
+        self.history.for_each_recorded_drawing(&mut |drawing| {
+            if recorded.contains(&drawing.id) {
+                back(&mut drawing.pane_index);
+            }
+        });
+        let trading = &mut self.trading_state;
+        let positions = set(&detached.positions);
+        for value in &mut trading.positions {
+            if positions.contains(&value.id) {
+                back(&mut value.pane_index);
+            }
+        }
+        let orders = set(&detached.orders);
+        for value in &mut trading.orders {
+            if orders.contains(&value.id) {
+                back(&mut value.pane_index);
+            }
+        }
+        let executions = set(&detached.executions);
+        for value in &mut trading.executions {
+            if executions.contains(&value.id) {
+                back(&mut value.pane_index);
+            }
+        }
+        let alerts = set(&detached.alerts);
+        for line in &mut self.alert_state.lines {
+            if alerts.contains(&line.id) {
+                back(&mut line.pane_index);
+            }
+        }
+        self.drawing_runtime
+            .borrow_mut()
+            .rebuild_panes(&self.drawings, self.panes.len());
+        self.note_drawing_panes_changed(moved, DrawingChangeCause::Edit);
+        self.invalidate_frame_all();
     }
 
     /// Move a recreated binding back to `index` in creation order, never ahead of a binding it
@@ -973,6 +1128,175 @@ mod tests {
                 .and_then(|payload| payload.downcast_ref::<u32>()),
             Some(&8)
         );
+    }
+
+    /// A chart with RSI on pane 1 and, for `middle`, a host series on pane 2 below it.
+    fn rsi_pane_chart(middle: bool) -> (ChartEngine, SeriesId, Option<SeriesId>) {
+        let mut chart = chart();
+        let rsi = chart.add_indicator_kind(0, IndicatorKind::Rsi { period: 14 }, None)[0];
+        assert_eq!(chart.series_entry(rsi).unwrap().pane_index, 1);
+        let below = middle.then(|| {
+            let line = chart.add_series(crate::SeriesKind::Line);
+            chart.set_series_pane(line, 2, None);
+            assert_eq!(chart.series_entry(line).unwrap().pane_index, 2);
+            line
+        });
+        (chart, rsi, below)
+    }
+
+    fn line_on(chart: &mut ChartEngine, pane: usize) -> crate::DrawingId {
+        let point = crate::DrawingPoint {
+            logical: 5.0,
+            price: 50.0,
+        };
+        chart
+            .add_drawing(DrawingKind::HorizontalLine, pane, vec![point], None)
+            .unwrap()
+    }
+
+    /// The last step advanced the drawing revision past `revision` and reported `id` as edited.
+    fn assert_pane_change(chart: &mut ChartEngine, id: crate::DrawingId, revision: &mut u64) {
+        assert!(chart.drawing_revision() > *revision);
+        *revision = chart.drawing_revision();
+        let changes = chart.take_drawing_changes();
+        assert!(
+            changes
+                .iter()
+                .any(|change| change.kind == crate::DrawingChangeKind::Edited
+                    && change.ids.contains(&id)
+                    && change.revision == *revision),
+            "{changes:?}"
+        );
+    }
+
+    #[test]
+    fn undoing_an_indicator_removal_returns_what_its_pane_held() {
+        for middle in [false, true] {
+            let (mut chart, rsi, below) = rsi_pane_chart(middle);
+            let on_rsi = line_on(&mut chart, 1);
+            let lower = below.map(|_| line_on(&mut chart, 2));
+            chart
+                .set_alert_snapshot(crate::AlertSnapshot {
+                    lines: vec![crate::AlertLine {
+                        id: AlertId::new("alert").unwrap(),
+                        pane_index: 1,
+                        price_scale: crate::AlertPriceScale::Right,
+                        price: 50.0,
+                        condition: crate::AlertCondition::Crossing,
+                        frequency: crate::AlertFrequency::OnlyOnce,
+                        status: crate::AlertLineStatus::Active,
+                        label: None,
+                    }],
+                })
+                .unwrap();
+            chart
+                .set_trading_snapshot(crate::TradingSnapshot {
+                    positions: vec![crate::TradingPosition {
+                        id: PositionId::new("position").unwrap(),
+                        account_id: None,
+                        pane_index: 1,
+                        price_scale: crate::TradingPriceScale::Right,
+                        side: crate::PositionSide::Long,
+                        average_price: 50.0,
+                        quantity: 1.0,
+                        display_pnl: None,
+                        currency: None,
+                        annotations: Vec::new(),
+                    }],
+                    executions: vec![crate::TradingExecution {
+                        id: ExecutionId::new("execution").unwrap(),
+                        account_id: None,
+                        pane_index: 1,
+                        price_scale: crate::TradingPriceScale::Right,
+                        side: crate::OrderSide::Buy,
+                        kind: crate::ExecutionKind::Entry,
+                        time: 3600,
+                        price: 50.0,
+                        quantity: 1.0,
+                        order_id: None,
+                        position_id: None,
+                        marker_shape: crate::ExecutionMarkerShape::Arrow,
+                        size_by_quantity: false,
+                    }],
+                    ..crate::TradingSnapshot::default()
+                })
+                .unwrap();
+            let panes = |chart: &ChartEngine| {
+                (
+                    chart.drawing(on_rsi).unwrap().pane_index,
+                    lower.map(|id| chart.drawing(id).unwrap().pane_index),
+                    chart.alert_state.lines[0].pane_index,
+                    chart.trading_state.positions[0].pane_index,
+                    chart.trading_state.executions[0].pane_index,
+                )
+            };
+            let held = (1, middle.then_some(2), 1, 1, 1);
+            let detached = (PANELESS, middle.then_some(1), PANELESS, PANELESS, PANELESS);
+            chart.take_drawing_changes();
+            let mut revision = chart.drawing_revision();
+
+            assert!(chart.remove_series(rsi));
+            assert_pane_change(&mut chart, on_rsi, &mut revision);
+            assert_eq!(panes(&chart), detached, "middle: {middle}");
+            assert!(chart.undo());
+            assert_pane_change(&mut chart, on_rsi, &mut revision);
+            assert_eq!(panes(&chart), held, "middle: {middle}");
+            assert!(chart.redo());
+            assert_pane_change(&mut chart, on_rsi, &mut revision);
+            assert_eq!(panes(&chart), detached, "middle: {middle}");
+            assert!(chart.undo());
+            assert_pane_change(&mut chart, on_rsi, &mut revision);
+            assert_eq!(panes(&chart), held, "middle: {middle}");
+            if let Some(line) = below {
+                assert_eq!(chart.series_entry(line).unwrap().pane_index, 2);
+            }
+            chart.build_frame();
+        }
+    }
+
+    #[test]
+    fn an_indicator_restored_without_room_for_its_pane_leaves_its_objects_paneless() {
+        let (mut chart, rsi, _) = rsi_pane_chart(false);
+        let drawing = line_on(&mut chart, 1);
+        assert!(chart.remove_series(rsi));
+        assert_eq!(chart.drawing(drawing).unwrap().pane_index, PANELESS);
+        while chart.panes.len() < crate::PERSISTENCE_MAX_PANES {
+            chart.add_pane(false).expect("room for another pane");
+        }
+        chart.take_drawing_changes();
+        let revision = chart.drawing_revision();
+
+        assert!(chart.undo());
+        // It draws over its source; the empty user pane at its old index gains nothing.
+        let binding = chart.indicators[0].outputs[0];
+        assert_eq!(chart.series_entry(binding).unwrap().pane_index, 0);
+        assert_eq!(chart.drawing(drawing).unwrap().pane_index, PANELESS);
+        assert_eq!(chart.drawing_revision(), revision);
+        assert!(chart.take_drawing_changes().is_empty());
+        chart.build_frame();
+    }
+
+    #[test]
+    fn redoing_a_drawing_after_its_indicator_returns_puts_it_on_that_pane() {
+        for middle in [false, true] {
+            let (mut chart, _, below) = rsi_pane_chart(middle);
+            let drawing = line_on(&mut chart, 1);
+            assert!(chart.undo());
+            assert!(chart.drawing(drawing).is_none());
+            assert!(chart.undo());
+            assert!(!chart.has_indicator_bindings());
+            assert!(chart.redo());
+            assert!(chart.redo());
+            assert_eq!(
+                chart.drawing(drawing).unwrap().pane_index,
+                1,
+                "middle: {middle}"
+            );
+            if let Some(line) = below {
+                assert_eq!(chart.series_entry(line).unwrap().pane_index, 2);
+            }
+            chart.build_frame();
+        }
     }
 
     #[test]

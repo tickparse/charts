@@ -2046,25 +2046,21 @@ impl DrawingCommand {
         }
     }
 
-    /// Follow a pane removal, swap or move in every drawing the command carries.
-    pub(crate) fn remap_panes_with<F>(&mut self, map: F)
-    where
-        F: Fn(usize) -> usize + Copy,
-    {
-        let remap = |drawing: &mut Drawing| drawing.pane_index = map(drawing.pane_index);
+    /// Visit every drawing the command carries, to follow a pane change in each of them.
+    pub(crate) fn for_each_drawing_mut(&mut self, apply: &mut impl FnMut(&mut Drawing)) {
         match self {
-            Self::Create { drawing, .. } | Self::Delete { drawing, .. } => remap(drawing),
+            Self::Create { drawing, .. } | Self::Delete { drawing, .. } => apply(drawing),
             Self::Update { before, after } => {
-                remap(before);
-                remap(after);
+                apply(before);
+                apply(after);
             }
-            Self::Clear { drawings } => drawings.iter_mut().for_each(remap),
+            Self::Clear { drawings } => drawings.iter_mut().for_each(apply),
             Self::Reorder { before, after } | Self::BatchUpdate { before, after } => {
-                before.iter_mut().chain(after.iter_mut()).for_each(remap);
+                before.iter_mut().chain(after.iter_mut()).for_each(apply);
             }
             Self::Batch(commands) => {
                 for command in commands {
-                    command.remap_panes_with(map);
+                    command.for_each_drawing_mut(apply);
                 }
             }
         }
@@ -5421,7 +5417,11 @@ impl ChartEngine {
     }
 
     /// Copy selected or explicitly supplied drawings to a bounded, revisioned payload.
-    pub fn copy_drawings_json(&self, ids: &[DrawingId]) -> Option<String> {
+    ///
+    /// # Errors
+    ///
+    /// Returns `resource_limit` when the payload would exceed the 64 KiB clipboard limit.
+    pub fn copy_drawings_json(&self, ids: &[DrawingId]) -> Result<String, crate::ChartError> {
         let ids = if ids.is_empty() {
             &self.selected_drawings
         } else {
@@ -5447,8 +5447,19 @@ impl ChartEngine {
             revision: self.drawing_sync_revision,
             drawings,
         };
-        let bytes = serde_json::to_vec(&payload).ok()?;
-        (bytes.len() <= crate::MAX_DRAWING_TEMPLATE_BYTES).then(|| String::from_utf8(bytes).ok())?
+        let payload = serde_json::to_string(&payload).map_err(|error| {
+            crate::ChartError::new(crate::ErrorCode::SerializationError, error.to_string())
+        })?;
+        if payload.len() > crate::MAX_DRAWING_TEMPLATE_BYTES {
+            return Err(crate::ChartError::new(
+                crate::ErrorCode::ResourceLimit,
+                format!(
+                    "the copied drawings reach the {} KiB clipboard size limit; copy fewer drawings",
+                    crate::MAX_DRAWING_TEMPLATE_BYTES / 1024
+                ),
+            ));
+        }
+        Ok(payload)
     }
 
     /// Paste a clipboard payload into one pane with a semantic anchor offset. Validation happens
@@ -5538,7 +5549,7 @@ impl ChartEngine {
         logical_offset: f64,
         price_offset: f64,
     ) -> Option<DrawingId> {
-        let payload = self.copy_drawings_json(&[id])?;
+        let payload = self.copy_drawings_json(&[id]).ok()?;
         self.paste_drawings_json(
             &payload,
             self.drawing(id)?.pane_index,

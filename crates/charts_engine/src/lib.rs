@@ -4041,8 +4041,17 @@ impl ChartEngine {
     /// output series dropped with it (empty when the id is unknown or already removed). Hosts
     /// use the report to fire per-series removal events and drop their own per-series state.
     pub fn remove_series_tracked(&mut self, id: SeriesId) -> Vec<SeriesId> {
+        self.remove_series_collapsing(id).0
+    }
+
+    /// `remove_series_tracked` that also returns what the series' pane held when removing an
+    /// indicator output collapsed it, so the history can put it back with the indicator.
+    pub(crate) fn remove_series_collapsing(
+        &mut self,
+        id: SeriesId,
+    ) -> (Vec<SeriesId>, Option<history::DetachedPane>) {
         if !self.series.iter().any(|s| s.id == id && !s.removed) {
-            return Vec::new();
+            return (Vec::new(), None);
         }
         // The pane losing the series may collapse afterwards (reference `_cleanupIfPaneIsEmpty`).
         let home_pane = self
@@ -4177,13 +4186,20 @@ impl ChartEngine {
         // reference chart-model.ts `removeSeries`: prune the pane the series left when it is empty
         // and not preserved (a pane-less index — after an explicit `remove_pane` — prunes
         // nothing).
+        let mut collapsed = None;
         if let Some(pane_index) = home_pane {
-            self.cleanup_if_pane_is_empty(pane_index);
+            // Only an indicator's removal is undone with its pane, so only it needs the contents.
+            let contents = removed_indicators
+                .as_ref()
+                .map(|_| self.pane_contents(pane_index));
+            if self.cleanup_if_pane_is_empty(pane_index) {
+                collapsed = contents;
+            }
         }
         if let Some(snapshots) = removed_indicators {
-            self.record_indicators_removed(snapshots);
+            self.record_indicators_removed(snapshots, id, collapsed.clone());
         }
-        tombstones
+        (tombstones, collapsed)
     }
 
     /// Record a series primitive's autoscale contribution for the next autoscale pass (plugin
@@ -4356,45 +4372,49 @@ impl ChartEngine {
             Some(replacement) => std::mem::replace(&mut self.panes[index], replacement),
             None => self.panes.remove(index),
         };
+        self.detach_removed_pane(index, &removed, !replacing_last);
+        true
+    }
+
+    /// Follow the pane `removed` leaving slot `index`, for an explicit removal and for an empty
+    /// pane's collapse alike. Series, drawings, trading objects and alert lines on it become
+    /// pane-less; with `shift` (the slot closed rather than took a fresh pane) those below move
+    /// one pane up. Recorded drawing edits and the drawing runtime follow the same mapping.
+    fn detach_removed_pane(&mut self, index: usize, removed: &Pane, shift: bool) {
+        let removed_id = removed.stable_id();
         self.general_horizontal_domains
             .remove(removed.general_horizontal_domain);
         self.general_axes.remove_pane(removed_id);
         self.native_pane_primitives
             .retain(|primitive| Some(primitive.pane_id) != removed_id);
-        for s in &mut self.series {
-            if s.pane_index == index {
-                s.pane_index = PANELESS;
-            } else if !replacing_last && s.pane_index != PANELESS && s.pane_index > index {
-                s.pane_index -= 1;
-            }
-        }
-        for drawing in &mut self.drawings {
-            if drawing.pane_index == index {
-                drawing.pane_index = PANELESS;
-            } else if !replacing_last
-                && drawing.pane_index != PANELESS
-                && drawing.pane_index > index
-            {
-                drawing.pane_index -= 1;
-            }
-        }
         let remap = move |pane: usize| {
             if pane == index {
                 PANELESS
-            } else if !replacing_last && pane != PANELESS && pane > index {
+            } else if shift && pane != PANELESS && pane > index {
                 pane - 1
             } else {
                 pane
             }
         };
+        for s in &mut self.series {
+            s.pane_index = remap(s.pane_index);
+        }
+        let mut moved = Vec::new();
+        for drawing in &mut self.drawings {
+            let pane = remap(drawing.pane_index);
+            if pane != drawing.pane_index {
+                drawing.pane_index = pane;
+                moved.push(drawing.id);
+            }
+        }
         self.remove_trading_pane(index);
         self.remove_alert_pane(index);
         self.drawing_runtime
             .borrow_mut()
             .rebuild_panes(&self.drawings, self.panes.len());
         self.history.remap_drawing_panes(remap);
+        self.note_drawing_panes_changed(moved, drawings::DrawingChangeCause::Edit);
         self.invalidate_frame_all();
-        true
     }
 
     /// reference chart-model.ts `swapPanes`: the two panes trade places; their series assignments,
@@ -4658,8 +4678,9 @@ impl ChartEngine {
     }
 
     /// Port of reference chart-model.ts `_cleanupIfPaneIsEmpty`: a pane left without any live
-    /// series collapses unless it is preserved or the last remaining pane. Series below
-    /// shift one pane up. Returns true when the pane was removed.
+    /// series collapses unless it is preserved or the last remaining pane. Its drawings become
+    /// pane-less and everything below shifts one pane up, as in [`Self::remove_pane`]. Returns
+    /// true when the pane was removed.
     fn cleanup_if_pane_is_empty(&mut self, pane_index: usize) -> bool {
         if pane_index >= self.panes.len() || self.panes.len() <= 1 {
             return false;
@@ -4686,14 +4707,7 @@ impl ChartEngine {
             return false;
         }
         let removed = self.panes.remove(pane_index);
-        self.general_horizontal_domains
-            .remove(removed.general_horizontal_domain);
-        self.general_axes.remove_pane(removed.stable_id());
-        for s in &mut self.series {
-            if s.pane_index != PANELESS && s.pane_index > pane_index {
-                s.pane_index -= 1;
-            }
-        }
+        self.detach_removed_pane(pane_index, &removed, true);
         true
     }
 

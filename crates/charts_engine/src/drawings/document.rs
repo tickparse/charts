@@ -15,10 +15,10 @@ use serde_json::Value;
 
 use super::{
     BarsPatternBar, Drawing, DrawingAnchorTime, DrawingId, DrawingKind, DrawingPatch, DrawingPoint,
-    MAX_BARS_PATTERN_BARS, MAX_DRAWING_POINTS,
+    valid_bars_pattern,
 };
 use crate::persistence::{
-    PERSISTENCE_MAX_DOCUMENT_BYTES, PERSISTENCE_MAX_DRAWINGS, PERSISTENCE_MAX_TOTAL_POINTS,
+    DrawingRestoreBudget, PERSISTENCE_MAX_DOCUMENT_BYTES, validate_color_bytes,
 };
 use crate::{ChartEngine, ChartError, ErrorCode};
 
@@ -72,6 +72,45 @@ fn serialization(message: impl Into<String>) -> ChartError {
     ChartError::new(ErrorCode::SerializationError, message)
 }
 
+/// Rejects the parts of a drawing's options that exceed what any restore accepts: its text
+/// against the document text budget and every color string against the color size limit.
+/// Values that are merely invalid (an unparseable color, an out-of-range width) are left to
+/// [`Drawing::apply_patch`], which ignores them as every other option write does.
+fn admit_patch(
+    budget: &mut DrawingRestoreBudget,
+    label: &str,
+    patch: &DrawingPatch,
+) -> Result<(), ChartError> {
+    if let Some(text) = &patch.text {
+        budget.text(label, text)?;
+    }
+    for color in [
+        &patch.color,
+        &patch.fill_color,
+        &patch.preview_fill_color,
+        &patch.middle_line_color,
+        &patch.label_color,
+        &patch.label_text_color,
+        &patch.text_color,
+        &patch.box_color,
+        &patch.box_border_color,
+        &patch.level_trend_line_color,
+        &patch.position_profit_color,
+        &patch.position_loss_color,
+        &patch.profile_value_area_color,
+        &patch.profile_volume_color,
+        &patch.profile_positive_color,
+        &patch.profile_negative_color,
+        &patch.profile_poc_color,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        validate_color_bytes(color, &format!("{label} color"))?;
+    }
+    Ok(())
+}
+
 fn pending_at<T: Copy>(pending: Option<&Vec<Option<T>>>, index: usize) -> Option<T> {
     pending?.get(index).copied().flatten()
 }
@@ -83,9 +122,25 @@ impl ChartEngine {
     ///
     /// # Errors
     ///
-    /// Returns an error when the document cannot be serialized or exceeds the persistence size
-    /// limit.
+    /// Returns an error, and never a partial document, when the document cannot be serialized
+    /// or would exceed a limit [`Self::import_drawings_json`] enforces: `resource_limit` for
+    /// too many drawings, anchors, text or bytes.
     pub fn export_drawings_json(&self) -> Result<String, ChartError> {
+        // The same budget import applies, so every exported document can be imported again.
+        let mut budget = DrawingRestoreBudget::new(self.drawings.len())?;
+        for drawing in &self.drawings {
+            let label = format!("drawing {}", drawing.id);
+            budget.id(drawing.id)?;
+            budget.anchors(
+                &label,
+                drawing.points.len(),
+                drawing
+                    .points
+                    .iter()
+                    .flat_map(|point| [point.logical, point.price]),
+            )?;
+            budget.text(&label, &drawing.text)?;
+        }
         let time_axis = self.sequence_points().is_none();
         let history = self.data.canonical_merged_times();
         let drawings = self
@@ -166,9 +221,15 @@ impl ChartEngine {
                 "unsupported or missing drawings document schema",
             ));
         }
-        let version = envelope
-            .get("schema_version")
-            .and_then(Value::as_u64)
+        // Clipboard payloads share the schema name but carry no version; they paste by offset.
+        let Some(version) = envelope.get("schema_version") else {
+            return Err(serialization(
+                "this is clipboard data from copy_drawings, not a drawings document; \
+                 use paste_drawings to paste it",
+            ));
+        };
+        let version = version
+            .as_u64()
             .ok_or_else(|| serialization("schema_version must be an integer"))?;
         if version != u64::from(DRAWINGS_DOCUMENT_VERSION) {
             return Err(ChartError::new(
@@ -180,11 +241,7 @@ impl ChartEngine {
             .get("drawings")
             .and_then(Value::as_array)
             .ok_or_else(|| serialization("drawings document has no drawings array"))?;
-        if items.len() > PERSISTENCE_MAX_DRAWINGS {
-            return Err(resource(format!(
-                "drawings document holds more than {PERSISTENCE_MAX_DRAWINGS} drawings"
-            )));
-        }
+        let mut budget = DrawingRestoreBudget::new(items.len())?;
         let first_id = self.next_drawing_id;
         let next_drawing_id = u32::try_from(items.len())
             .ok()
@@ -200,7 +257,6 @@ impl ChartEngine {
         let mut imported = Vec::with_capacity(items.len());
         let mut pending_bars = HashMap::new();
         let mut pending_times = HashMap::new();
-        let mut total_points = 0_usize;
         for ((position, value), id) in items.iter().enumerate().zip(first_id..) {
             let item = serde_json::from_value::<DocumentItem>(value.clone())
                 .map_err(|error| invalid(format!("drawing {position} is malformed: {error}")))?;
@@ -221,25 +277,28 @@ impl ChartEngine {
                     item.pane_index
                 )));
             }
-            if item.points.len() > MAX_DRAWING_POINTS || !kind.valid_point_count(item.points.len())
+            if let Some(document_id) = item.id {
+                budget.id(document_id)?;
+            }
+            let label = format!("drawing {position}");
+            budget.anchors(
+                &label,
+                item.points.len(),
+                item.points
+                    .iter()
+                    .flat_map(|point| [point.logical, point.price]),
+            )?;
+            if !kind.valid_point_count(item.points.len()) {
+                return Err(invalid(format!("{label} has an invalid anchor count")));
+            }
+            if item
+                .points
+                .iter()
+                .any(|point| point.time.is_some_and(|time| !time.is_finite()))
             {
-                return Err(invalid(format!(
-                    "drawing {position} has an invalid anchor count"
-                )));
+                return Err(invalid(format!("{label} has an invalid anchor")));
             }
-            total_points = total_points.saturating_add(item.points.len());
-            if total_points > PERSISTENCE_MAX_TOTAL_POINTS {
-                return Err(resource(format!(
-                    "drawings document holds more than {PERSISTENCE_MAX_TOTAL_POINTS} anchors"
-                )));
-            }
-            if item.points.iter().any(|point| {
-                !point.logical.is_finite()
-                    || !point.price.is_finite()
-                    || point.time.is_some_and(|time| !time.is_finite())
-            }) {
-                return Err(invalid(format!("drawing {position} has an invalid anchor")));
-            }
+            admit_patch(&mut budget, &label, &patch)?;
 
             let mut points = Vec::with_capacity(item.points.len());
             let mut unresolved_times = Vec::with_capacity(item.points.len());
@@ -296,9 +355,7 @@ impl ChartEngine {
                             "drawing {position} has no bars pattern and no source bars"
                         ))
                     })?
-                } else if item.bars_pattern.len() > MAX_BARS_PATTERN_BARS
-                    || !item.bars_pattern.iter().all(|bar| bar.valid())
-                {
+                } else if !valid_bars_pattern(&item.bars_pattern) {
                     return Err(invalid(format!(
                         "drawing {position} has an invalid bars pattern"
                     )));
@@ -730,5 +787,270 @@ mod tests {
 
         assert_eq!(chart.drawings.len(), 1);
         assert_eq!(chart.drawing_revision(), revision);
+    }
+
+    const FIXTURE_DOCUMENT: &str = include_str!("../../fixtures/drawings/v0_1_1_document.json");
+    const FIXTURE_CLIPBOARD: &str = include_str!("../../fixtures/drawings/v0_1_1_clipboard.json");
+    const FIXTURE_SYNC: &str = include_str!("../../fixtures/drawings/v0_1_1_sync.json");
+
+    /// The bars the 0.1.1 fixtures were saved over, with an RSI study in pane 1.
+    fn rsi_chart() -> ChartEngine {
+        let mut chart = ChartEngine::new(800.0, 500.0, 1.0);
+        let times = (0..20)
+            .map(|index| f64::from(1_700_000_000 + index * 60))
+            .collect::<Vec<_>>();
+        let values = (0..20)
+            .map(|index| 100.0 + f64::from(index))
+            .collect::<Vec<_>>();
+        chart
+            .set_series_data(0, &times, &values, &values, &values, &values)
+            .unwrap();
+        let rsi = chart.add_indicator_kind(0, crate::IndicatorKind::Rsi { period: 14 }, None);
+        assert_eq!(chart.series_entry(rsi[0]).unwrap().pane_index, 1);
+        chart.build_frame();
+        chart
+    }
+
+    /// A chart with one undoable drawing in the main pane and one in the RSI pane.
+    fn edited_rsi_chart() -> ChartEngine {
+        let mut chart = rsi_chart();
+        chart
+            .add_drawing(
+                DrawingKind::TrendLine,
+                0,
+                vec![point(2.0, 101.0), point(8.0, 107.0)],
+                None,
+            )
+            .unwrap();
+        chart
+            .add_drawing(DrawingKind::HorizontalLine, 1, vec![point(5.0, 70.0)], None)
+            .unwrap();
+        chart
+    }
+
+    fn expect_rejected(chart: &mut ChartEngine, document: &str, code: ErrorCode) -> ChartError {
+        let before = chart.drawings_json();
+        let revision = chart.drawing_revision();
+        let next_id = chart.next_drawing_id;
+        let error = chart.import_drawings_json(document).unwrap_err();
+        assert_eq!(error.code, code, "{}", error.message());
+        assert_eq!(chart.drawings_json(), before);
+        assert_eq!(chart.drawing_revision(), revision);
+        assert_eq!(chart.next_drawing_id, next_id);
+        error
+    }
+
+    fn exported(chart: &ChartEngine) -> Value {
+        serde_json::from_str(&chart.export_drawings_json().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn drawings_return_to_their_indicator_pane() {
+        let source = edited_rsi_chart();
+        let document = source.export_drawings_json().unwrap();
+        let mut restored = rsi_chart();
+        restored.import_drawings_json(&document).unwrap();
+        let panes = restored
+            .drawings
+            .iter()
+            .map(|drawing| drawing.pane_index)
+            .collect::<Vec<_>>();
+        assert_eq!(panes, vec![0, 1]);
+
+        // Without the RSI pane the import is refused rather than moving the drawing.
+        let mut bare = chart_with_bar_times(&minute_bars(0, 11), Some(MINUTE));
+        expect_rejected(&mut bare, &document, ErrorCode::InvalidData);
+        assert!(bare.drawings.is_empty());
+    }
+
+    #[test]
+    fn undoing_the_indicator_under_imported_drawings_detaches_them_like_remove_pane() {
+        let mut chart = rsi_chart();
+        let line = chart.add_series(crate::SeriesKind::Line);
+        chart.set_series_pane(line, 2, None);
+        assert_eq!(chart.series_entry(line).unwrap().pane_index, 2);
+        for pane in [1, 2] {
+            chart
+                .add_drawing(
+                    DrawingKind::HorizontalLine,
+                    pane,
+                    vec![point(5.0, 70.0)],
+                    None,
+                )
+                .unwrap();
+        }
+        let document = chart.export_drawings_json().unwrap();
+        chart.import_drawings_json(&document).unwrap();
+
+        // The drawing edits are forgotten, so undo removes the RSI study and its pane collapses.
+        assert!(chart.undo());
+        assert_eq!(chart.panes.len(), 2);
+        assert_eq!(chart.series_entry(line).unwrap().pane_index, 1);
+        let panes = chart
+            .drawings
+            .iter()
+            .map(|drawing| drawing.pane_index)
+            .collect::<Vec<_>>();
+        assert_eq!(panes, vec![crate::PANELESS, 1]);
+        chart.build_frame();
+    }
+
+    /// A named corruption of a valid document and the error code import must report for it.
+    type RejectionCase = (&'static str, fn(&mut Value), ErrorCode);
+
+    #[test]
+    fn every_rejection_leaves_drawings_and_undo_intact() {
+        let mut chart = edited_rsi_chart();
+        let valid = exported(&chart);
+        let cases: [RejectionCase; 7] = [
+            (
+                "duplicate id",
+                |doc| doc["drawings"][1]["id"] = doc["drawings"][0]["id"].clone(),
+                ErrorCode::InvalidData,
+            ),
+            (
+                "unsafe value",
+                |doc| doc["drawings"][0]["points"][0]["price"] = Value::from(1e300),
+                ErrorCode::InvalidData,
+            ),
+            (
+                "oversized color",
+                |doc| doc["drawings"][0]["color"] = Value::from("#".repeat(300)),
+                ErrorCode::ResourceLimit,
+            ),
+            (
+                "oversized text",
+                |doc| doc["drawings"][0]["text"] = Value::from("x".repeat(70_000)),
+                ErrorCode::ResourceLimit,
+            ),
+            (
+                "missing pane",
+                |doc| doc["drawings"][1]["pane_index"] = Value::from(2),
+                ErrorCode::InvalidData,
+            ),
+            (
+                "version",
+                |doc| doc["schema_version"] = Value::from(2),
+                ErrorCode::PersistenceVersionError,
+            ),
+            (
+                "too many drawings",
+                |doc| {
+                    let item = doc["drawings"][1].clone();
+                    let items = (1..=crate::PERSISTENCE_MAX_DRAWINGS + 1)
+                        .map(|id| {
+                            let mut item = item.clone();
+                            item["id"] = Value::from(id);
+                            item
+                        })
+                        .collect::<Vec<_>>();
+                    doc["drawings"] = Value::from(items);
+                },
+                ErrorCode::ResourceLimit,
+            ),
+        ];
+        for (name, edit, code) in cases {
+            let mut document = valid.clone();
+            edit(&mut document);
+            let error = expect_rejected(&mut chart, &document.to_string(), code);
+            assert!(!error.message().is_empty(), "{name}");
+        }
+        assert!(chart.undo(), "a failed import keeps the undo history");
+        assert_eq!(chart.drawings.len(), 1);
+    }
+
+    #[test]
+    fn invalid_known_option_values_stay_ignored() {
+        let mut chart = edited_rsi_chart();
+        let mut document = exported(&chart);
+        document["drawings"][0]["color"] = Value::from("not a color");
+        document["drawings"][0]["width"] = Value::from(-4);
+        chart.import_drawings_json(&document.to_string()).unwrap();
+        assert_eq!(chart.drawings[0].color, crate::DRAWING_DEFAULT_COLOR);
+        assert!(chart.drawings[0].width > 0.0);
+    }
+
+    #[test]
+    fn clipboard_data_is_refused_with_a_pointer_to_paste() {
+        let mut chart = edited_rsi_chart();
+        let error = expect_rejected(&mut chart, FIXTURE_CLIPBOARD, ErrorCode::SerializationError);
+        assert!(
+            error.message().contains("paste_drawings"),
+            "{}",
+            error.message()
+        );
+    }
+
+    #[test]
+    fn export_refuses_more_drawings_than_import_accepts() {
+        let mut chart = rsi_chart();
+        chart.drawings = (1..=u32::try_from(crate::PERSISTENCE_MAX_DRAWINGS).unwrap() + 1)
+            .map(|id| Drawing::saved(id, DrawingKind::HorizontalLine, 0, vec![point(1.0, 1.0)]))
+            .collect();
+        let error = chart.export_drawings_json().unwrap_err();
+        assert_eq!(error.code, ErrorCode::ResourceLimit);
+        assert!(error.message().contains("drawings"), "{}", error.message());
+
+        // At the count limit, full option sets already pass the byte limit: still refused whole.
+        chart.drawings.pop();
+        let error = chart.export_drawings_json().unwrap_err();
+        assert_eq!(error.code, ErrorCode::ResourceLimit);
+
+        // Whatever export does write, import accepts.
+        chart.drawings.truncate(5_000);
+        let document = chart.export_drawings_json().unwrap();
+        assert!(document.len() <= PERSISTENCE_MAX_DOCUMENT_BYTES);
+        let mut restored = rsi_chart();
+        assert_eq!(
+            restored.import_drawings_json(&document).unwrap().len(),
+            5_000
+        );
+    }
+
+    #[test]
+    fn copy_above_the_clipboard_limit_reports_the_limit() {
+        let mut chart = rsi_chart();
+        let ids = (0..2)
+            .map(|_| {
+                chart
+                    .add_drawing(
+                        DrawingKind::Text,
+                        0,
+                        vec![point(1.0, 101.0)],
+                        Some(&serde_json::json!({ "text": "x".repeat(40_000) }).to_string()),
+                    )
+                    .unwrap()
+            })
+            .collect::<Vec<_>>();
+        let error = chart.copy_drawings_json(&ids).unwrap_err();
+        assert_eq!(error.code, ErrorCode::ResourceLimit);
+        assert!(
+            error.message().contains("size limit"),
+            "{}",
+            error.message()
+        );
+        assert!(chart.copy_drawings_json(&ids[..1]).is_ok());
+    }
+
+    #[test]
+    fn saves_written_by_0_1_1_still_load() {
+        let mut restored = rsi_chart();
+        let imported = restored.import_drawings_json(FIXTURE_DOCUMENT).unwrap();
+        assert_eq!(imported.len(), 2);
+        assert_eq!(restored.drawings[1].pane_index, 1);
+        assert_eq!(restored.drawings[0].text, "main");
+        assert_logicals(&logicals(&restored, 0), &[2.0, 8.0]);
+
+        let mut synced = rsi_chart();
+        assert!(synced.apply_drawing_sync_payload_json(FIXTURE_SYNC));
+        assert_eq!(synced.drawings.len(), 2);
+        assert_eq!(synced.drawings[1].pane_index, 1);
+
+        let mut pasted = rsi_chart();
+        let ids = pasted
+            .paste_drawings_json(FIXTURE_CLIPBOARD, 0, 1.0, 0.0)
+            .unwrap();
+        assert_eq!(ids.len(), 2);
+        assert_eq!(pasted.drawings[0].color, "#ff0000");
     }
 }

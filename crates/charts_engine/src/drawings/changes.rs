@@ -188,6 +188,28 @@ impl ChartEngine {
         self.note_drawing_selection(cause);
     }
 
+    /// Commit drawings a pane removal or a returning pane moved: both revisions advance and the
+    /// move is reported as an edit under `cause`. While an undo or redo step applies, the ids
+    /// wait for the step, which reports them once under its own cause.
+    pub(crate) fn note_drawing_panes_changed(
+        &mut self,
+        mut ids: Vec<DrawingId>,
+        cause: DrawingChangeCause,
+    ) {
+        if !self.history.recording() {
+            self.history.moved_drawings.append(&mut ids);
+            return;
+        }
+        ids.sort_unstable();
+        ids.dedup();
+        if ids.is_empty() {
+            return;
+        }
+        self.drawing_revision = self.drawing_revision.wrapping_add(1);
+        self.bump_drawing_sync_revision();
+        self.push_drawing_change(DrawingChangeKind::Edited, ids, cause);
+    }
+
     fn push_drawing_change(
         &mut self,
         kind: DrawingChangeKind,

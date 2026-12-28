@@ -44,7 +44,7 @@ import type {
   synthetic_source_merge_result,
   handle_scale_options, handle_scroll_options, indicator_info, indicator_input_source, indicator_kind, indicator_options, indicator_output_style, indicator_parameter_patch, indicator_schema, kinetic_scroll_options,   last_value_data, localization_options, logical_range,
   mismatch_direction, mouse_event_handler, mouse_event_params, ohlc_columns, ohlc_data, options_change_handler, pane_api, pane_geometry, price_line_api, price_line_options,
-  persistence_restore_result, price_range, price_scale_api, price_scale_create_options,
+  persistence_restore_result, drawings_document, drawings_import_result, price_range, price_scale_api, price_scale_create_options,
   price_scale_info, price_scale_options, ring_source_layout,
   series_api, series_change_handler, series_data, series_kind,
   series_marker, series_marker_options, series_options, single_value_data, size_change_handler, tick_rounding, formatted_price_label, time, time_range,
@@ -7583,9 +7583,37 @@ export class chart_impl implements chart_api {
   }
 
   copy_drawings(ids: readonly number[] = []): string {
-    const payload = this.wasm.copy_drawings_json(JSON.stringify(ids));
-    if (payload === "") throw new ChartError("invalid_data", "no drawings could be copied");
-    return payload;
+    const result = JSON.parse(this.wasm.copy_drawings_result_json(JSON.stringify(ids))) as
+      | { ok: true; payload: string }
+      | persistence_error_result;
+    if (!result.ok) throw_persistence_error(result);
+    return result.payload;
+  }
+
+  export_drawings(): drawings_document {
+    const result = JSON.parse(this.wasm.export_drawings_result_json()) as
+      | { ok: true; document: string }
+      | persistence_error_result;
+    if (!result.ok) throw_persistence_error(result);
+    return JSON.parse(result.document) as drawings_document;
+  }
+
+  import_drawings(document: drawings_document | string): drawings_import_result {
+    let json: string;
+    try {
+      json = typeof document === "string" ? document : JSON.stringify(document);
+    } catch (error) {
+      throw new ChartError("serialization_error", `drawings document is not JSON-serializable: ${error}`);
+    }
+    const result = JSON.parse(this.wasm.import_drawings_result_json(json)) as
+      | ({ ok: true } & drawings_import_result)
+      | persistence_error_result;
+    if (!result.ok) throw_persistence_error(result);
+    // The engine dropped the replaced drawing's edit session; close its DOM editor too.
+    this.close_text_editor(false);
+    this.sync_drawing_tool();
+    this.repaint();
+    return { drawing_ids: result.drawing_ids };
   }
 
   paste_drawings(payload: string, pane_index = 0, logical_offset = 0, price_offset = 0): drawing_api[] {

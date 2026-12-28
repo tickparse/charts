@@ -64,6 +64,22 @@ fn json_err_js(code: &str, message: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&payload.to_string())
 }
 
+/// `{ ok: true, ...fields }` or `{ ok: false, error: { code, message } }`, the envelope the
+/// package turns into a typed `ChartError`.
+fn drawing_result_json(result: Result<serde_json::Value, charts_engine::ChartError>) -> String {
+    match result {
+        Ok(mut fields) => {
+            fields["ok"] = serde_json::Value::Bool(true);
+            fields.to_string()
+        }
+        Err(error) => serde_json::json!({
+            "ok": false,
+            "error": { "code": error.code().name(), "message": error.message() }
+        })
+        .to_string(),
+    }
+}
+
 impl ChartInner {
     pub fn configure_synthetic_bar_series(&mut self, id: u32, options_json: &str) -> String {
         let options: SyntheticBarOptions = match serde_json::from_str(options_json) {
@@ -2507,9 +2523,31 @@ impl ChartInner {
         };
         self.engine.set_selected_drawings(&ids)
     }
-    pub fn copy_drawings_json(&self, ids_json: &str) -> String {
+    pub fn copy_drawings_result_json(&self, ids_json: &str) -> String {
         let ids = serde_json::from_str::<Vec<u32>>(ids_json).unwrap_or_default();
-        self.engine.copy_drawings_json(&ids).unwrap_or_default()
+        drawing_result_json(
+            self.engine
+                .copy_drawings_json(&ids)
+                .map(|payload| serde_json::json!({ "payload": payload })),
+        )
+    }
+    pub fn export_drawings_result_json(&self) -> String {
+        drawing_result_json(
+            self.engine
+                .export_drawings_json()
+                .map(|document| serde_json::json!({ "document": document })),
+        )
+    }
+    pub fn import_drawings_result_json(&mut self, document: &str) -> String {
+        drawing_result_json(self.engine.import_drawings_json(document).map(|imported| {
+            let drawing_ids = imported
+                .iter()
+                .map(|drawing| {
+                    serde_json::json!({ "document_id": drawing.document_id, "id": drawing.id })
+                })
+                .collect::<Vec<_>>();
+            serde_json::json!({ "drawing_ids": drawing_ids })
+        }))
     }
     pub fn paste_drawings_json(
         &mut self,

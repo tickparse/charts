@@ -5574,8 +5574,20 @@ impl Chart {
     pub fn set_selected_drawings(&mut self, ids_json: &str) -> bool {
         self.inner.borrow_mut().set_selected_drawings(ids_json)
     }
-    pub fn copy_drawings_json(&self, ids_json: &str) -> String {
-        self.inner.borrow().copy_drawings_json(ids_json)
+    /// `{ ok, payload }` or `{ ok: false, error }`; the error names the 64 KiB clipboard limit.
+    pub fn copy_drawings_result_json(&self, ids_json: &str) -> String {
+        self.inner.borrow().copy_drawings_result_json(ids_json)
+    }
+    /// Every committed drawing as a versioned document, or a typed error; never partial.
+    pub fn export_drawings_result_json(&self) -> String {
+        self.inner.borrow().export_drawings_result_json()
+    }
+    /// Atomically replace every drawing with a drawings document, or report a typed error and
+    /// change nothing.
+    pub fn import_drawings_result_json(&mut self, document: &str) -> String {
+        self.inner
+            .borrow_mut()
+            .import_drawings_result_json(document)
     }
     pub fn paste_drawings_json(
         &mut self,

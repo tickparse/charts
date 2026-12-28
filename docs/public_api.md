@@ -516,6 +516,35 @@ IDs, invalid anchor counts, non-finite/unsafe numbers, and limit violations fail
 leave the chart unchanged. V1 fixtures are compatibility inputs; future versions must retain an
 explicit V1 migration path for the documented compatibility window.
 
+## Drawings documents
+
+`chart.export_drawings()` returns every drawing as a `charts-drawings` document with
+`schema_version: 1`. Each anchor carries its UTC time (or sequence bar), so the drawings keep their
+time extent on another history window or interval. `chart.import_drawings(doc)` replaces every
+drawing, clears drawing undo and redo history, and returns `{ drawing_ids: [{ document_id, id }] }`
+mapping each saved id to the new live id.
+
+Each drawing returns to its saved `pane_index`. Restore panes and indicators (for example an RSI
+pane) before importing drawings. A drawing that names a pane the chart lacks fails the import.
+
+Import checks the whole document first. On any failure it changes nothing: the drawings, the
+selection and undo history stay as they were. Failures throw `ChartError`:
+
+- `serialization_error`: malformed JSON, a wrong schema, or clipboard data from `copy_drawings`
+  (same schema name, no `schema_version`); the message points to `paste_drawings`.
+- `persistence_version_error`: an unsupported `schema_version`.
+- `invalid_data`: an unknown kind, a missing pane, a duplicate id, a bad anchor count, or a
+  non-finite or unsafe anchor value.
+- `resource_limit`: the chart-state limits above (8 MiB, 10,000 drawings, anchors, text, 256-byte
+  colors).
+
+Export applies the same limits and throws `resource_limit` rather than return a document import
+would refuse; it never returns a partial document. Invalid values of known options inside a
+drawing, such as an unparseable color or a negative width, are ignored as every option write
+ignores them, and the drawing keeps the default. The clipboard (`copy_drawings` / `paste_drawings`)
+and `drawing_sync_payload` formats are unchanged and still read 0.1.1 data. `copy_drawings` throws
+`resource_limit` when the payload would exceed the 64 KiB clipboard limit.
+
 ## Persistence V3 studies
 
 Financial charts with engine-owned indicators export schema version 3. V3 keeps market history and
