@@ -2500,6 +2500,9 @@ pub struct ChartEngine {
     /// Chart-wide drawing layer switch: while set, no drawing paints, hovers, hits, or selects.
     /// View state the host persists; never part of the drawings document, sync, or history.
     drawings_hidden: bool,
+    /// Hash of the newest payload pasted with its pane kept, and how many times it was pasted,
+    /// so each repeated paste lands further right. Runtime only.
+    drawing_paste_repeat: Option<(u64, u32)>,
     /// The date label a host jump shows; view state, never persisted, synced, or undone.
     date_label: Option<date_label::DateLabel>,
     sync_events: VecDeque<ChartSyncEvent>,
@@ -2806,6 +2809,7 @@ impl ChartEngine {
             comparison_anchor: None,
             drawing_interval: None,
             drawings_hidden: false,
+            drawing_paste_repeat: None,
             date_label: None,
             sync_events: VecDeque::new(),
             sync_revision: 0,

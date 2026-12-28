@@ -25,6 +25,9 @@ pub enum ShortcutScope {
     Drawing,
     /// Live while bar replay is active.
     Replay,
+    /// Host-performed commands (clipboard, workspace splits). Unbound until the host enables them
+    /// with [`ChartEngine::set_host_shortcuts`]; a press queues a [`crate::ChartInputEvent`].
+    Host,
 }
 
 /// A chart command a key chord can trigger. [`ShortcutAction::id`] is the stable public name.
@@ -57,6 +60,22 @@ pub enum ShortcutAction {
     ReplayBack,
     ReplayForward,
     ReplayTogglePlay,
+    ScaleToggleLog,
+    ScaleTogglePercent,
+    ScaleToggleInvert,
+    DrawingToggleHiddenAll,
+    ToolTrendLine,
+    ToolHorizontalLine,
+    ToolHorizontalRay,
+    ToolVerticalLine,
+    ToolCrossLine,
+    ToolFibonacci,
+    ToolRectangle,
+    DrawingDuplicate,
+    DrawingCopy,
+    DrawingPaste,
+    GridSplitSideBySide,
+    GridSplitStacked,
 }
 
 struct Spec {
@@ -80,10 +99,10 @@ const fn spec(
     }
 }
 
-use ShortcutScope::{Chart, Drawing, Replay};
+use ShortcutScope::{Chart, Drawing, Host, Replay};
 
 /// Indexed by `ShortcutAction as usize`; order matches [`ShortcutAction::ALL`].
-const SPECS: [Spec; 27] = [
+const SPECS: [Spec; 43] = [
     spec("view.move_left", Chart, true, &["ArrowLeft"]),
     spec(
         "view.move_left_10",
@@ -151,10 +170,27 @@ const SPECS: [Spec; 27] = [
     spec("replay.back", Replay, true, &["Shift+ArrowLeft"]),
     spec("replay.forward", Replay, true, &["Shift+ArrowRight"]),
     spec("replay.toggle_play", Replay, false, &["Shift+ArrowDown"]),
+    spec("scale.toggle_log", Chart, false, &["Alt+L"]),
+    spec("scale.toggle_percent", Chart, false, &["Alt+P"]),
+    spec("scale.toggle_invert", Chart, false, &["Alt+I"]),
+    // Literal Ctrl: Control+Option+H on Mac, Ctrl+Alt+H elsewhere.
+    spec("drawing.toggle_hidden_all", Chart, false, &["Ctrl+Alt+H"]),
+    spec("tool.trend_line", Chart, false, &["Alt+T"]),
+    spec("tool.horizontal_line", Chart, false, &["Alt+H"]),
+    spec("tool.horizontal_ray", Chart, false, &["Alt+J"]),
+    spec("tool.vertical_line", Chart, false, &["Alt+V"]),
+    spec("tool.cross_line", Chart, false, &["Alt+C"]),
+    spec("tool.fibonacci", Chart, false, &["Alt+F"]),
+    spec("tool.rectangle", Chart, false, &["Alt+Shift+R"]),
+    spec("drawing.duplicate", Chart, false, &["Alt+Shift+C"]),
+    spec("drawing.copy", Host, false, &["Mod+C"]),
+    spec("drawing.paste", Host, false, &["Mod+V"]),
+    spec("grid.split_side_by_side", Host, false, &["Alt+Shift+V"]),
+    spec("grid.split_stacked", Host, false, &["Alt+Shift+H"]),
 ];
 
 impl ShortcutAction {
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 43] = [
         Self::ViewMoveLeft,
         Self::ViewMoveLeft10,
         Self::ViewMoveRight,
@@ -182,6 +218,22 @@ impl ShortcutAction {
         Self::ReplayBack,
         Self::ReplayForward,
         Self::ReplayTogglePlay,
+        Self::ScaleToggleLog,
+        Self::ScaleTogglePercent,
+        Self::ScaleToggleInvert,
+        Self::DrawingToggleHiddenAll,
+        Self::ToolTrendLine,
+        Self::ToolHorizontalLine,
+        Self::ToolHorizontalRay,
+        Self::ToolVerticalLine,
+        Self::ToolCrossLine,
+        Self::ToolFibonacci,
+        Self::ToolRectangle,
+        Self::DrawingDuplicate,
+        Self::DrawingCopy,
+        Self::DrawingPaste,
+        Self::GridSplitSideBySide,
+        Self::GridSplitStacked,
     ];
 
     fn spec(self) -> &'static Spec {
@@ -204,6 +256,57 @@ impl ShortcutAction {
     /// Whether a held key's auto-repeat runs the action again.
     pub fn repeats(self) -> bool {
         self.spec().repeat
+    }
+
+    /// Whether a held key runs the action only on its first press: toggles, tools, hide,
+    /// duplicate and host actions.
+    pub(crate) fn once_per_press(self) -> bool {
+        use ShortcutAction as A;
+        match self {
+            A::ScaleToggleLog
+            | A::ScaleTogglePercent
+            | A::ScaleToggleInvert
+            | A::DrawingToggleHiddenAll
+            | A::ToolTrendLine
+            | A::ToolHorizontalLine
+            | A::ToolHorizontalRay
+            | A::ToolVerticalLine
+            | A::ToolCrossLine
+            | A::ToolFibonacci
+            | A::ToolRectangle
+            | A::DrawingDuplicate
+            | A::DrawingCopy
+            | A::DrawingPaste
+            | A::GridSplitSideBySide
+            | A::GridSplitStacked => true,
+            A::ViewMoveLeft
+            | A::ViewMoveLeft10
+            | A::ViewMoveRight
+            | A::ViewMoveRight10
+            | A::ViewPageBack
+            | A::ViewPageForward
+            | A::ViewZoomIn
+            | A::ViewZoomOut
+            | A::ViewFirstBar
+            | A::ViewLatestBar
+            | A::ViewReset
+            | A::HistoryUndo
+            | A::HistoryRedo
+            | A::DrawingMoveLeft
+            | A::DrawingMoveLeft10
+            | A::DrawingMoveRight
+            | A::DrawingMoveRight10
+            | A::DrawingMoveUp
+            | A::DrawingMoveUp10
+            | A::DrawingMoveDown
+            | A::DrawingMoveDown10
+            | A::DrawingDelete
+            | A::DrawingCancel
+            | A::DrawingFinish
+            | A::ReplayBack
+            | A::ReplayForward
+            | A::ReplayTogglePlay => false,
+        }
     }
 
     /// Factory chords in their text form.
@@ -435,12 +538,15 @@ pub struct ShortcutEntry {
 pub(crate) struct ShortcutTable {
     pub(crate) platform: ShortcutPlatform,
     chords: Vec<Vec<KeyChord>>,
+    /// Host-scope actions the host performs; every other host action is unbound.
+    host_enabled: Vec<ShortcutAction>,
 }
 
 impl Default for ShortcutTable {
     fn default() -> Self {
         Self {
             platform: ShortcutPlatform::default(),
+            host_enabled: Vec::new(),
             chords: ShortcutAction::ALL
                 .into_iter()
                 .map(ShortcutAction::default_chords)
@@ -454,6 +560,12 @@ impl ShortcutTable {
         &self.chords[action as usize]
     }
 
+    /// Whether the action's chords are bound: every non-host action, and host actions the host
+    /// enabled.
+    pub(crate) fn live(&self, action: ShortcutAction) -> bool {
+        action.scope() != Host || self.host_enabled.contains(&action)
+    }
+
     /// The action a press runs given which scopes are live.
     pub(crate) fn resolve(
         &self,
@@ -461,26 +573,37 @@ impl ShortcutTable {
         replay: bool,
         drawing: bool,
     ) -> Option<ShortcutAction> {
-        [(Replay, replay), (Drawing, drawing), (Chart, true)]
-            .into_iter()
-            .filter(|&(_, live)| live)
-            .find_map(|(scope, _)| {
-                ShortcutAction::ALL.into_iter().find(|&action| {
-                    action.scope() == scope
-                        && self
-                            .chords(action)
-                            .iter()
-                            .any(|bound| bound.on_platform(self.platform) == chord)
-                })
+        [
+            (Replay, replay),
+            (Drawing, drawing),
+            (Chart, true),
+            (Host, true),
+        ]
+        .into_iter()
+        .filter(|&(_, live)| live)
+        .find_map(|(scope, _)| {
+            ShortcutAction::ALL.into_iter().find(|&action| {
+                action.scope() == scope
+                    && self.live(action)
+                    && self
+                        .chords(action)
+                        .iter()
+                        .any(|bound| bound.on_platform(self.platform) == chord)
             })
+        })
     }
 
-    /// Another action in the same scope already using `chord` on any platform.
+    /// Another action in the same scope already using `chord` on any platform. Chart and host
+    /// actions are always live together, so they share one chord space.
     fn conflict(&self, action: ShortcutAction, chord: KeyChord) -> Option<ShortcutAction> {
+        let group = |scope| match scope {
+            Host => Chart,
+            scope => scope,
+        };
         let chord = chord.on_platform(ShortcutPlatform::Other);
         ShortcutAction::ALL.into_iter().find(|&other| {
             other != action
-                && other.scope() == action.scope()
+                && group(other.scope()) == group(action.scope())
                 && self
                     .chords(other)
                     .iter()
@@ -501,14 +624,14 @@ fn texts(chords: &[KeyChord]) -> Vec<String> {
 }
 
 impl ChartEngine {
-    /// Every shortcut action with its live and factory chords.
+    /// Every shortcut action with its live and factory chords. A host action the host has not
+    /// enabled reports no live keys.
     pub fn shortcuts(&self) -> Vec<ShortcutEntry> {
-        let table = &self.input.shortcuts;
         ShortcutAction::ALL
             .into_iter()
             .map(|action| ShortcutEntry {
                 id: action.id(),
-                keys: texts(table.chords(action)),
+                keys: texts(self.shortcut_chords(action)),
                 default_keys: texts(&action.default_chords()),
             })
             .collect()
@@ -516,7 +639,44 @@ impl ChartEngine {
 
     /// The live chords of one action.
     pub fn shortcut_chords(&self, action: ShortcutAction) -> &[KeyChord] {
-        self.input.shortcuts.chords(action)
+        let table = &self.input.shortcuts;
+        if table.live(action) {
+            table.chords(action)
+        } else {
+            &[]
+        }
+    }
+
+    /// Enable exactly these host-scope actions (such as `drawing.copy`); every other host action
+    /// becomes unbound, neither processed nor consumed. Fails with `invalid_options`, changing
+    /// nothing, for an id that is unknown or not a host action.
+    pub fn set_host_shortcuts(&mut self, ids: &[&str]) -> Result<(), ChartError> {
+        let mut enabled = Vec::with_capacity(ids.len());
+        for id in ids {
+            let action = ShortcutAction::from_id(id)
+                .filter(|action| action.scope() == Host)
+                .ok_or_else(|| {
+                    ChartError::new(
+                        ErrorCode::InvalidOptions,
+                        format!("`{id}` is not a host shortcut action"),
+                    )
+                })?;
+            if !enabled.contains(&action) {
+                enabled.push(action);
+            }
+        }
+        self.input.shortcuts.host_enabled = enabled;
+        Ok(())
+    }
+
+    /// The host-scope actions the host enabled.
+    pub fn host_shortcuts(&self) -> Vec<&'static str> {
+        self.input
+            .shortcuts
+            .host_enabled
+            .iter()
+            .map(|action| action.id())
+            .collect()
     }
 
     /// Replace an action's chords. Fails with `invalid_options` for an unknown action, bad key
@@ -566,11 +726,14 @@ impl ChartEngine {
         self.set_shortcut(id, action.default_keys())
     }
 
-    /// Restore every factory chord.
+    /// Restore every factory chord. The platform and the enabled host actions are host
+    /// capabilities, so they stay.
     pub fn reset_shortcuts(&mut self) {
         let platform = self.input.shortcuts.platform;
+        let host_enabled = std::mem::take(&mut self.input.shortcuts.host_enabled);
         self.input.shortcuts = ShortcutTable {
             platform,
+            host_enabled,
             ..ShortcutTable::default()
         };
     }
@@ -1027,5 +1190,471 @@ mod tests {
         chart.input_tick(800.0);
         assert_eq!(chart.scroll_position(), stopped, "the glide ended");
         assert!(!chart.input_key_up_event("a", "KeyA"));
+    }
+
+    /// Alt (and Alt+Shift) chords match the physical key, whatever character the layout makes.
+    fn alt(code: &'static str, shift: bool) -> KeyInput<'static> {
+        KeyInput {
+            alt: true,
+            shift,
+            ..key("?", code)
+        }
+    }
+
+    fn held(input: KeyInput<'static>) -> KeyInput<'static> {
+        KeyInput {
+            repeat: true,
+            ..input
+        }
+    }
+
+    fn with_rsi(chart: &mut ChartEngine) -> crate::SeriesId {
+        let rsi = chart.add_indicator_kind(0, crate::IndicatorKind::Rsi { period: 14 }, None)[0];
+        assert_eq!(chart.series_entry(rsi).unwrap().pane_index, 1);
+        chart.recompute_layout_with_measure(true, |_, _| 48.0, |_, _| 48.0);
+        rsi
+    }
+
+    fn line(chart: &mut ChartEngine, pane: usize) -> crate::DrawingId {
+        let point = |logical| DrawingPoint {
+            logical,
+            price: 50.0,
+        };
+        chart
+            .add_drawing(
+                DrawingKind::TrendLine,
+                pane,
+                vec![point(5.0), point(15.0)],
+                None,
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn scale_toggles_are_exclusive_and_act_on_the_main_series_scale() {
+        use crate::PriceScaleMode::{Logarithmic, Normal, Percentage};
+        let mut chart = chart();
+        let rsi = with_rsi(&mut chart);
+        // The pointer last used the RSI pane, which holds no main series.
+        let pane = &chart.panes[1];
+        let y = pane.top + pane.height / 2.0;
+        chart.input_pointer_move(
+            crate::PointerInput {
+                x: 100.0,
+                y,
+                ..crate::PointerInput::default()
+            },
+            false,
+        );
+        let (main_pane, main) = chart.series_price_scale(0).unwrap();
+        let (rsi_pane, rsi_scale) = chart.series_price_scale(rsi).unwrap();
+        let mode = |chart: &ChartEngine| chart.price_scale_mode_for(main_pane, main).unwrap();
+        for (code, expected) in [
+            ("KeyL", Logarithmic),
+            ("KeyP", Percentage),
+            ("KeyP", Normal),
+            ("KeyP", Percentage),
+            ("KeyL", Logarithmic),
+            ("KeyL", Normal),
+        ] {
+            assert!(press(&mut chart, alt(code, false)), "{code}");
+            assert_eq!(mode(&chart), expected, "{code}");
+        }
+        assert!(press(&mut chart, alt("KeyL", false)));
+        assert!(
+            press(&mut chart, held(alt("KeyL", false))),
+            "a held toggle stays the chart's"
+        );
+        assert_eq!(mode(&chart), Logarithmic, "a held toggle runs once");
+        assert!(press(&mut chart, alt("KeyI", false)));
+        assert_eq!(chart.price_scale_inverted_for(main_pane, main), Some(true));
+        assert!(press(&mut chart, alt("KeyI", false)));
+        assert_eq!(chart.price_scale_inverted_for(main_pane, main), Some(false));
+        assert_eq!(
+            chart.price_scale_mode_for(rsi_pane, rsi_scale),
+            Some(Normal),
+            "the RSI scale is untouched"
+        );
+        assert_eq!(
+            chart.price_scale_inverted_for(rsi_pane, rsi_scale),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn hide_all_is_control_option_h_on_mac_and_ctrl_alt_h_elsewhere() {
+        let ctrl_alt_h = KeyInput {
+            ctrl: true,
+            alt: true,
+            ..key("?", "KeyH")
+        };
+        let cmd_alt_h = KeyInput {
+            meta: true,
+            alt: true,
+            ..key("?", "KeyH")
+        };
+        let mut other = chart();
+        note(&mut other);
+        assert!(press(&mut other, ctrl_alt_h));
+        assert!(other.drawings_hidden());
+        assert!(press(&mut other, held(ctrl_alt_h)));
+        assert!(other.drawings_hidden(), "a held hide runs once");
+        assert!(press(&mut other, ctrl_alt_h));
+        assert!(!other.drawings_hidden());
+
+        let mut mac = chart();
+        mac.set_shortcut_platform(ShortcutPlatform::Mac);
+        assert!(!press(&mut mac, cmd_alt_h), "Cmd+Option+H is the host's");
+        assert!(!mac.drawings_hidden());
+        assert!(press(&mut mac, ctrl_alt_h));
+        assert!(mac.drawings_hidden());
+    }
+
+    #[test]
+    fn tool_keys_arm_their_tools_and_can_be_remapped_or_disabled() {
+        use DrawingKind as K;
+        let mut chart = chart();
+        for (code, shift, kind) in [
+            ("KeyT", false, K::TrendLine),
+            ("KeyH", false, K::HorizontalLine),
+            ("KeyJ", false, K::HorizontalRay),
+            ("KeyV", false, K::VerticalLine),
+            ("KeyC", false, K::CrossLine),
+            ("KeyF", false, K::FibonacciRetracement),
+            ("KeyR", true, K::Rectangle),
+            ("KeyR", true, K::Rectangle),
+        ] {
+            assert!(press(&mut chart, alt(code, shift)), "{code}");
+            assert_eq!(chart.active_drawing_tool(), Some(kind), "{code}");
+        }
+        chart.set_drawing_tool(None, None, None);
+        assert!(press(&mut chart, held(alt("KeyR", true))));
+        assert_eq!(
+            chart.active_drawing_tool(),
+            None,
+            "a held tool key runs once"
+        );
+
+        chart.disable_shortcut("tool.trend_line").unwrap();
+        assert!(!press(&mut chart, alt("KeyT", false)));
+        assert_eq!(chart.active_drawing_tool(), None);
+        chart.set_shortcut("scale.toggle_log", &["Alt+K"]).unwrap();
+        assert!(!press(&mut chart, alt("KeyL", false)));
+        assert!(press(&mut chart, alt("KeyK", false)));
+        assert_eq!(
+            chart.price_scale_mode(0, false),
+            Some(crate::PriceScaleMode::Logarithmic)
+        );
+    }
+
+    #[test]
+    fn duplicate_copies_shown_selected_drawings_on_their_panes_as_one_undo_step() {
+        let mut chart = chart();
+        with_rsi(&mut chart);
+        let text = note(&mut chart);
+        let locked = line(&mut chart, 0);
+        assert!(chart.set_drawing_locked(locked, true));
+        let on_rsi = line(&mut chart, 1);
+        let hidden = note(&mut chart);
+        assert!(chart.drawing_apply_options(hidden, r#"{"visible":false}"#));
+        let before = chart.drawings.len();
+
+        // Arrows never move a locked drawing: the chart pans instead.
+        chart.set_selected_drawings(&[locked]);
+        let points = chart.drawing(locked).unwrap().points.clone();
+        assert!(press(&mut chart, key("ArrowLeft", "ArrowLeft")));
+        assert_eq!(chart.drawing(locked).unwrap().points, points);
+
+        chart.set_selected_drawings(&[text, locked, on_rsi, hidden]);
+        assert!(press(&mut chart, alt("KeyC", true)));
+        let copies = chart.selected_drawings().to_vec();
+        assert_eq!(copies.len(), 3, "the hidden drawing is not duplicated");
+        assert_eq!(chart.drawings.len(), before + 3);
+        let copy = |id| chart.drawing(id).unwrap();
+        assert_eq!(copies.iter().filter(|&&id| copy(id).locked).count(), 1);
+        assert!(copies.iter().all(|&id| copy(id).visible));
+        let rsi_copy = copies
+            .iter()
+            .find(|&&id| copy(id).pane_index == 1)
+            .expect("the RSI-pane drawing stays on its pane");
+        assert_eq!(copy(*rsi_copy).points[0].logical, 6.0, "one bar right");
+
+        assert!(
+            press(&mut chart, held(alt("KeyC", true))),
+            "a held duplicate stays the chart's"
+        );
+        assert_eq!(chart.drawings.len(), before + 3, "and runs once");
+        assert!(chart.undo());
+        assert_eq!(chart.drawings.len(), before, "one undo step");
+        assert!(chart.drawing(on_rsi).is_some());
+
+        chart.set_selected_drawings(&[hidden]);
+        assert!(!press(&mut chart, alt("KeyC", true)), "nothing shown");
+        assert!(
+            !press(&mut chart, held(alt("KeyC", true))),
+            "a repeat of a press that did nothing is the host's"
+        );
+    }
+
+    #[test]
+    fn host_actions_are_unbound_until_the_host_enables_them() {
+        use crate::ChartInputEvent as E;
+        let mut chart = chart();
+        let id = note(&mut chart);
+        chart.set_selected_drawings(&[id]);
+        chart.take_input_events();
+        let mod_c = ctrl(key("c", "KeyC"));
+        let mod_v = ctrl(key("v", "KeyV"));
+        assert!(!press(&mut chart, mod_c));
+        assert!(!press(&mut chart, mod_v));
+        assert!(!press(&mut chart, alt("KeyV", true)));
+        assert!(chart.take_input_events().is_empty());
+        assert_eq!(chart.shortcut_for("Mod+C"), None);
+        assert!(
+            chart
+                .shortcut_chords(ShortcutAction::DrawingCopy)
+                .is_empty()
+        );
+
+        for bad in ["drawing.nope", "view.reset"] {
+            let error = chart
+                .set_host_shortcuts(&["drawing.copy", bad])
+                .unwrap_err();
+            assert_eq!(error.code(), ErrorCode::InvalidOptions, "{bad}");
+        }
+        assert!(
+            chart.host_shortcuts().is_empty(),
+            "nothing changes on error"
+        );
+        let error = chart.set_shortcut("drawing.copy", &["Alt+R"]).unwrap_err();
+        assert_eq!(error.code(), ErrorCode::ShortcutConflict);
+
+        let all = [
+            "drawing.copy",
+            "drawing.paste",
+            "grid.split_side_by_side",
+            "grid.split_stacked",
+        ];
+        chart.set_host_shortcuts(&all).unwrap();
+        assert_eq!(chart.shortcut_for("Mod+C"), Some("drawing.copy"));
+        assert!(press(&mut chart, mod_c));
+        let payload = chart.copy_drawings_json(&[id]).unwrap();
+        assert_eq!(
+            chart.take_input_events(),
+            vec![E::DrawingsCopied(payload.into())]
+        );
+        assert!(press(&mut chart, held(mod_c)));
+        assert!(
+            chart.take_input_events().is_empty(),
+            "a held copy runs once"
+        );
+        assert!(press(&mut chart, mod_v));
+        assert_eq!(chart.take_input_events(), vec![E::PasteRequested]);
+        assert!(press(&mut chart, alt("KeyV", true)));
+        assert!(press(&mut chart, alt("KeyH", true)));
+        assert_eq!(
+            chart.take_input_events(),
+            vec![
+                E::ShortcutAction("grid.split_side_by_side"),
+                E::ShortcutAction("grid.split_stacked")
+            ]
+        );
+
+        chart.set_selected_drawings(&[]);
+        assert!(!press(&mut chart, mod_c), "copy needs a selection");
+        assert!(!press(&mut chart, held(mod_c)));
+        assert!(chart.take_input_events().is_empty());
+
+        chart.reset_shortcuts();
+        assert_eq!(chart.host_shortcuts(), all, "reset keeps host capabilities");
+        chart.set_host_shortcuts(&[]).unwrap();
+        assert!(!press(&mut chart, mod_v));
+    }
+
+    #[test]
+    fn paste_keeps_panes_falls_back_to_the_main_pane_and_offsets_further() {
+        let mut chart = chart();
+        with_rsi(&mut chart);
+        let text = note(&mut chart);
+        let on_rsi = line(&mut chart, 1);
+        let payload = chart.copy_drawings_json(&[text, on_rsi]).unwrap();
+        let before = chart.drawings.len();
+        let placed = |chart: &ChartEngine, ids: &[crate::DrawingId]| {
+            ids.iter()
+                .map(|&id| {
+                    let drawing = chart.drawing(id).unwrap();
+                    (drawing.pane_index, drawing.points[0].logical)
+                })
+                .collect::<Vec<_>>()
+        };
+
+        let first = chart.paste_drawings_keeping_panes(&payload).unwrap();
+        assert_eq!(placed(&chart, &first), [(0, 11.0), (1, 6.0)]);
+        let second = chart.paste_drawings_keeping_panes(&payload).unwrap();
+        assert_eq!(placed(&chart, &second), [(0, 12.0), (1, 7.0)]);
+        assert_eq!(chart.selected_drawings(), second.as_slice());
+        assert!(chart.undo());
+        assert_eq!(chart.drawings.len(), before + 2, "one undo step per paste");
+
+        let missing = payload.replace("\"pane_index\":1", "\"pane_index\":7");
+        assert_ne!(missing, payload);
+        let fallback = chart.paste_drawings_keeping_panes(&missing).unwrap();
+        assert_eq!(
+            placed(&chart, &fallback),
+            [(0, 11.0), (0, 6.0)],
+            "a missing pane falls back to the main pane; a new payload restarts the offset"
+        );
+    }
+
+    #[test]
+    fn replay_keys_win_and_new_actions_reveal_no_future_bars() {
+        let mut chart = chart();
+        chart
+            .replay_select_time((1_000 + 30 * 60) * 1_000_000)
+            .unwrap();
+        let bars = |chart: &ChartEngine| chart.data.merged_times().len();
+        let start = bars(&chart);
+        assert!(start < 60);
+        let id = note(&mut chart);
+        chart.set_selected_drawings(&[id]);
+        let points = chart.drawing(id).unwrap().points.clone();
+        let shift = |name| KeyInput {
+            shift: true,
+            ..key(name, name)
+        };
+        assert!(press(&mut chart, shift("ArrowRight")));
+        assert_eq!(bars(&chart), start + 1);
+        assert!(press(&mut chart, shift("ArrowLeft")));
+        assert_eq!(bars(&chart), start);
+        assert_eq!(chart.drawing(id).unwrap().points, points, "replay wins");
+
+        for input in [
+            alt("KeyL", false),
+            alt("KeyP", false),
+            alt("KeyI", false),
+            alt("KeyC", true),
+            alt("KeyT", false),
+            KeyInput {
+                ctrl: true,
+                alt: true,
+                ..key("?", "KeyH")
+            },
+        ] {
+            press(&mut chart, input);
+            assert_eq!(bars(&chart), start, "{input:?}");
+        }
+    }
+
+    #[test]
+    fn once_per_press_actions_never_repeat() {
+        for action in ShortcutAction::ALL {
+            if action.once_per_press() {
+                assert!(!action.repeats(), "{}", action.id());
+            }
+        }
+    }
+
+    #[test]
+    fn shortcuts_report_no_keys_for_disabled_host_actions() {
+        let mut chart = chart();
+        let entry = |chart: &ChartEngine, id: &str| {
+            chart
+                .shortcuts()
+                .into_iter()
+                .find(|entry| entry.id == id)
+                .unwrap()
+        };
+        let copy = entry(&chart, "drawing.copy");
+        assert!(copy.keys.is_empty(), "a disabled host action has no keys");
+        assert_eq!(copy.default_keys, ["Mod+C"]);
+        assert_eq!(entry(&chart, "view.reset").keys, ["Home", "Alt+R"]);
+        chart.set_host_shortcuts(&["drawing.copy"]).unwrap();
+        assert_eq!(entry(&chart, "drawing.copy").keys, ["Mod+C"]);
+        assert!(entry(&chart, "drawing.paste").keys.is_empty());
+    }
+
+    #[test]
+    fn hide_all_and_scale_keys_queue_events_for_hosts() {
+        use crate::ChartInputEvent as E;
+        let mut chart = chart();
+        note(&mut chart);
+        chart.take_input_events();
+        let ctrl_alt_h = KeyInput {
+            ctrl: true,
+            alt: true,
+            ..key("?", "KeyH")
+        };
+        assert!(press(&mut chart, ctrl_alt_h));
+        assert_eq!(chart.take_input_events(), [E::DrawingsHiddenChanged(true)]);
+        assert!(press(&mut chart, ctrl_alt_h));
+        assert_eq!(chart.take_input_events(), [E::DrawingsHiddenChanged(false)]);
+        for code in ["KeyL", "KeyP", "KeyI"] {
+            assert!(press(&mut chart, alt(code, false)), "{code}");
+            assert_eq!(chart.take_input_events(), [E::PriceScaleChanged], "{code}");
+        }
+    }
+
+    #[test]
+    fn pasting_while_drawings_are_hidden_shows_them() {
+        let mut chart = chart();
+        let id = note(&mut chart);
+        let payload = chart.copy_drawings_json(&[id]).unwrap();
+        assert!(chart.set_drawings_hidden(true));
+        let pasted = chart.paste_drawings_keeping_panes(&payload).unwrap();
+        assert!(!chart.drawings_hidden());
+        assert_eq!(chart.selected_drawings(), pasted.as_slice());
+    }
+
+    #[test]
+    fn a_duplicate_without_ids_for_every_copy_changes_nothing() {
+        let mut chart = chart();
+        let first = note(&mut chart);
+        let second = line(&mut chart, 0);
+        let hidden = note(&mut chart);
+        assert!(chart.drawing_apply_options(hidden, r#"{"visible":false}"#));
+        let selection = [first, second, hidden];
+        chart.set_selected_drawings(&selection);
+        let before = chart.drawings.len();
+        // Room for one copy but not two.
+        chart.next_drawing_id = crate::DrawingId::MAX - 1;
+        assert!(!press(&mut chart, alt("KeyC", true)));
+        assert!(chart.duplicate_selected_drawings().is_empty());
+        assert_eq!(chart.drawings.len(), before);
+        assert_eq!(chart.selected_drawings(), selection.as_slice());
+        assert_eq!(chart.next_drawing_id, crate::DrawingId::MAX - 1);
+        assert!(chart.clone_selected_drawings(1.0, 0.0).is_empty());
+        assert_eq!(chart.drawings.len(), before, "no partial clone");
+    }
+
+    #[test]
+    fn an_oversize_copy_consumes_the_key_and_reports_the_limit() {
+        use crate::ChartInputEvent as E;
+        let mut chart = chart();
+        chart.set_host_shortcuts(&["drawing.copy"]).unwrap();
+        let text = serde_json::json!({ "text": "x".repeat(200) }).to_string();
+        let ids = (0..400)
+            .map(|i| {
+                chart
+                    .add_drawing(
+                        DrawingKind::Text,
+                        0,
+                        vec![DrawingPoint {
+                            logical: f64::from(i % 50),
+                            price: 100.0,
+                        }],
+                        Some(&text),
+                    )
+                    .unwrap()
+            })
+            .collect::<Vec<_>>();
+        chart.set_selected_drawings(&ids);
+        chart.take_input_events();
+        assert!(press(&mut chart, ctrl(key("c", "KeyC"))));
+        match chart.take_input_events().as_slice() {
+            [E::DrawingsCopyFailed(error)] => {
+                assert_eq!(error.code(), ErrorCode::ResourceLimit);
+            }
+            events => panic!("{events:?}"),
+        }
     }
 }

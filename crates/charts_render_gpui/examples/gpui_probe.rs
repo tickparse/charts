@@ -1317,6 +1317,18 @@ impl Probe {
                 ChartInputEvent::ReplayChanged => {
                     format!("replay {:?}", self.engine.replay_state().phase)
                 }
+                ChartInputEvent::DrawingsCopied(payload) => {
+                    format!("drawings copied ({} bytes)", payload.len())
+                }
+                ChartInputEvent::PasteRequested => "paste requested".into(),
+                ChartInputEvent::ShortcutAction(id) => format!("shortcut {id}"),
+                ChartInputEvent::DrawingsCopyFailed(error) => {
+                    format!("drawings copy failed: {}", error.message())
+                }
+                ChartInputEvent::DrawingsHiddenChanged(hidden) => {
+                    format!("drawings hidden {hidden}")
+                }
+                ChartInputEvent::PriceScaleChanged => "price scale changed".into(),
             };
         }
     }

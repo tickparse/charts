@@ -5473,14 +5473,46 @@ impl ChartEngine {
         logical_offset: f64,
         price_offset: f64,
     ) -> Option<Vec<DrawingId>> {
+        if pane_index >= self.panes.len() || !self.pane_uses_financial_time(pane_index) {
+            return None;
+        }
+        self.paste_drawings_payload(json, Some(pane_index), logical_offset, price_offset)
+    }
+
+    /// Paste a clipboard payload keeping each drawing's pane when that pane exists (else the main
+    /// series' pane), as one undo step, selecting the copies. Pasting the same payload again
+    /// lands one bar further right each time, so repeated pastes never stack exactly.
+    pub fn paste_drawings_keeping_panes(&mut self, json: &str) -> Option<Vec<DrawingId>> {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        json.hash(&mut hasher);
+        let hash = hasher.finish();
+        let count = match self.drawing_paste_repeat {
+            Some((last, count)) if last == hash => count.saturating_add(1),
+            _ => 1,
+        };
+        let ids = self.paste_drawings_payload(json, None, f64::from(count), 0.0)?;
+        self.drawing_paste_repeat = Some((hash, count));
+        // A paste into a hidden layer shows it, so the pasted copies are never invisible.
+        self.show_drawing_layer_for_creation();
+        self.set_selected_drawings(&ids);
+        Some(ids)
+    }
+
+    fn paste_drawings_payload(
+        &mut self,
+        json: &str,
+        pane_index: Option<usize>,
+        logical_offset: f64,
+        price_offset: f64,
+    ) -> Option<Vec<DrawingId>> {
         if json.len() > crate::MAX_DRAWING_TEMPLATE_BYTES
             || !logical_offset.is_finite()
             || !price_offset.is_finite()
-            || pane_index >= self.panes.len()
-            || !self.pane_uses_financial_time(pane_index)
         {
             return None;
         }
+        let main_pane = self.primary_series().map_or(0, |series| series.pane_index);
         let payload = serde_json::from_str::<crate::DrawingClipboardPayload>(json).ok()?;
         if payload.schema != "charts-drawings"
             || payload.drawings.is_empty()
@@ -5490,6 +5522,18 @@ impl ChartEngine {
         }
         let mut staged = Vec::with_capacity(payload.drawings.len());
         for item in payload.drawings {
+            let pane_index = pane_index.unwrap_or(
+                if item.pane_index < self.panes.len()
+                    && self.pane_uses_financial_time(item.pane_index)
+                {
+                    item.pane_index
+                } else {
+                    main_pane
+                },
+            );
+            if !self.pane_uses_financial_time(pane_index) {
+                return None;
+            }
             let mut points = item.points;
             for point in &mut points {
                 point.logical += logical_offset;
@@ -5836,6 +5880,10 @@ impl ChartEngine {
             .filter(|drawing| self.is_drawing_selected(drawing.id))
             .cloned()
             .collect::<Vec<_>>();
+        // Every copy gets an id or none is made, so a clone never lands half done.
+        if !self.drawing_ids_available(sources.len()) {
+            return Vec::new();
+        }
         let mut ids = Vec::with_capacity(sources.len());
         let mut commands = Vec::with_capacity(sources.len());
         for mut copy in sources {
@@ -5865,6 +5913,32 @@ impl ChartEngine {
             self.set_selected_drawings(&ids);
         }
         ids
+    }
+
+    /// Duplicate every selected drawing that is shown (locked ones included) one bar to the
+    /// right, each on its own pane, as one undo step. The copies replace the selection; with no
+    /// shown selection nothing changes and the result is empty.
+    pub fn duplicate_selected_drawings(&mut self) -> Vec<DrawingId> {
+        let shown = self
+            .selected_drawings
+            .iter()
+            .copied()
+            .filter(|&id| self.drawing(id).is_some_and(|d| self.drawing_shown(d)))
+            .collect::<Vec<_>>();
+        // A duplicate that cannot allocate every id changes nothing, the selection included.
+        if shown.is_empty() || !self.drawing_ids_available(shown.len()) {
+            return Vec::new();
+        }
+        self.set_selected_drawings(&shown);
+        self.clone_selected_drawings(1.0, 0.0)
+    }
+
+    /// Whether `count` more drawing ids can be allocated.
+    fn drawing_ids_available(&self, count: usize) -> bool {
+        u32::try_from(count)
+            .ok()
+            .and_then(|count| self.next_drawing_id.checked_add(count))
+            .is_some()
     }
 
     /// Apply a named style template of the same kind. Only style keys apply: identity, content,

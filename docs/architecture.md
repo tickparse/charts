@@ -1213,6 +1213,12 @@ physical code or composition flag, so its adapter derives `code` only for its un
 names, skips keys GPUI prefers as typed text, and takes the platform from the build target. Hosts remap, disable and reset actions
 through `set_shortcut`, `disable_shortcut`, `reset_shortcut` and `reset_shortcuts`; every change is
 validated before it applies and fails with `invalid_options` or `shortcut_conflict`.
+Host-scope actions (`drawing.copy`, `drawing.paste`, `grid.split_side_by_side`, `grid.split_stacked`)
+are unbound until the host enables them with `set_host_shortcuts`; a press then queues a
+`ChartInputEvent` (`DrawingsCopied` with the payload or `DrawingsCopyFailed` with the error,
+`PasteRequested`, `ShortcutAction(id)`) for the host's clipboard or workspace, and the host pastes
+back through `paste_drawings_keeping_panes`. Keys that toggle hide-all or the price scale mode queue
+`DrawingsHiddenChanged(hidden)` or `PriceScaleChanged` so hosts can persist the new state.
 `CHART_KEY_BINDINGS` lists the factory chords expressible as a `ChartKey` on Windows/Linux, and a test
 keeps it in sync with the table. A chord outside the live table (Alt+Left, Ctrl+PageUp, Alt+Enter) is
 neither processed nor consumed, and Escape is consumed only when it cancelled transient state, so the host's application

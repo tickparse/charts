@@ -166,6 +166,11 @@ are now read at the slot where they are drawn.
 - Chart keys: Ctrl+Up/Down zoom, Alt+Shift+Left jumps to the first loaded bar, Alt+Shift+Right to
   the latest, Alt+R resets the view and Ctrl+Y redoes. In the browser, chart keys now match
   non-Latin and AZERTY layouts and ignore IME composition, and Cmd is the command key on Mac.
+- Chart keys: Alt+L, Alt+P and Alt+I toggle log, percent and inverted price scale; Ctrl+Alt+H
+  (Control+Option+H on Mac) hides or shows all drawings; Alt+T, Alt+H, Alt+J, Alt+V, Alt+C, Alt+F and
+  Alt+Shift+R pick the trend line, horizontal line, horizontal ray, vertical line, cross line,
+  Fibonacci retracement and rectangle tools; Alt+Shift+C duplicates the selected drawings as one undo
+  step. Holding these keys runs them once.
 - 22 built-in studies, from RSI and MACD to Ichimoku and Keltner channels, with a catalog, parameter
   editing and removal by binding.
 - Bulk history merge and correction, and atomic commits across several series.

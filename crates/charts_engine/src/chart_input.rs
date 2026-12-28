@@ -426,7 +426,7 @@ pub struct ChartContextMenu {
 }
 
 /// Work the host performs on the chart's behalf after input.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ChartInputEvent {
     ContextMenu(ChartContextMenu),
     /// Notify pane click subscribers after the engine has applied the click.
@@ -473,6 +473,25 @@ pub enum ChartInputEvent {
     /// Bar replay phase, clock, speed, or step changed; read it through
     /// [`ChartEngine::replay_state`].
     ReplayChanged,
+    /// The enabled `drawing.copy` host shortcut copied the selected visible drawings. The host
+    /// writes this [`ChartEngine::copy_drawings_json`] payload to its clipboard.
+    DrawingsCopied(std::sync::Arc<str>),
+    /// The enabled `drawing.copy` host shortcut found the selection too large to copy (code
+    /// `resource_limit`). The clipboard is unchanged; the host may show the message.
+    DrawingsCopyFailed(crate::ChartError),
+    /// A key toggled the chart-wide drawing layer; the value is the new hidden state. Hosts that
+    /// persist the switch store it.
+    DrawingsHiddenChanged(bool),
+    /// A key toggled the main series' price scale mode or inversion. Hosts that persist scale
+    /// state read it again through [`ChartEngine::price_scale_mode_for`] and
+    /// [`ChartEngine::price_scale_inverted_for`].
+    PriceScaleChanged,
+    /// The enabled `drawing.paste` host shortcut was pressed. The host reads its clipboard and
+    /// passes the payload to [`ChartEngine::paste_drawings_keeping_panes`].
+    PasteRequested,
+    /// An enabled host shortcut with no engine effect (such as `grid.split_stacked`) was
+    /// pressed; the host performs the action named by its id.
+    ShortcutAction(&'static str),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -645,6 +664,11 @@ pub(crate) struct InputController {
     general_brush_before: Option<Option<GeneralBrushSelection>>,
     last_click: Option<(f64, f64, f64)>,
     pointer: Option<(f64, f64)>,
+    /// The pane the pointer last pressed or moved over; scale shortcuts act on it.
+    last_pane: Option<usize>,
+    /// The newest non-repeating shortcut press and whether it did anything; its auto-repeats are
+    /// consumed only when it did.
+    held_shortcut: Option<(ShortcutAction, bool)>,
     modifiers: InputModifiers,
     cursor: ChartCursor,
     host_primitive_cursor: bool,
@@ -1018,6 +1042,13 @@ impl ChartEngine {
         changed
     }
 
+    /// Remember the pane under the pointer; Alt+L/P/I act on its main series' price scale.
+    fn note_input_pane(&mut self, y: f64) {
+        if let Some(pane) = self.pane_at_y(y) {
+            self.input.last_pane = Some(pane);
+        }
+    }
+
     fn note_input_device(&mut self, device: InputDevice) {
         if self.input.device != device {
             self.input.device = device;
@@ -1186,6 +1217,7 @@ impl ChartEngine {
 
     fn handle_pointer_down(&mut self, input: PointerInput, click_count: u32) {
         self.note_input_device(input.device);
+        self.note_input_pane(input.y);
         // A pinch has exactly two members. After its primary leaves, ignore new touches until
         // the remaining member lifts too; it cannot silently become a fresh press.
         if input.device == InputDevice::Touch
@@ -1346,6 +1378,7 @@ impl ChartEngine {
 
     fn handle_pointer_move(&mut self, input: PointerInput, primary_pressed: bool) {
         self.note_input_device(input.device);
+        self.note_input_pane(input.y);
         if input.device == InputDevice::Touch
             && self.input.resolver.state() == GestureState::Pinching
         {
@@ -2328,6 +2361,12 @@ impl ChartEngine {
         let Some(action) = action else {
             return false;
         };
+        let one_shot = action.once_per_press();
+        if repeat && one_shot {
+            // Toggles, tools, hide, duplicate and host actions run once per press; a held key
+            // stays the chart's only when its first press did something.
+            return self.input.held_shortcut == Some((action, true));
+        }
         if repeat && !action.repeats() {
             // A held key that does not repeat runs once. View jumps and the replay toggle always
             // consume their first press, so their repeats stay the chart's; delete, cancel and
@@ -2429,9 +2468,71 @@ impl ChartEngine {
                 }
                 A::DrawingDelete => self.delete_selection(),
                 A::DrawingCancel => self.cancel_on_escape(edit_cancelled),
+                A::ScaleToggleLog | A::ScaleTogglePercent | A::ScaleToggleInvert => {
+                    let changed = self.toggle_shortcut_scale(action);
+                    if changed {
+                        self.push_input_event(ChartInputEvent::PriceScaleChanged);
+                    }
+                    changed
+                }
+                A::DrawingToggleHiddenAll => {
+                    let hidden = !self.drawings_hidden();
+                    let changed = self.set_drawings_hidden(hidden);
+                    if changed {
+                        self.push_input_event(ChartInputEvent::DrawingsHiddenChanged(hidden));
+                    }
+                    changed
+                }
+                A::ToolTrendLine
+                | A::ToolHorizontalLine
+                | A::ToolHorizontalRay
+                | A::ToolVerticalLine
+                | A::ToolCrossLine
+                | A::ToolFibonacci
+                | A::ToolRectangle => {
+                    // Pressing the active tool's key again re-arms it (a fresh placement).
+                    let kind = match action {
+                        A::ToolTrendLine => DrawingKind::TrendLine,
+                        A::ToolHorizontalLine => DrawingKind::HorizontalLine,
+                        A::ToolHorizontalRay => DrawingKind::HorizontalRay,
+                        A::ToolVerticalLine => DrawingKind::VerticalLine,
+                        A::ToolCrossLine => DrawingKind::CrossLine,
+                        A::ToolFibonacci => DrawingKind::FibonacciRetracement,
+                        _ => DrawingKind::Rectangle,
+                    };
+                    self.set_drawing_tool(Some(kind), None, None)
+                }
+                A::DrawingDuplicate => !self
+                    .as_user_input(ChartEngine::duplicate_selected_drawings)
+                    .is_empty(),
+                A::DrawingCopy => {
+                    let ids = self.shown_selected_drawings();
+                    if ids.is_empty() {
+                        false
+                    } else {
+                        // An oversize selection consumes the key and reports why nothing copied.
+                        let event = match self.copy_drawings_json(&ids) {
+                            Ok(payload) => ChartInputEvent::DrawingsCopied(payload.into()),
+                            Err(error) => ChartInputEvent::DrawingsCopyFailed(error),
+                        };
+                        self.push_input_event(event);
+                        true
+                    }
+                }
+                A::DrawingPaste => {
+                    self.push_input_event(ChartInputEvent::PasteRequested);
+                    true
+                }
+                A::GridSplitSideBySide | A::GridSplitStacked => {
+                    self.push_input_event(ChartInputEvent::ShortcutAction(action.id()));
+                    true
+                }
                 _ => false,
             }
         };
+        if one_shot {
+            self.input.held_shortcut = Some((action, handled));
+        }
         if handled {
             if !panned {
                 self.stop_kinetic_coast();
@@ -3581,6 +3682,69 @@ impl ChartEngine {
             self.start_keyboard_scroll(delta, now_ms);
             self.input.keyboard_pan = Some(KeyboardPan { key, delta });
         }
+    }
+
+    /// The price scale Alt+L/P/I act on: the main series' scale in the pane the pointer last
+    /// used, or the primary series' scale when that pane holds no host series (an indicator pane).
+    fn shortcut_scale_target(&self) -> Option<(usize, PriceScaleTarget)> {
+        let primary = self.primary_series()?;
+        let pane = self.input.last_pane.unwrap_or(primary.pane_index);
+        let series = if primary.pane_index == pane {
+            primary
+        } else {
+            self.series
+                .iter()
+                .find(|series| {
+                    !series.removed
+                        && series.visible
+                        && series.pane_index == pane
+                        && !self.is_indicator_output(series.id)
+                })
+                .unwrap_or(primary)
+        };
+        Some((series.pane_index, series.price_scale_target))
+    }
+
+    /// Toggle log, percent or invert on [`Self::shortcut_scale_target`]. Log and percent are one
+    /// mode, so turning one on replaces the other and turning it off returns to normal.
+    fn toggle_shortcut_scale(&mut self, action: ShortcutAction) -> bool {
+        let Some((pane, target)) = self.shortcut_scale_target() else {
+            return false;
+        };
+        if action == ShortcutAction::ScaleToggleInvert {
+            let Some(inverted) = self.price_scale_inverted_for(pane, target) else {
+                return false;
+            };
+            self.set_price_scale_inverted_for(pane, target, !inverted);
+            return true;
+        }
+        let Some(mode) = self.price_scale_mode_for(pane, target) else {
+            return false;
+        };
+        let on = if action == ShortcutAction::ScaleToggleLog {
+            PriceScaleMode::Logarithmic
+        } else {
+            PriceScaleMode::Percentage
+        };
+        let next = if mode == on {
+            PriceScaleMode::Normal
+        } else {
+            on
+        };
+        self.set_price_scale_mode_for(pane, target, next);
+        true
+    }
+
+    /// Selected drawings that are currently shown, in id order.
+    fn shown_selected_drawings(&self) -> Vec<DrawingId> {
+        self.selected_drawings()
+            .iter()
+            .copied()
+            .filter(|&id| {
+                self.drawing(id)
+                    .is_some_and(|drawing| self.drawing_shown(drawing))
+            })
+            .collect()
     }
 
     /// Delete the selection: a drawing or an engine indicator binding is removed here and a removed

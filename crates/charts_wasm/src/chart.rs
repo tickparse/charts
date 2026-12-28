@@ -5478,6 +5478,24 @@ impl Chart {
                 }
                 ChartInputEvent::PanesResized => serde_json::json!({"kind":"panes_resized"}),
                 ChartInputEvent::ReplayChanged => serde_json::json!({"kind":"replay_changed"}),
+                ChartInputEvent::DrawingsCopied(payload) => {
+                    serde_json::json!({"kind":"drawings_copied","payload":&*payload})
+                }
+                ChartInputEvent::PasteRequested => serde_json::json!({"kind":"paste_requested"}),
+                ChartInputEvent::ShortcutAction(id) => {
+                    serde_json::json!({"kind":"shortcut_action","id":id})
+                }
+                ChartInputEvent::DrawingsCopyFailed(error) => serde_json::json!({
+                    "kind": "drawings_copy_failed",
+                    "code": error.code().name(),
+                    "message": error.message(),
+                }),
+                ChartInputEvent::DrawingsHiddenChanged(hidden) => {
+                    serde_json::json!({"kind":"drawings_hidden_changed","hidden":hidden})
+                }
+                ChartInputEvent::PriceScaleChanged => {
+                    serde_json::json!({"kind":"price_scale_changed"})
+                }
                 ChartInputEvent::ContextMenu(menu) => {
                     let region = match menu.region {
                         ChartRegion::Pane => "pane",
