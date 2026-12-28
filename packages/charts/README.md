@@ -576,12 +576,13 @@ export function Dashboard({ candles, revenue }) {
 
 ## Themes
 
-Import `@tickparse/charts/design.css` once. Light is the default; set `data-theme="dark"` (or class `dark`) on a root element and apply `themeOptions("dark")` to the chart for dark mode.
+Import `@tickparse/charts/design.css` once. Dark is the default for the stylesheet and the chart. For light mode, set `data-theme="light"` on the `<html>` element and create the chart with `theme: "light"` (or call `chart.apply_options({ theme: "light" })`). The stylesheet no longer reads `class="dark"` or `data-theme="dark"`.
 
 ## Documentation
 
 - [Architecture](https://github.com/tickparse/charts/blob/main/docs/architecture.md)
 - [Public API & Compatibility](https://github.com/tickparse/charts/blob/main/docs/public_api.md)
+- [Upgrading from 0.1.1 to 0.2.0](https://github.com/tickparse/charts/blob/main/docs/upgrading.md)
 - [General Charts Authoring](https://github.com/tickparse/charts/blob/main/docs/general_authoring.md)
 - [Footprint Charts](https://github.com/tickparse/charts/blob/main/docs/footprint.md)
 

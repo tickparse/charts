@@ -307,8 +307,9 @@ handles, snake-case methods, and persistence V1 keep their current meaning. In p
 remain financial-time series. Tickparse Charts must never guess whether a row belongs to the financial or
 general data domain.
 
-The imperative API remains canonical. Camel-case aliases and the React adapter call
-the same mutations rather than defining another chart model; snake-case methods remain supported.
+The imperative API remains canonical. The React adapter calls the same snake_case methods rather
+than defining another chart model. The camelCase method aliases were removed in 0.2.0; see
+[upgrading.md](upgrading.md).
 
 ## Image export and backend recovery
 

@@ -436,8 +436,10 @@ objects or executable callbacks are never reconstructed from persisted JSON.
 
 Predictable failures throw `ChartError`, an `Error` subclass with one of these stable
 codes: `disposed`, `invalid_handle`, `stale_handle`, `invalid_data`, `invalid_options`,
-`unsupported_operation`, `serialization_error`, `persistence_version_error`, `extension_error`,
-`renderer_platform_error`, or `resource_limit`.
+`unsupported_operation`, `reentrant_call`, `serialization_error`, `persistence_version_error`,
+`extension_error`, `renderer_platform_error`, `resource_limit`, `complete_build_required`, or
+`license_required`. The `unsupported` code was removed in 0.2.0; those calls throw
+`unsupported_operation`.
 
 ## Brand rename
 
@@ -574,8 +576,9 @@ sources are encoded as references to an earlier study output so restore does not
 series identities. Hosts must recreate the source series and their data before importing V3; import
 validates every dependency, parameter, output-style count, and resource limit before mutation.
 V1 and V2 documents remain accepted unchanged, and a V3 document restores into a fresh financial
-chart only. The engine ships only the `sma`, `ema`, `volume` and `custom` study kinds. A V3 document
-that names any other kind still imports: those studies, and every study sourced from their outputs,
+chart only. The engine ships the 25 built-in study kinds of `indicator_kind` (listed by
+`financial_capabilities().studies`) and `custom`. A V3 document that names any other kind still
+imports: those studies, and every study sourced from their outputs,
 are skipped, and `persistence_restore_result.skipped_indicators` lists the skipped kind names so the
 host can offer to recreate them as scripts.
 
@@ -584,7 +587,8 @@ host can offer to recreate them as scripts.
 `@tickparse/charts` follows SemVer. Before 1.0.0 a breaking change needs a minor bump; from 1.0.0 a
 major bump. Saved-data `schema_version` numbers are separate from the package version. The full
 rules, what counts as breaking, the release steps and the limits of `bun run check:api` are in
-[versioning.md](versioning.md).
+[versioning.md](versioning.md). [upgrading.md](upgrading.md) lists what a host must change to move
+from 0.1.1 to 0.2.0.
 
 ## Rust distribution
 

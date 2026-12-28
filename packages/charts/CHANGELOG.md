@@ -7,6 +7,38 @@ Changes to `@tickparse/charts`. Versions follow the rules in
 
 ### Breaking changes since 0.1.1
 
+[`docs/upgrading.md`](../../docs/upgrading.md) shows what to change for each item, with code.
+
+Stylesheet (`@tickparse/charts/design.css`).
+
+- Dark is the default. `:root` holds the dark tokens and `data-theme="light"` on the root element
+  selects light. The `.dark` class and `data-theme="dark"` are no longer read, and
+  `data-theme="light"` on an inner container no longer applies. The chart's own default theme was
+  already dark in 0.1.1 and is unchanged.
+- These custom properties were removed: `--active-bg`, `--active-bg-secondary`,
+  `--border-primary`, `--border-primary-hover`, `--border-secondary`, `--border-secondary-hover`,
+  `--border-width`, `--button-inverse-bg`, `--button-inverse-hover`, `--button-inverse-text`,
+  `--danger`, `--danger-disabled`, `--danger-disabled-foreground`, `--danger-foreground`,
+  `--danger-hover`, `--danger-ring`, `--disabled-bg`, `--font-mono`, `--font-numeric`,
+  `--font-sans`, `--highlight-border`, `--hover-bg`, `--hover-bg-secondary`, `--page-background`,
+  `--primary-disabled`, `--primary-disabled-foreground`, `--primary-subtle`, `--radius-df`,
+  `--radius-sm`, `--radius-xs`, `--ring-primary`, `--status-fill`, `--surface-primary`,
+  `--surface-secondary`, `--text-danger`, `--text-dim`, `--text-tertiary`, `--text-warning`,
+  `--tone-blue`, `--tone-gold`, `--tone-stone`, `--tone-violet`, `--warning`,
+  `--warning-foreground`, `--warning-hover` and `--warning-subtle`.
+- These classes were removed: `bg-surface-secondary`, `book-price`, `book-ratio-ask`,
+  `book-ratio-bid`, `book-size`, `book-total`, `button` and its `button-*` variants, `dark`,
+  `footprint`, `order-book`, `status-tint`, `text-text-danger`, `ui-link`, `ui-link-label`,
+  `ui-menu` and its `ui-menu-*` parts, `ui-popover`, `ui-tab`, `ui-tab-normal`, `ui-tabs`,
+  `ui-tabs-normal` and `ui-tooltip`. The new component classes include `btn`, `btn-*`, `menu`,
+  `tip`, `card`, `segmented`, `book` and `oline`.
+
+Keyboard.
+
+- In a split grid (`create_chart_grid`), Ctrl+V now splits side by side (vertical divider) and
+  Ctrl+H stacks (horizontal divider). 0.1.1 did the opposite. The action ids are unchanged, so a
+  `shortcuts` override keeps working.
+
 Removed.
 
 - The `brushable_area` series kind and `brushable_area_data`. Add an `"area"` series and call
@@ -80,8 +112,17 @@ Behavior.
   cover these series types.
 - An explicit series or price scale `price_format` now takes precedence over
   `localization.price_formatter`.
-- Saved state and drawing sync payloads place drawings by their UTC times, not by bar index. Payloads
-  without times still load by index.
+- `export_state` and `drawing_sync_payload` now also write the UTC time of each drawing anchor, and
+  `import_state` and `apply_drawing_sync_payload` give that time priority over the saved bar index:
+  an anchor whose index already falls on its time keeps it, and any other anchor moves to that
+  time on the receiving chart's bars (between bars by interpolation, past either end by the bar
+  step). With fewer than two bars the times wait and apply once bars arrive. Charts on a
+  synthetic-bar (sequence) axis, and payloads or states without times, still place anchors by
+  index. Crosshair sync (`crosshair_sync_position`) is unchanged.
+- `apply_options({ localization: { price_formatter: undefined } })` now clears the chart price
+  formatter, and the same holds for `time_formatter`, at creation and later. 0.1.1 ignored an
+  `undefined` value and kept the old formatter. Leave the key out to keep it.
+  `time_scale().apply_options({ tick_mark_formatter: undefined })` still keeps the old formatter.
 - Paste and clone return new drawing ids in source order. Delete and the arrow keys skip hidden
   selected drawings.
 - Series markers with an `id` are reported in `hovered_object_id`. Markers dated after the replay
@@ -170,5 +211,5 @@ are now read at the slot where they are drawn.
 
 ### Size
 
-The standard WebAssembly module grew from 5.14 MB to 5.37 MB and the complete module from 5.77 MB to
-6.00 MB, both uncompressed.
+The standard WebAssembly module grew from 5.14 MB to 5.41 MB and the complete module from 5.77 MB to
+6.03 MB, both uncompressed.

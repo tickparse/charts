@@ -27,13 +27,15 @@ as `charts_render_wgpu` or `charts_native` (see [Repository layout](#repository-
 
 ## Studies and order flow
 
-The engine ships a deliberately small built-in set: SMA, EMA, Volume (defaulting to a dedicated
-separate pane) and the Volume Profile family, sharing an engine-owned binding, typed schema,
-incremental calculation, rendering, and layout persistence path. Every other study (oscillators,
-bands, VWAP, session and structure levels, cumulative delta, big trades, depth and so on) is written
-as an platform script or a custom study on the platform side. Saved layouts that reference a removed
-built-in kind still import: those studies are skipped and reported in `skipped_indicators`. See the
-indicator sections of [architecture.md](docs/architecture.md).
+The engine ships 25 built-in studies: SMA, EMA, Volume (defaulting to a dedicated separate pane),
+RSI, MACD, Bollinger Bands, ATR, session VWAP, Stochastic, ADX, WMA, RMA, HMA, DEMA, TEMA, VWMA,
+Supertrend, Ichimoku, OBV, MFI, CCI, Williams %R, ROC, Donchian channels and Keltner channels, plus
+the Volume Profile family. They share an engine-owned binding, typed schema, incremental
+calculation, rendering, and layout persistence path; `financial_capabilities().studies` lists the
+kinds. Other studies (session and structure levels, cumulative delta, big trades, depth and so on)
+are written as a platform script or a custom study on the platform side. Saved layouts that
+reference a kind the engine does not know still import: those studies are skipped and reported in
+`skipped_indicators`. See the indicator sections of [architecture.md](docs/architecture.md).
 
 Rust hosts can register typed custom studies with `ChartEngine::register_custom_study` and bind
 them with `add_custom_study`. The browser chart exposes `register_custom_study`,
@@ -78,7 +80,7 @@ manual `workflow_dispatch` once `CI` passes. Versions follow SemVer: before 1.0.
 raises the minor version (`0.1.x` -> `0.2.0`). See [docs/versioning.md](docs/versioning.md) for the
 full rules.
 
-Create a chart with the asynchronous camel-case API:
+Create a chart with the asynchronous snake_case API:
 
 ```ts
 import { create_chart } from "@tickparse/charts";
@@ -97,8 +99,9 @@ candles.set_data([
 chart.time_scale().fit_content();
 ```
 
-The original snake-case names remain available on the same chart and series handles. Options and
-data fields retain their documented names; the camel-case aliases apply to the common method calls.
+Every function and handle method has a snake_case name only; the camelCase aliases such as
+`createChart` and `setData` were removed in 0.2.0. Options and data fields keep their documented
+names. [docs/upgrading.md](docs/upgrading.md) lists every removed name and its replacement.
 
 Financial and general series can share one chart lifecycle while occupying panes with compatible
 coordinate domains:
@@ -295,14 +298,16 @@ Import the portable design system once in browser hosts:
 import "@tickparse/charts/design.css";
 ```
 
-Light is the CSS default. Set `data-theme="dark"` (or class `dark`) on a root element for dark
-mode, and apply `theme_options("dark")` to the chart. Host chrome and chart labels default to the
-system UI font stack. Chart font remains an explicit layout option so a host webfont cannot shift
-financial labels until the host sets it.
+Dark is the default, both for the stylesheet and for the chart. For light mode, set
+`data-theme="light"` on the root (`<html>`) element and create the chart with `theme: "light"` (or
+call `chart.apply_options({ theme: "light" })`). The stylesheet no longer reads `class="dark"` or
+`data-theme="dark"`. Host chrome and chart labels default to the system UI font stack. Chart font
+remains an explicit layout option so a host webfont cannot shift financial labels until the host
+sets it.
 Chart defaults use the same semantic roles directly: foreground for axes and value text. Crosshair
-labels sit on `--surface-secondary` (`#232324`) in the dark theme and pure black (`#000000`) in the
-light theme. Crosshair lines are dashed by default and use each theme's `--border` token (`#3c3c3c`
-in dark, `#cecece` in light).
+labels sit on `#2e2d2d` in the dark theme and `#111010` in the light theme. Crosshair lines are
+dashed by default and use `--border-default` flattened on the pane (`#292828` in dark, `#dbdbdb`
+in light).
 
 ## Repository layout
 
