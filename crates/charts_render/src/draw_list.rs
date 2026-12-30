@@ -409,6 +409,24 @@ pub fn color_mesh_runs<'a>(
     })
 }
 
+/// One pane's frame output: `main` is redrawn on Light/Full invalidation; `top`
+/// (crosshair + top primitives) is redrawn on every Cursor invalidation.
+#[derive(Clone, Debug, Default)]
+pub struct PaneLayers {
+    pub main: Vec<Prim>,
+    pub top: Vec<Prim>,
+    /// Shared point pool referenced by Polyline/AreaFill ranges.
+    pub points: Vec<[f32; 2]>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct DrawList {
+    pub panes: Vec<PaneLayers>,
+    pub time_axis: PaneLayers,
+    pub left_price_axes: Vec<PaneLayers>,
+    pub right_price_axes: Vec<PaneLayers>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -477,22 +495,4 @@ mod tests {
         premultiply_rgba8(&mut pixels);
         assert_eq!(pixels, [128, 64, 0, 128, 20, 40, 60, 255]);
     }
-}
-
-/// One pane's frame output: `main` is redrawn on Light/Full invalidation; `top`
-/// (crosshair + top primitives) is redrawn on every Cursor invalidation.
-#[derive(Clone, Debug, Default)]
-pub struct PaneLayers {
-    pub main: Vec<Prim>,
-    pub top: Vec<Prim>,
-    /// Shared point pool referenced by Polyline/AreaFill ranges.
-    pub points: Vec<[f32; 2]>,
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct DrawList {
-    pub panes: Vec<PaneLayers>,
-    pub time_axis: PaneLayers,
-    pub left_price_axes: Vec<PaneLayers>,
-    pub right_price_axes: Vec<PaneLayers>,
 }

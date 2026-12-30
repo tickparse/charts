@@ -9,7 +9,7 @@ controlled-runner performance claims.
 
 ## Requirements
 
-- The repository's configured Rust toolchain and `wasm-pack` 0.15.0 for the production WASM build.
+- The repository's configured Rust toolchain and `wasm-pack` 0.15.2 for the production WASM build.
 - Node.js 18 or newer.
 - Chromium installed for Playwright (`cd examples/web_demo && npx playwright install chromium`).
 - For official release results, a clean checkout on a controlled runner with `CHARTS_BENCH_ENV_CLASS=official-benchmark-runner` and a stable `CHARTS_BENCH_ENV_ID`.
