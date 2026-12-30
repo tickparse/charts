@@ -425,6 +425,9 @@ for (const backend of ["canvas2d", "webgpu"]) test(`network layout simulates, dr
   // Settled node positions persist and a restore reuses them directly: the restored chart
   // answers the same geometry immediately, with no simulation warm-up, and re-exports the
   // identical document.
+  // An export carries positions only once the engine's simulation is at rest, which is a
+  // stricter condition than the on-screen drift `settle` watches.
+  await page.waitForFunction(() => JSON.stringify(window.__network.chart.export_state()).includes('"positions":['));
   const restored = await page.evaluate(async () => {
     const { chart } = window.__network;
     const state = JSON.stringify(chart.export_state());
