@@ -397,7 +397,5 @@ and observed behavior from established charting products are used to learn commo
 and to build development-only compatibility comparisons. Those references do not share Tickparse Charts's
 engine, rendering, or state-management implementation.
 
-Development tests use Lightweight Charts as a pinned Apache-2.0 dependency through its public API.
-That dependency is not included in the published `@tickparse/charts` package. TradingView and
-Lightweight Charts are trademarks of their respective owners; Tickparse Charts is not affiliated with
-or endorsed by TradingView.
+TradingView and Lightweight Charts are trademarks of their respective owners; Tickparse Charts is
+not affiliated with or endorsed by TradingView.

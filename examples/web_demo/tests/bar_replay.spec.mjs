@@ -390,7 +390,6 @@ for (const [theme, width] of [["light", 720], ["dark", 320]]) {
     await load(page);
     const checks = await page.evaluate(async ({ theme, width }) => {
       const { create_chart } = await import("/dist/charts_financial.js");
-      const reference = await import("/node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.mjs");
       const friday = Date.parse("2026-01-16T14:30:00Z") / 1000;
       const day = 86400;
       const clocks = [1, 2, 1, 2, null].map(d => d === null ? null : (friday + d * day) * 1e6);
@@ -449,14 +448,9 @@ for (const [theme, width] of [["light", 720], ["dark", 320]]) {
         // Paint the live spike first so the retained price axis starts wide.
         replay.fit();
         await painted();
-        const container = document.createElement("div");
-        document.body.append(container);
-        const baseline = reference.createChart(container, { width, height: 300 });
-        const ref = baseline.addSeries(reference.CandlestickSeries);
         try {
           for (const clock of clocks) {
             const data = rows.filter(row => clock === null || row.time * 1e6 <= clock);
-            ref.setData(data);
             const fresh = await fixture(data);
             try {
               const bars = replay.project(clock);
@@ -469,15 +463,13 @@ for (const [theme, width] of [["light", 720], ["dark", 320]]) {
               const image = replay.image();
               results.push({
                 market, clock, bars, expected, image, fresh: fresh.image(),
-                point: replay.lastPoint(), last: ref.data().at(-1).time, count: data.length,
+                point: replay.lastPoint(), last: data.at(-1).time, count: data.length,
               });
             } finally {
               fresh.dispose();
             }
           }
         } finally {
-          baseline.remove();
-          container.remove();
           replay.dispose();
         }
       }

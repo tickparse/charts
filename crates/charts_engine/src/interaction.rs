@@ -1309,7 +1309,7 @@ mod tests {
     }
 
     #[test]
-    fn wheel_auto_matches_lightweight_charts_axis_and_modifier_semantics() {
+    fn wheel_auto_maps_axes_and_modifiers_to_intents() {
         let mut sample = WheelSample {
             delta_y: -0.125,
             ..WheelSample::default()

@@ -178,7 +178,7 @@ async function claims() {
       const trimmed = line.trim();
       const is_documentation = /^(?:\/\/|\/\*|\*|#|<!--|[A-Za-z]|"description")/.test(trimmed);
       const match = trimmed.match(numeric)?.[0] ?? trimmed.match(vague_claim)?.[0];
-      if (is_documentation && match && (vague_claim.test(trimmed) || performance.test(trimmed)) && !/\b(?:MSAA|default budget)\b|PowerPreference::|lightweight-charts/i.test(trimmed)) {
+      if (is_documentation && match && (vague_claim.test(trimmed) || performance.test(trimmed)) && !/\b(?:MSAA|default budget)\b|PowerPreference::/i.test(trimmed)) {
         findings.push({ file: relative.replaceAll("\\", "/"), line: index + 1, match, status: "unsupported_without_linked_benchmark_result", text: trimmed });
       }
     }

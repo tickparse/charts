@@ -16,7 +16,6 @@
     "echarts": "6.1.0",
     "echarts-gl": "2.1.0",
     "esbuild": "^0.28.2",
-    "lightweight-charts": "5.2.1",
     "pixelmatch": "8.0.0",
     "pngjs": "7.0.0",
     "react": "^19.3.1",

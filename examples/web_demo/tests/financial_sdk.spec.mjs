@@ -1483,7 +1483,6 @@ test("E06.6 device loss preserves Canvas2D interaction and a new chart reacquire
   await wait_for_chart(page);
   const result = await page.evaluate(async () => {
     const { create_chart } = await import("/dist/charts_financial.js");
-    const reference = await import("/node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.mjs");
     const host = document.createElement("div");
     host.style.cssText = "width:320px;height:240px";
     document.body.append(host);
@@ -1493,10 +1492,6 @@ test("E06.6 device loss preserves Canvas2D interaction and a new chart reacquire
       ...options, theme: "dark",
       accessibility: { describe_point(p) { point = p; return p.time; }, time_formatter: String },
     });
-    const refHost = host.cloneNode(false);
-    document.body.append(refHost);
-    const baseline = reference.createChart(refHost, { width: 320, height: 240 });
-    const ref = baseline.addSeries(reference.CandlestickSeries);
     const rows = Array.from({ length: 20 }, (_, i) => ({
       time: 1_700_000_000 + i * 60, open: 99 + i, high: 104 + i, low: 98 + i, close: 102 + i,
     }));
@@ -1506,7 +1501,6 @@ test("E06.6 device loss preserves Canvas2D interaction and a new chart reacquire
     try {
       const series = chart.add_series("candlestick", { countdown_visible: false });
       series.set_data(rows);
-      ref.setData(rows);
       chart.time_scale().fit_content();
       await frames();
       const gpu = chart.backend();
@@ -1519,7 +1513,6 @@ test("E06.6 device loss preserves Canvas2D interaction and a new chart reacquire
       const before = chart.frame_stats().presented_frames;
       const tip = { ...rows.at(-1), high: 1e9, close: 1e9 };
       series.update(tip);
-      ref.update(tip);
       chart.apply_options({ theme: "light" });
       await frames();
       const light = chart.take_screenshot().toDataURL();
@@ -1533,7 +1526,7 @@ test("E06.6 device loss preserves Canvas2D interaction and a new chart reacquire
         await frames();
         return {
           gpu, dark, fallback, preserved, light, last, previous: point, previousTime: rows.at(-2).time,
-          expected: ref.data().at(-1), actual: series.data().at(-1),
+          expected: tip, actual: series.data().at(-1),
           advanced: chart.frame_stats().presented_frames > before,
           recovered: next.backend(), presented: next.frame_stats().presented_frames,
         };
@@ -1541,10 +1534,8 @@ test("E06.6 device loss preserves Canvas2D interaction and a new chart reacquire
         next.remove();
       }
     } finally {
-      baseline.remove();
       chart.remove();
       host.remove();
-      refHost.remove();
       nextHost.remove();
     }
   });
@@ -2224,12 +2215,11 @@ test("E07.28 every built-in study shares one source through corrections, replay,
   expect(result.counts).toEqual([result.counts[0], result.counts[0] - 2, 0]);
 });
 
-test("E07.28 narrow themed studies stay keyboard readable beside Lightweight Charts", async ({ page }, info) => {
+test("E07.28 narrow themed studies stay keyboard readable", async ({ page }, info) => {
   await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
   await wait_for_chart(page);
   const result = await page.evaluate(async () => {
     const { create_chart } = await import("/dist/charts_financial.js");
-    const reference = await import("/node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.mjs");
     const make_host = () => {
       const host = document.createElement("div");
       host.style.cssText = "width:360px;height:640px";
@@ -2237,13 +2227,11 @@ test("E07.28 narrow themed studies stay keyboard readable beside Lightweight Cha
       return host;
     };
     const host = make_host();
-    const ref_host = make_host();
     const labels = [];
     const chart = await create_chart(host, {
       width: 360, height: 640, autoSize: false, backend: "canvas2d", theme: "dark",
       accessibility: { messages: { series_position(label) { labels.push(label); return label; } } },
     });
-    const baseline = reference.createChart(ref_host, { width: 360, height: 640 });
     const frames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const rows = Array.from({ length: 80 }, (_, i) => {
       const close = 100 + 12 * Math.sin(i / 7) + (i % 5);
@@ -2254,18 +2242,11 @@ test("E07.28 narrow themed studies stay keyboard readable beside Lightweight Cha
       price.set_data(rows);
       for (const kind of ["sma", "bollinger", "rsi", "macd"]) chart.add_indicator(price, kind, {});
       chart.time_scale().fit_content();
-      const ref_price = baseline.addSeries(reference.CandlestickSeries);
-      ref_price.setData(rows);
-      const sma = chart.series_order().find(series => series.indicator_info()?.kind === "sma");
-      const ref_sma = baseline.addSeries(reference.LineSeries);
-      ref_sma.setData(sma.data());
-      baseline.timeScale().fitContent();
       await frames();
       const dark = chart.take_screenshot().toDataURL();
       chart.apply_options({ theme: "light" });
       await frames();
       const light = chart.take_screenshot().toDataURL();
-      const lightweight = baseline.takeScreenshot().toDataURL();
 
       const panes = [];
       for (const pane of new Set(chart.series_order().map(series => series.pane_index()))) {
@@ -2278,15 +2259,13 @@ test("E07.28 narrow themed studies stay keyboard readable beside Lightweight Cha
         for (let i = 1; i < members.length; i++) press("ArrowUp");
         panes.push({ count: members.length, reached: new Set(labels).size, labels: [...new Set(labels)] });
       }
-      return { dark, light, lightweight, panes };
+      return { dark, light, panes };
     } finally {
-      baseline.remove();
       chart.remove();
       host.remove();
-      ref_host.remove();
     }
   });
-  for (const name of ["dark", "light", "lightweight"]) {
+  for (const name of ["dark", "light"]) {
     const body = Buffer.from(result[name].split(",")[1], "base64");
     await info.attach(`studies-${name}.png`, { body, contentType: "image/png" });
   }

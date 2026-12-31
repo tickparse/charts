@@ -314,12 +314,11 @@ test("E08.4 log scales place nonpositive values and readouts stay raw across sca
   }
 });
 
-test("E08.4 narrow themed comparisons stay keyboard readable beside Lightweight Charts", async ({ page }, info) => {
+test("E08.4 narrow themed comparisons stay keyboard readable", async ({ page }, info) => {
   await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
   await wait_for_chart(page);
   const result = await page.evaluate(async () => {
     const { create_chart } = await import("/dist/charts_financial.js");
-    const reference = await import("/node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.mjs");
     const make_host = () => {
       const host = document.createElement("div");
       host.style.cssText = "width:360px;height:640px";
@@ -327,13 +326,11 @@ test("E08.4 narrow themed comparisons stay keyboard readable beside Lightweight 
       return host;
     };
     const host = make_host();
-    const ref_host = make_host();
     const labels = [];
     const chart = await create_chart(host, {
       width: 360, height: 640, autoSize: false, backend: "canvas2d", theme: "dark",
       accessibility: { messages: { series_position(label) { labels.push(label); return label; } } },
     });
-    const baseline = reference.createChart(ref_host, { width: 360, height: 640 });
     const frames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const rows = (base, step) => Array.from({ length: 60 }, (_, i) =>
       ({ time: 1_700_000_000 + i * 60, value: base * (1 + 0.08 * Math.sin(i / step) + i / 600) }));
@@ -342,14 +339,11 @@ test("E08.4 narrow themed comparisons stay keyboard readable beside Lightweight 
       for (const [title, base, step, color] of instruments) {
         const options = { title, color };
         chart.add_series("line", options).set_data(rows(base, step));
-        baseline.addSeries(reference.LineSeries, options).setData(rows(base, step));
       }
       const shots = {};
       const show = async mode => {
         chart.price_scale("right").apply_options({ mode });
-        baseline.priceScale("right").applyOptions({ mode });
         chart.time_scale().fit_content();
-        baseline.timeScale().fitContent();
         await frames();
       };
       await show(2);
@@ -357,7 +351,6 @@ test("E08.4 narrow themed comparisons stay keyboard readable beside Lightweight 
       chart.apply_options({ theme: "light" });
       await frames();
       shots.light = chart.take_screenshot().toDataURL();
-      shots.lightweight = baseline.takeScreenshot().toDataURL();
 
       chart.accessibility().focus(0);
       const press = key => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
@@ -368,16 +361,12 @@ test("E08.4 narrow themed comparisons stay keyboard readable beside Lightweight 
 
       chart.series_order().forEach((series, i) => series.set_data(rows(10, instruments[i][2]).map(row =>
         ({ time: row.time, value: (row.value - 10) * (i + 1) * 10 }))));
-      baseline.panes()[0].getSeries().forEach((series, i) => series.setData(chart.series_order()[i].data()));
       await show(1);
       shots.log_signed = chart.take_screenshot().toDataURL();
-      shots.log_signed_lightweight = baseline.takeScreenshot().toDataURL();
       return { shots, reached };
     } finally {
-      baseline.remove();
       chart.remove();
       host.remove();
-      ref_host.remove();
     }
   });
   for (const [name, url] of Object.entries(result.shots)) {

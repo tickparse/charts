@@ -9,9 +9,7 @@ import { fixture_theme } from "../fixture_styles.js";
 import { test, monitor_page, wait_for_chart } from "./page_ready.mjs";
 
 const fixture = JSON.parse(readFileSync(new URL("../fixtures/d1/candles.json", import.meta.url), "utf8"));
-const reference_baseline = JSON.parse(readFileSync(new URL("../fixtures/d1/reference_baseline.json", import.meta.url), "utf8"));
-const reference_matrix = JSON.parse(readFileSync(new URL("../fixtures/d1/reference_matrix.json", import.meta.url), "utf8"));
-const reference_features = JSON.parse(readFileSync(new URL("../fixtures/d1/reference_features.json", import.meta.url), "utf8"));
+const candle_matrix = JSON.parse(readFileSync(new URL("../fixtures/d1/candle_matrix.json", import.meta.url), "utf8"));
 const repository_root = fileURLToPath(new URL("../../..", import.meta.url));
 const test_port = Number.parseInt(process.env.CHARTS_TEST_PORT ?? "4174", 10);
 const test_base_url = `http://127.0.0.1:${test_port}`;
@@ -607,118 +605,6 @@ test("oversized text run remains visible on the WebGPU chart", async ({ browser 
   await context.close();
 });
 
-function image_stats(a, b) {
-  expect([a.width, a.height]).toEqual([b.width, b.height]);
-  const exact = rgba_diff(a.data, b.data, 0);
-  const visual = new PNG({ width: a.width, height: a.height });
-  const perceptual_pixels = pixelmatch(a.data, b.data, visual.data, a.width, a.height, {
-    threshold: 0.1,
-    includeAA: false,
-  });
-  return {
-    ...exact,
-    total_pixels: a.width * a.height,
-    different_fraction: exact.different_pixels / (a.width * a.height),
-    perceptual_pixels,
-    perceptual_fraction: perceptual_pixels / (a.width * a.height),
-    visual,
-  };
-}
-
-function changed_footprint(base, feature) {
-  let pixels = 0;
-  let min_x = base.width;
-  let min_y = base.height;
-  let max_x = -1;
-  let max_y = -1;
-  for (let y = 0; y < base.height; y += 1) {
-    for (let x = 0; x < base.width; x += 1) {
-      const offset = (y * base.width + x) * 4;
-      if (base.data[offset] === feature.data[offset]
-        && base.data[offset + 1] === feature.data[offset + 1]
-        && base.data[offset + 2] === feature.data[offset + 2]
-        && base.data[offset + 3] === feature.data[offset + 3]) continue;
-      pixels += 1;
-      min_x = Math.min(min_x, x);
-      min_y = Math.min(min_y, y);
-      max_x = Math.max(max_x, x);
-      max_y = Math.max(max_y, y);
-    }
-  }
-  return { pixels, bounds: pixels === 0 ? null : { min_x, min_y, max_x, max_y } };
-}
-
-function css_to_device(css, pixel_ratio) {
-  return Math.round(css * pixel_ratio);
-}
-
-// Regional comparison with per-image axis geometry. subject negotiates compact strips while
-// the pinned reference keeps its own sizes, so each image is cropped with its own geometry
-// ({ price_axis_width, time_axis_height } in CSS px). Windows anchor on shared edges — panes
-// and price strips on the top-right (same spacing, same right-anchored last bar, same top
-// edge), time strips on the bottom-right (same bottom edge) — so equal content coincides and
-// only genuine rendering differences (sizes, glyphs, density) remain in the diff.
-function regional_fidelity_report(subject, reference, pixel_ratio, subject_geom, reference_geom) {
-  expect([subject.width, subject.height]).toEqual([reference.width, reference.height]);
-  const layout = (image, geom) => ({
-    pane_w: css_to_device(fixture.css_width - geom.price_axis_width, pixel_ratio),
-    pane_h: css_to_device(fixture.css_height - geom.time_axis_height, pixel_ratio),
-    full_w: image.width,
-    full_h: image.height,
-  });
-  const n = layout(subject, subject_geom);
-  const r = layout(reference, reference_geom);
-  // Intersect two windows anchored on shared edges: panes and price strips anchor
-  // top-right (common top edge; bars coincide because spacing and the right-anchored last
-  // bar match), time strips anchor bottom-right (common bottom edge).
-  const pairTopRight = (n_right, n_w, n_h, r_right, r_w, r_h) => {
-    const w = Math.min(n_w, r_w);
-    const h = Math.min(n_h, r_h);
-    return [
-      crop_png(subject, n_right - w, 0, w, h),
-      crop_png(reference, r_right - w, 0, w, h),
-    ];
-  };
-  const pairBottomRight = (n_right, n_w, n_h, r_right, r_w, r_h) => {
-    const w = Math.min(n_w, r_w);
-    const h = Math.min(n_h, r_h);
-    const H = subject.height;
-    return [
-      crop_png(subject, n_right - w, H - h, w, h),
-      crop_png(reference, r_right - w, H - h, w, h),
-    ];
-  };
-  const W = subject.width;
-  const regions = {
-    full: [subject, reference],
-    pane: pairTopRight(n.pane_w, n.pane_w, n.pane_h, r.pane_w, r.pane_w, r.pane_h),
-    price_axis: pairTopRight(
-      W, W - n.pane_w, n.pane_h,
-      W, W - r.pane_w, r.pane_h,
-    ),
-    time_axis: pairBottomRight(
-      n.pane_w, n.pane_w, subject.height - n.pane_h,
-      r.pane_w, r.pane_w, reference.height - r.pane_h,
-    ),
-  };
-  const report = {};
-  const visuals = {};
-  for (const [name, [subject_region, reference_region]] of Object.entries(regions)) {
-    const stats = image_stats(subject_region, reference_region);
-    report[name] = {
-      total_pixels: stats.total_pixels,
-      different_pixels: stats.different_pixels,
-      different_percent: stats.different_fraction * 100,
-      perceptual_pixels: stats.perceptual_pixels,
-      perceptual_percent: stats.perceptual_fraction * 100,
-      maximum_channel_delta: stats.maximum_channel_delta,
-      mean_absolute_channel_delta: stats.mean_absolute_channel_delta,
-    };
-    visuals[name] = stats.visual;
-  }
-  return { report, visuals };
-}
-
 test("public screenshot is deterministic across live backends", async ({ page }) => {
   await page.goto("/?runtimeTest=backendParity&forceFallbackAdapter=1");
   await page.waitForFunction(() => document.documentElement.dataset.backendParity !== undefined);
@@ -853,7 +739,7 @@ test("native and browser Canvas2D panes consume the same fixture", async ({ page
   expect(stats.different_pixels).toBe(0);
 });
 
-test("public time and price scale handles are engine-owned and reference-compatible", async ({ page }) => {
+test("public time and price scale handles are engine-owned and match the input data", async ({ page }) => {
   await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d");
   await wait_for_chart(page);
   const result = await page.evaluate(async () => {
@@ -879,7 +765,7 @@ test("public time and price scale handles are engine-owned and reference-compati
     time.reset_time_scale();
     const reset_options = time.options();
     // With reference `restoreDefault` semantics the applied bar_spacing 12 persists through the reset;
-    // restore the fixture spacing for the downstream reference comparisons.
+    // restore the fixture spacing for the queries below.
     time.apply_options({ bar_spacing: 6 });
     const query_logical_range = time.get_visible_logical_range();
     const queried_data = main.data();
@@ -914,12 +800,8 @@ test("public time and price scale handles are engine-owned and reference-compati
     price.set_auto_scale(true);
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const auto_range = price.get_visible_range();
-    // Compact strips widen the pane, so the same spacing/offset shows more bars than the
-    // reference. Pin both charts to one explicit logical range right before each scale-mode
-    // measurement (an interior bar boundary both libraries hold exactly), keeping the
-    // percentage base and log/indexed ranges identical by construction. Pinning re-fits bar
-    // spacing to the range on both sides, so every assertion below stays spacing-agnostic
-    // (roundtrips, value ranges, strip widths) by design.
+    // Pin one explicit logical range right before each scale-mode measurement, so the percentage
+    // base and the visible extremes come from a known slice of the input bars.
     price.apply_options({ mode: 2 });
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     time.set_visible_logical_range({ from: 801, to: 950 });
@@ -952,6 +834,7 @@ test("public time and price scale handles are engine-owned and reference-compati
     const indexed_logical_range = time.get_visible_logical_range();
 
     return {
+      input: data.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })),
       time_result,
       scrolled,
       reset_options,
@@ -1036,105 +919,38 @@ test("public time and price scale handles are engine-owned and reference-compati
   expect(result.chart_price_width).toBe(result.price_width);
   expect(result.overlay_width).toBe(0);
 
-  await page.goto("/reference.html");
-  await page.waitForFunction(() => document.documentElement.dataset.ready === "true");
-  const reference_modes = await page.evaluate(async (source_price) => {
-    const { chart, series } = window.__reference;
-    const scale = chart.priceScale("right");
-    chart.timeScale().applyOptions({ barSpacing: 6, rightOffset: 0 });
-    scale.applyOptions({
-      mode: 2,
-      invertScale: true,
-      scaleMargins: { top: 0.25, bottom: 0.15 },
-    });
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    chart.timeScale().setVisibleLogicalRange({ from: 801, to: 950 });
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    const percentage = {
-      range: scale.getVisibleRange(),
-      coordinate: series.priceToCoordinate(source_price),
-      roundtrip: series.coordinateToPrice(series.priceToCoordinate(source_price)),
-      width: scale.width(),
-      logical_range: chart.timeScale().getVisibleLogicalRange(),
-    };
-    scale.applyOptions({ mode: 1 });
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    chart.timeScale().setVisibleLogicalRange({ from: 801, to: 950 });
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    const log = {
-      range: scale.getVisibleRange(),
-      coordinate: series.priceToCoordinate(source_price),
-      roundtrip: series.coordinateToPrice(series.priceToCoordinate(source_price)),
-    };
-    scale.applyOptions({ mode: 3 });
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    chart.timeScale().setVisibleLogicalRange({ from: 801, to: 950 });
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    return {
-      percentage,
-      log,
-      indexed: {
-        range: scale.getVisibleRange(),
-        coordinate: series.priceToCoordinate(source_price),
-        roundtrip: series.coordinateToPrice(series.priceToCoordinate(source_price)),
-        width: scale.width(),
-        logical_range: chart.timeScale().getVisibleLogicalRange(),
-      },
-    };
-  }, result.source_price);
-  const reference_series_queries = await page.evaluate((logical_range) => {
-    const { series } = window.__reference;
-    const values = series.data();
-    const bars = series.barsInLogicalRange(logical_range);
-    return {
-      bars: bars === null ? null : {
-        bars_before: bars.barsBefore,
-        bars_after: bars.barsAfter,
-        ...(bars.from === undefined ? {} : { from: bars.from, to: bars.to }),
-      },
-      exact: series.dataByIndex(100),
-      missing: series.dataByIndex(-1),
-      nearest_right: series.dataByIndex(-1, 1),
-      length: values.length,
-      first: values[0],
-      last: values[values.length - 1],
-      type: series.seriesType().toLowerCase(),
-    };
-  }, result.series_queries.logical_range);
-  expect(result.series_queries.bars).toEqual(reference_series_queries.bars);
-  expect(result.series_queries.exact).toEqual(reference_series_queries.exact);
-  expect(result.series_queries.missing).toEqual(reference_series_queries.missing);
-  expect(result.series_queries.nearest_right).toEqual(reference_series_queries.nearest_right);
-  expect(result.series_queries.length).toBe(reference_series_queries.length);
-  expect(result.series_queries.first).toEqual(reference_series_queries.first);
-  expect(result.series_queries.last).toEqual(reference_series_queries.last);
-  expect(result.series_queries.type).toBe(reference_series_queries.type);
-  expect(result.percentage_range.from).toBeCloseTo(reference_modes.percentage.range.from, 9);
-  expect(result.percentage_range.to).toBeCloseTo(reference_modes.percentage.range.to, 9);
-  // Pane heights differ by design (compact time strip vs the reference's), so media
-  // coordinates cannot match across libraries; per-side roundtrips prove each mode's math
-  // instead (subject roundtrips are asserted with the subject result above).
-  expect(reference_modes.percentage.roundtrip).toBeCloseTo(result.source_price, 9);
-  // Compact strips are narrower than the reference's by design; ranges and logical ranges
-  // above still match exactly.
-  expect(result.percentage_width).toBeLessThan(reference_modes.percentage.width);
-  // Both charts pin the requested range with slightly different edge semantics (sub-bar
-  // pinning differs); the right edge anchors identically and mode math above matches at
-  // 1e-9, so the left edge need only agree within one bar.
-  expect(result.percentage_logical_range.to).toBe(reference_modes.percentage.logical_range.to);
-  expect(
-    Math.abs(result.percentage_logical_range.from - reference_modes.percentage.logical_range.from)
-  ).toBeLessThanOrEqual(1);
-  expect(reference_modes.log.roundtrip).toBeCloseTo(result.source_price, 9);
-  expect(result.log_range).toEqual(reference_modes.log.range);
-  expect(result.indexed_range.from).toBeCloseTo(reference_modes.indexed.range.from, 9);
-  expect(result.indexed_range.to).toBeCloseTo(reference_modes.indexed.range.to, 9);
-  expect(reference_modes.indexed.roundtrip).toBeCloseTo(result.source_price, 9);
-  expect(result.price_width).toBeLessThan(reference_modes.indexed.width);
-  expect(result.indexed_logical_range.to).toBe(reference_modes.indexed.logical_range.to);
-  expect(
-    Math.abs(result.indexed_logical_range.from - reference_modes.indexed.logical_range.from)
-  ).toBeLessThanOrEqual(1);
+  const { input } = result;
+  const { logical_range, bars, exact, first, last } = result.series_queries;
+  expect(first).toMatchObject(input[0]);
+  expect(last).toMatchObject(input.at(-1));
+  expect(exact).toMatchObject(input[100]);
+  const first_index = Math.max(0, Math.floor(logical_range.from));
+  const last_index = Math.min(input.length - 1, Math.ceil(logical_range.to));
+  expect(bars).toEqual({
+    bars_before: first_index > 0 ? first_index : logical_range.from,
+    bars_after: last_index < input.length - 1 ? input.length - 1 - last_index : input.length - 1 - logical_range.to,
+    from: input[first_index].time,
+    to: input[last_index].time,
+  });
+
+  // Every scale mode autoscales the same visible slice; percentage and indexed rebase it on the
+  // first visible close.
+  const visible = input.slice(801, 951);
+  const low = Math.min(...visible.map((bar) => bar.low));
+  const high = Math.max(...visible.map((bar) => bar.high));
+  const percent = (price) => (price / visible[0].close - 1) * 100;
+  expect(result.percentage_range.from).toBeCloseTo(percent(low), 9);
+  expect(result.percentage_range.to).toBeCloseTo(percent(high), 9);
+  // The log range reads back at the series price precision.
+  expect(result.log_range.from).toBeCloseTo(low, 2);
+  expect(result.log_range.to).toBeCloseTo(high, 2);
+  expect(result.indexed_range.from).toBeCloseTo(100 + percent(low), 9);
+  expect(result.indexed_range.to).toBeCloseTo(100 + percent(high), 9);
+  expect(result.percentage_width).toBeGreaterThan(0);
+  for (const range of [result.percentage_logical_range, result.indexed_logical_range]) {
+    expect(range.to).toBeCloseTo(950, 9);
+    expect(Math.abs(range.from - 801)).toBeLessThanOrEqual(1);
+  }
 
   await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d&leftScale=1&dpr=1");
   await wait_for_chart(page);
@@ -1158,33 +974,10 @@ test("public time and price scale handles are engine-owned and reference-compati
   expect(subject_left.right_width).toBe(0);
   expect(subject_left.pane_width + subject_left.left_width).toBe(fixture.css_width);
   expect(subject_left.roundtrip).toBeCloseTo(subject_left.source_price, 9);
-
-  await page.goto("/reference.html?leftScale=1");
-  await page.waitForFunction(() => document.documentElement.dataset.ready === "true");
-  const reference_left = await page.evaluate(async (source_price) => {
-    const { chart, series } = window.__reference;
-    chart.timeScale().setVisibleLogicalRange({ from: 801, to: 950 });
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    return {
-      left_width: chart.priceScale("left").width(),
-      right_width: chart.priceScale("right").width(),
-      pane_width: chart.timeScale().width(),
-      range: chart.priceScale("left").getVisibleRange(),
-      roundtrip: series.coordinateToPrice(series.priceToCoordinate(source_price)),
-      logical_range: chart.timeScale().getVisibleLogicalRange(),
-    };
-  }, subject_left.source_price);
-  expect(subject_left.left_width).toBeLessThan(reference_left.left_width);
-  expect(subject_left.right_width).toBe(reference_left.right_width);
-  expect(subject_left.pane_width).toBeGreaterThan(reference_left.pane_width);
-  expect(subject_left.range).toEqual(reference_left.range);
-  // Media coordinates couple to pane height (compact time strip vs the reference's),
-  // so each side proves its own mapping with a roundtrip instead.
-  expect(reference_left.roundtrip).toBeCloseTo(subject_left.source_price, 9);
-  expect(subject_left.logical_range.to).toBe(reference_left.logical_range.to);
-  expect(
-    Math.abs(subject_left.logical_range.from - reference_left.logical_range.from)
-  ).toBeLessThanOrEqual(1);
+  expect(subject_left.range.from).toBeCloseTo(low, 9);
+  expect(subject_left.range.to).toBeCloseTo(high, 9);
+  expect(subject_left.logical_range.to).toBeCloseTo(950, 9);
+  expect(Math.abs(subject_left.logical_range.from - 801)).toBeLessThanOrEqual(1);
 });
 
 test("browser and GPUI fixture negotiate the same axis width with the same glyph widths", async ({ page }) => {
@@ -1245,72 +1038,10 @@ test("axis cap centering measures the painted axis font size", async ({ page }) 
   expect(fonts.some((font) => /\b22px\b/.test(font)), `unexpected reduced axis font: ${fonts}`).toBe(false);
 });
 
-test("reference 5.2 reference is deterministic and reports subject fidelity @machine", async ({ page }, test_info) => {
-  // Pin bar spacing like the matrix cases: compact strips change default-fit spacing, so only
-  // equal spacing keeps bars pixel-aligned for the comparison.
-  await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d&spacing=6");
-  await wait_for_chart(page);
-  await settle_page(page);
-  const subject = PNG.sync.read(await page.screenshot({ animations: "disabled", fullPage: false }));
-  const subject_axis_width = Number(await page.getAttribute("html", "data-price-axis-width"));
-
-  await page.goto("/reference.html?spacing=6");
-  await page.waitForFunction(() => document.documentElement.dataset.ready === "true");
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await settle_page(page);
-  const capture_reference = async () => page.screenshot({ animations: "disabled", fullPage: false });
-  const reference_first = await capture_reference();
-  const reference_second = await capture_reference();
-  expect(reference_second.equals(reference_first), "the pinned reference fixture must itself be deterministic").toBe(true);
-  const reference = PNG.sync.read(reference_first);
-
-  // Comparing presented pages puts both libraries through the same Chromium compositor and avoids
-  // the unequal public screenshot resolutions (subject is device-pixel-sized; reference is CSS-sized).
-  const expected_size = [
-    Math.round(fixture.css_width * fixture.pixel_ratio),
-    Math.round(fixture.css_height * fixture.pixel_ratio),
-  ];
-  expect([subject.width, subject.height]).toEqual(expected_size);
-  expect([reference.width, reference.height]).toEqual(expected_size);
-
-  const reference_axis_width = Number(await page.getAttribute("html", "data-price-axis-width"));
-  const reference_pane_height = await page.evaluate(() => window.__reference.chart.panes()[0].getHeight());
-
-  const { report, visuals } = regional_fidelity_report(
-    subject,
-    reference,
-    fixture.pixel_ratio,
-    { price_axis_width: subject_axis_width, time_axis_height: fixture.time_axis_height },
-    {
-      price_axis_width: reference_axis_width,
-      time_axis_height: fixture.css_height - reference_pane_height,
-    },
-  );
-  await test_info.attach("subject.png", { body: PNG.sync.write(subject), contentType: "image/png" });
-  await test_info.attach("reference-5.2.0.png", { body: PNG.sync.write(reference), contentType: "image/png" });
-  await test_info.attach("charts-reference-diff.png", { body: PNG.sync.write(visuals.full), contentType: "image/png" });
-  console.log(`subject/reference 5.2 fidelity report: ${JSON.stringify(report)}`);
-  await test_info.attach("charts-reference-report.json", {
-    body: Buffer.from(JSON.stringify({ fixture: fixture.name, ref_version: "5.2.0", regions: report }, null, 2)),
-    contentType: "application/json",
-  });
-
-  // This gate currently establishes a reproducible upstream reference and makes divergence
-  // visible. The explicit ceilings prevent fidelity regressions and are lowered region-by-region
-  // as subject closes each measured gap; they are intentionally not represented as pixel parity.
-  // Compact axes (9/2026) intentionally diverge in both axis regions; the pane ceiling still
-  // guards chart-content fidelity at its historical level.
-  expect(reference_baseline.fixture).toBe(fixture.name);
-  expect(reference_baseline.ref_version).toBe("5.2.0");
-  for (const [name, ceiling] of Object.entries(reference_baseline.maximum_perceptual_difference)) {
-    expect(report[name].perceptual_percent / 100, `${name} exceeded its recorded reference fidelity ceiling`).toBeLessThanOrEqual(ceiling);
-  }
-});
-
 // Keep the portable gate independent of OS-specific reference font rasterization.
 // Fixed device widths come from the reference width curve and crosshair parity.
 const candle_cases = [
-  ...reference_matrix.cases,
+  ...candle_matrix.cases,
   { name: "dpr-1-spacing-2_5-dark", dpr: 1, spacing: 2.5, theme: "dark" },
 ];
 
@@ -1477,190 +1208,6 @@ for (const backend of ["canvas2d", "auto"]) {
     expect(await page.evaluate(() => window.__chart.backend())).toBe(backend === "auto" ? "webgpu" : backend);
   });
 }
-
-test("reference spacing, DPR, and theme matrix reports regional fidelity @machine", async ({ browser }, test_info) => {
-  expect(reference_matrix.fixture).toBe(fixture.name);
-  expect(reference_matrix.ref_version).toBe("5.2.0");
-  const cases = reference_matrix.cases;
-  const matrix = {};
-  for (const entry of cases) {
-    const context = await browser.newContext({
-      viewport: { width: fixture.css_width, height: fixture.css_height },
-      deviceScaleFactor: entry.dpr,
-      colorScheme: entry.theme,
-    });
-    const matrix_page = await context.newPage();
-    matrix_page.once("close", monitor_page(matrix_page));
-    const query = new URLSearchParams({
-      runtimeTest: "presentedFrame",
-      backend: "canvas2d",
-      dpr: String(entry.dpr),
-      spacing: String(entry.spacing),
-      theme: entry.theme,
-    });
-    await matrix_page.goto(`${test_base_url}/?${query}`);
-    await wait_for_chart(matrix_page);
-    await settle_page(matrix_page);
-    const subject_spacing = Number(await matrix_page.getAttribute("html", "data-bar-spacing"));
-    expect(subject_spacing).toBeCloseTo(entry.spacing, 9);
-    const subject_range = JSON.parse(await matrix_page.getAttribute("html", "data-visible-logical-range"));
-    const subject_axis_width = Number(await matrix_page.getAttribute("html", "data-price-axis-width"));
-    const subject_price_extent = await matrix_page.evaluate(() => [
-      window.__chart.coordinate_to_price(0),
-      window.__chart.coordinate_to_price(window.__chart.wasm.pane_height(0) - 1),
-    ]);
-    const subject = PNG.sync.read(await matrix_page.screenshot({ animations: "disabled", fullPage: false }));
-
-    await matrix_page.goto(`${test_base_url}/reference.html?${query}`);
-    await matrix_page.waitForFunction(() => document.documentElement.dataset.ready === "true");
-    await matrix_page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    await settle_page(matrix_page);
-    const reference_spacing = Number(await matrix_page.getAttribute("html", "data-bar-spacing"));
-    expect(reference_spacing).toBeCloseTo(entry.spacing, 9);
-    const reference_range = JSON.parse(await matrix_page.getAttribute("html", "data-visible-logical-range"));
-    const reference_axis_width = Number(await matrix_page.getAttribute("html", "data-price-axis-width"));
-    const reference_pane_height = await matrix_page.evaluate(() => window.__reference.chart.panes()[0].getHeight());
-    // Compact axes are intentionally narrower than the reference's strips; the shared
-    // content contract is equal ranges, spacing, and price extents (asserted below).
-    expect(subject_axis_width).toBeLessThan(reference_axis_width);
-    const reference_price_extent = await matrix_page.evaluate(() => [
-      window.__reference.series.coordinateToPrice(0),
-      window.__reference.series.coordinateToPrice(window.__reference.chart.panes()[0].getHeight() - 1),
-    ]);
-    const reference = PNG.sync.read(await matrix_page.screenshot({ animations: "disabled", fullPage: false }));
-    expect([subject.width, subject.height]).toEqual([
-      Math.round(fixture.css_width * entry.dpr),
-      Math.round(fixture.css_height * entry.dpr),
-    ]);
-    const { report, visuals } = regional_fidelity_report(
-      subject,
-      reference,
-      entry.dpr,
-      { price_axis_width: subject_axis_width, time_axis_height: fixture.time_axis_height },
-      {
-        price_axis_width: reference_axis_width,
-        time_axis_height: fixture.css_height - reference_pane_height,
-      },
-    );
-    matrix[entry.name] = report;
-    console.log(`${entry.name}: axis ${subject_axis_width}px, ranges subject ${JSON.stringify(subject_range)} reference ${JSON.stringify(reference_range)}, price extents subject ${JSON.stringify(subject_price_extent)} reference ${JSON.stringify(reference_price_extent)}; ${JSON.stringify(report)}`);
-    if (entry.spacing === 50) {
-      await test_info.attach(`${entry.name}-subject.png`, { body: PNG.sync.write(subject), contentType: "image/png" });
-      await test_info.attach(`${entry.name}-reference.png`, { body: PNG.sync.write(reference), contentType: "image/png" });
-      await test_info.attach(`${entry.name}-diff.png`, { body: PNG.sync.write(visuals.full), contentType: "image/png" });
-    }
-    await context.close();
-  }
-  await test_info.attach("charts-reference_matrix.json", {
-    body: Buffer.from(JSON.stringify({ ref_version: "5.2.0", cases: matrix }, null, 2)),
-    contentType: "application/json",
-  });
-  for (const entry of cases) {
-    const report = matrix[entry.name];
-    for (const [region, ceiling] of Object.entries(entry.maximum)) {
-      expect(report[region].perceptual_percent / 100, `${entry.name}/${region} exceeded its reference ceiling`).toBeLessThanOrEqual(ceiling);
-    }
-  }
-});
-
-test("reference marker and overlay-volume fixtures report regional fidelity @machine", async ({ browser }, test_info) => {
-  expect(reference_features.fixture).toBe(fixture.name);
-  expect(reference_features.ref_version).toBe("5.2.0");
-  const feature_reports = {};
-  const captures = {};
-  for (const feature of ["base", "markers", "volume"]) {
-    const context = await browser.newContext({
-      viewport: { width: fixture.css_width, height: fixture.css_height },
-      deviceScaleFactor: fixture.pixel_ratio,
-      colorScheme: "light",
-    });
-    const feature_page = await context.newPage();
-    feature_page.once("close", monitor_page(feature_page));
-    const query = new URLSearchParams({
-      runtimeTest: "presentedFrame",
-      backend: "canvas2d",
-      dpr: String(fixture.pixel_ratio),
-      spacing: "6",
-      theme: "light",
-      feature,
-    });
-    await feature_page.goto(`${test_base_url}/?${query}`);
-    await wait_for_chart(feature_page);
-    await settle_page(feature_page);
-    const axis_width = Number(await feature_page.getAttribute("html", "data-price-axis-width"));
-    const subject_range = JSON.parse(await feature_page.getAttribute("html", "data-visible-logical-range"));
-    const subject_price_extent = await feature_page.evaluate(() => [
-      window.__chart.coordinate_to_price(0),
-      window.__chart.coordinate_to_price(window.__chart.wasm.pane_height(0) - 1),
-    ]);
-    const subject = PNG.sync.read(await feature_page.screenshot({ animations: "disabled", fullPage: false }));
-
-    await feature_page.goto(`${test_base_url}/reference.html?${query}`);
-    await feature_page.waitForFunction(() => document.documentElement.dataset.ready === "true");
-    await feature_page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    await settle_page(feature_page);
-    const reference_axis_width = Number(await feature_page.getAttribute("html", "data-price-axis-width"));
-    const reference_range = JSON.parse(await feature_page.getAttribute("html", "data-visible-logical-range"));
-    const reference_price_extent = await feature_page.evaluate(() => [
-      window.__reference.series.coordinateToPrice(0),
-      window.__reference.series.coordinateToPrice(window.__reference.chart.panes()[0].getHeight() - 1),
-    ]);
-    const reference_pane_height = await feature_page.evaluate(() => window.__reference.chart.panes()[0].getHeight());
-    // Compact axes are intentionally narrower than the reference's strips; the shared
-    // content contract is equal ranges and price extents (asserted below).
-    expect(axis_width).toBeLessThan(reference_axis_width);
-    // Same right-anchored last bar on both sides; the wider subject pane shows more bars to
-    // the left (pinning a range here would refit bar spacing and break pixel alignment, so
-    // the ranges agree on the anchor and order on the edge instead). Edge prices agree
-    // relatively: the extra visible bars can nudge autoscale extrema, so this proves mapping
-    // sanity (1e-3) rather than bit-exact autoscale inputs.
-    expect(subject_range.to).toBe(reference_range.to);
-    expect(subject_range.from).toBeLessThan(reference_range.from);
-    for (const [got, want] of [
-      [subject_price_extent[0], reference_price_extent[0]],
-      [subject_price_extent[1], reference_price_extent[1]],
-    ]) {
-      expect(Math.abs(got - want) / Math.abs(want)).toBeLessThan(1e-3);
-    }
-    const reference = PNG.sync.read(await feature_page.screenshot({ animations: "disabled", fullPage: false }));
-    const { report, visuals } = regional_fidelity_report(
-      subject,
-      reference,
-      fixture.pixel_ratio,
-      { price_axis_width: axis_width, time_axis_height: fixture.time_axis_height },
-      {
-        price_axis_width: reference_axis_width,
-        time_axis_height: fixture.css_height - reference_pane_height,
-      },
-    );
-    captures[feature] = { subject, reference };
-    console.log(`${feature} ranges: subject ${JSON.stringify(subject_range)} reference ${JSON.stringify(reference_range)}, price extents subject ${JSON.stringify(subject_price_extent)} reference ${JSON.stringify(reference_price_extent)}`);
-    feature_reports[feature] = report;
-    console.log(`${feature}: ${JSON.stringify(report)}`);
-    await test_info.attach(`${feature}-subject.png`, { body: PNG.sync.write(subject), contentType: "image/png" });
-    await test_info.attach(`${feature}-reference.png`, { body: PNG.sync.write(reference), contentType: "image/png" });
-    await test_info.attach(`${feature}-diff.png`, { body: PNG.sync.write(visuals.full), contentType: "image/png" });
-    await context.close();
-  }
-  const footprints = {};
-  for (const feature of ["markers", "volume"]) {
-    footprints[feature] = {
-      subject: changed_footprint(captures.base.subject, captures[feature].subject),
-      reference: changed_footprint(captures.base.reference, captures[feature].reference),
-    };
-  }
-  console.log(`feature footprints: ${JSON.stringify(footprints)}`);
-  await test_info.attach("charts-reference_features.json", {
-    body: Buffer.from(JSON.stringify({ ref_version: "5.2.0", features: feature_reports, footprints }, null, 2)),
-    contentType: "application/json",
-  });
-  for (const entry of reference_features.cases) {
-    const report = feature_reports[entry.name];
-    for (const [region, ceiling] of Object.entries(entry.maximum)) {
-      expect(report[region].perceptual_percent / 100, `${entry.name}/${region} exceeded its reference ceiling`).toBeLessThanOrEqual(ceiling);
-    }
-  }
-});
 
 
 test("screenshot add_top_layer keeps shared axes optional on both backends", async ({ page }) => {

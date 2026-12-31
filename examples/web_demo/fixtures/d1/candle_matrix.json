@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "cases": [
+    { "name": "dpr-1-spacing-6-light", "dpr": 1, "spacing": 6, "theme": "light" },
+    { "name": "dpr-1_25-spacing-6-light", "dpr": 1.25, "spacing": 6, "theme": "light" },
+    { "name": "dpr-2-spacing-6-light", "dpr": 2, "spacing": 6, "theme": "light" },
+    { "name": "dpr-3-spacing-6-light", "dpr": 3, "spacing": 6, "theme": "light" },
+    { "name": "dpr-1_5-spacing-0_5-light", "dpr": 1.5, "spacing": 0.5, "theme": "light" },
+    { "name": "dpr-1_5-spacing-50-light", "dpr": 1.5, "spacing": 50, "theme": "light" },
+    { "name": "dpr-1_5-spacing-6-dark", "dpr": 1.5, "spacing": 6, "theme": "dark" }
+  ]
+}
