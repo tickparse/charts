@@ -10,9 +10,9 @@
     "test:edge-webgpu": "playwright test --config playwright.edge.config.mjs"
   },
   "devDependencies": {
-    "@hugeicons/core-free-icons": "^4.3.5",
+    "@hugeicons/core-free-icons": "^4.5.2",
     "@playwright/test": "1.64.1",
-    "axe-core": "^4.14.0",
+    "axe-core": "^4.14.1",
     "echarts": "6.1.0",
     "echarts-gl": "2.1.0",
     "esbuild": "^0.28.2",
@@ -21,7 +21,7 @@
     "pngjs": "7.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "recharts": "3.10.1",
+    "recharts": "3.11.3",
     "world-atlas": "2.0.2"
   }
 }
