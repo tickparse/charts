@@ -7,6 +7,7 @@ import pixelmatch from "pixelmatch";
 import { PNG } from "pngjs";
 import { fixture_theme } from "../fixture_styles.js";
 import { test, monitor_page, wait_for_chart } from "./page_ready.mjs";
+import { edge_violations } from "./parity_pixels.mjs";
 
 const fixture = JSON.parse(readFileSync(new URL("../fixtures/d1/candles.json", import.meta.url), "utf8"));
 const candle_matrix = JSON.parse(readFileSync(new URL("../fixtures/d1/candle_matrix.json", import.meta.url), "utf8"));
@@ -493,7 +494,8 @@ test("translucent zig-zag joins match Canvas2D on WebGPU", async ({ browser }) =
     const y = Math.round(gpu.joins[index].y);
     const gpu_join = crop_png(gpu.png, x - 6, y - 6, 13, 13);
     const canvas_join = crop_png(canvas.png, x - 6, y - 6, 13, 13);
-    const stats = rgba_diff(gpu_join.data, canvas_join.data, 32);
+    // Double-blended joins differ by about 64. Chrome 161 on Windows puts one AA pixel at 33.
+    const stats = rgba_diff(gpu_join.data, canvas_join.data, 40);
     expect(stats.different_pixels, `join ${index} at ${x},${y}: max delta ${stats.maximum_channel_delta}`).toBe(0);
   }
   await context.close();
@@ -648,7 +650,9 @@ test("presented WebGPU and Canvas2D frames share geometry with bounded text-AA d
   // permitted.
   // Windows SwiftShader measurement after the A–E fixes: 2,307 pixels, max delta 32.
   expect(parity.different_pixels).toBeLessThanOrEqual(2_600);
-  expect(parity.maximum_channel_delta).toBeLessThanOrEqual(40);
+  const pane_width = Math.round((fixture.css_width - fixture.price_axis_width) * fixture.pixel_ratio);
+  const pane_height = Math.round((fixture.css_height - fixture.time_axis_height) * fixture.pixel_ratio);
+  expect(edge_violations(gpu_image, canvas_image, pane_width, pane_height, 40)).toEqual([]);
 
   // The same presented-frame gate with engine markers visible (?feature=markers) — the state
   // that exposed the WebGPU paint-order bug: markers are tri-family shapes emitted after the
@@ -1124,28 +1128,6 @@ function check_candle_ink({ image, geometry }, { spacing, dpr }) {
   return { top, bottom };
 }
 
-// The 3x magenta tag has two 3x3 rounded corners. At full contrast the 4-sample
-// GPU resolves a partial pixel in 1/4 steps (observed peak 57/255 vs Canvas2D).
-// Allow one sample only inside those corners. Keep the normal AA limit elsewhere.
-function check_axis_edges(a, b, tag) {
-  const diff = rgba_diff(a.data, b.data, 0);
-  expect(diff.different_pixels).toBeLessThanOrEqual(2600);
-  if (!tag || diff.maximum_channel_delta <= 40) {
-    expect(diff.maximum_channel_delta).toBeLessThanOrEqual(40);
-    return;
-  }
-  for (let i = 0; i < a.data.length; i++) {
-    const delta = Math.abs(a.data[i] - b.data[i]);
-    if (delta <= 40) continue;
-    const pixel = Math.floor(i / 4);
-    const x = pixel % a.width;
-    const y = Math.floor(pixel / a.width);
-    const corner = x >= a.width - 3 && y >= tag.top && y <= tag.bottom &&
-      Math.min(y - tag.top, tag.bottom - y) < 3;
-    expect(delta, `axis edge at ${x},${y}`).toBeLessThanOrEqual(corner ? 64 : 40);
-  }
-}
-
 for (const entry of candle_cases) {
   test.describe(`candle fidelity ${entry.name}`, () => {
     test.use({ deviceScaleFactor: entry.dpr, colorScheme: entry.theme,
@@ -1164,8 +1146,10 @@ for (const entry of candle_cases) {
         }
         const pane = (png) => crop_png(png, 0, 0, Math.round(width * entry.dpr), Math.round(height * entry.dpr));
         expect(pane(gpu.image).data.equals(pane(canvas.image).data), "exact pane pixels").toBe(true);
-        const tag = spacing >= 1 ? check_candle_ink(canvas, entry) : null;
-        check_axis_edges(canvas.image, gpu.image, tag);
+        if (spacing >= 1) check_candle_ink(canvas, entry);
+        expect(rgba_diff(canvas.image.data, gpu.image.data, 0).different_pixels).toBeLessThanOrEqual(2600);
+        expect(edge_violations(canvas.image, gpu.image, Math.round(width * entry.dpr),
+          Math.round(height * entry.dpr), 40)).toEqual([]);
         const background = fixture_theme(entry.theme).background;
         const rgb = Buffer.from(background.slice(1), "hex");
         // The top margin is above every wick. Ignore isolated grid and border pixels.

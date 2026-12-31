@@ -2552,8 +2552,10 @@ presented Canvas2D and WebGPU candle panes byte for byte across the spacing, DPR
 cases in `examples/web_demo/fixtures/d1/candle_matrix.json` plus a tight 2.5 px spacing.
 It checks body and wick columns, gaps, theme backgrounds and price-tag geometry independently
 of backend agreement. Subpixel spacing uses the varied OHLC fixture to exercise aggregation.
-The 3× high-contrast price tag allows one four-sample coverage step only at its rounded outer
-corners. Pointer probes check crosshair price tags at both pane edges. No test compares against
+Where the backends antialias rounded axis tags differently, up to 32 pixels in the axis strips may
+differ by one four-sample coverage step (64); candle panes stay byte-identical, and the primitive
+and custom-series gates keep panes within their tighter limits. Pointer probes check crosshair price
+tags at both pane edges. No test compares against
 another charting library's pixels; expected values come from the input data and from agreement
 between our own backends.
 

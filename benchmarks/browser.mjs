@@ -349,7 +349,9 @@ export async function run_browser_scenarios(scenarios) {
   const base_url = `http://127.0.0.1:${port}`;
   const server = spawn(process.execPath, ["test_server.mjs"], { cwd: path.join(repository_root, "examples", "web_demo"), env: { ...process.env, CHARTS_TEST_PORT: String(port) }, stdio: ["ignore", "ignore", "inherit"], windowsHide: true });
   await wait_for_server(`${base_url}/benchmark.html`, server);
-  const browser = await chromium.launch({ channel: "chromium", headless: true, args: ["--enable-unsafe-webgpu", "--enable-dawn-features=allow_unsafe_apis", "--enable-webgpu-developer-features", "--use-gpu-in-tests", "--js-flags=--expose-gc"] });
+  const browser = await chromium.launch({ channel: "chromium", headless: true, args: ["--enable-unsafe-webgpu", "--enable-dawn-features=allow_unsafe_apis", "--enable-webgpu-developer-features", "--use-gpu-in-tests", "--js-flags=--expose-gc",
+    // Same Linux upload workaround as examples/web_demo/playwright.config.mjs.
+    ...(process.platform === "linux" ? ["--use-angle=gl-egl"] : [])] });
   try {
     let browser_metadata = null;
     const outputs = [];

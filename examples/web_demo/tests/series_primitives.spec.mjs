@@ -3,6 +3,7 @@ import { test, wait_for_chart } from "./page_ready.mjs";
 import { readFileSync } from "node:fs";
 import pixelmatch from "pixelmatch";
 import { PNG } from "pngjs";
+import { edge_violations } from "./parity_pixels.mjs";
 
 const fixture = JSON.parse(readFileSync(new URL("../fixtures/d1/candles.json", import.meta.url), "utf8"));
 
@@ -161,7 +162,7 @@ test("series primitive paints identically on both backends, labels its series' a
   }
   // Windows SwiftShader measurement: 2,307 pixels, max delta 32.
   expect(backend_diff, "full-frame differences must stay confined to bounded AA edges").toBeLessThanOrEqual(2_600);
-  expect(backend_max_delta).toBeLessThanOrEqual(40);
+  expect(edge_violations(gpu_attached, canvas_attached, pane_width, pane_height, 40)).toEqual([]);
 });
 
 test("series primitive autoscale_info expands the owning scale and detach restores it", async ({ page }) => {

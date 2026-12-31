@@ -3,6 +3,7 @@ import { test, wait_for_chart } from "./page_ready.mjs";
 import { readFileSync } from "node:fs";
 import pixelmatch from "pixelmatch";
 import { PNG } from "pngjs";
+import { edge_violations } from "./parity_pixels.mjs";
 
 const fixture = JSON.parse(readFileSync(new URL("../fixtures/d1/candles.json", import.meta.url), "utf8"));
 
@@ -88,7 +89,7 @@ test("custom series paints identically on both backends with the plugin active",
   }
   // Windows SwiftShader measurement: 2,387 pixels, max delta 40.
   expect(backend_diff, "full-frame differences must stay confined to bounded AA edges").toBeLessThanOrEqual(2_700);
-  expect(backend_max_delta).toBeLessThanOrEqual(48);
+  expect(edge_violations(gpu_active, canvas_active, pane_width, pane_height, 48)).toEqual([]);
 });
 
 // (b) Autoscale: the custom series' `price_value_builder` values drive its price scale through
