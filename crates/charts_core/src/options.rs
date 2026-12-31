@@ -147,7 +147,7 @@ pub mod crosshair_mode {
 pub mod cursor_style {
     /// Crosshair lines with a crosshair pointer.
     pub const CROSS: &str = "cross";
-    /// No lines; the engine paints a dot and hosts hide the platform pointer.
+    /// Keep the guides and paint a dot in place of the platform pointer.
     pub const DOT: &str = "dot";
     /// No lines; the platform arrow pointer.
     pub const ARROW: &str = "arrow";

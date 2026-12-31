@@ -123,6 +123,19 @@ test("series hover shows the pointer cursor; off the geometry it stays crosshair
   const empty = await empty_spot(page);
   await page.mouse.move(empty.x, empty.y);
   expect(await overlay_cursor(page)).toBe("crosshair");
+  await page.evaluate(() => window.__chart.apply_options({ crosshair: {
+    cursorStyle: "dot",
+    vertLine: { color: "#ff00ff", labelVisible: false },
+    horzLine: { color: "#00ffff", labelVisible: false },
+  } }));
+  expect(await overlay_cursor(page)).toBe("none");
+  const dot = await capture(page);
+  expect(count_color(dot, [255, 0, 255])).toBeGreaterThan(100);
+  expect(count_color(dot, [0, 255, 255])).toBeGreaterThan(100);
+  await page.mouse.move(spot.x, spot.y);
+  expect(await overlay_cursor(page)).toBe("pointer");
+  await page.mouse.move(empty.x, empty.y);
+  expect(await overlay_cursor(page)).toBe("none");
 });
 
 test("click selects a series with theme-derived anchors; empty click deselects", async ({ page }) => {

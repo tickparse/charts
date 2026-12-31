@@ -1138,7 +1138,8 @@ arrow on hover and switch to the hand during a drawing press or drag. Series, in
 interactive controls use the hand. Panning, separators, and tool placement use the arrow.
 Price and time axes keep their resize cursors.
 Replay keeps the cut preview without a scissors cursor. Hit testing and gestures are unchanged.
-The `dot` style replaces the crosshair over empty financial-pane space while keeping contextual
+The `dot` style replaces the platform pointer over empty financial-pane space while keeping the
+normal crosshair lines, snapping, visibility settings and contextual
 cursors. The engine paints the dot itself. Browser hosts hide the platform cursor for `Dot` and
 GPUI shows the arrow. Touch retains its crosshair regardless of style.
 Hover arbitration is engine-owned (`ChartEngine::resolve_pointer_hover`, read back through

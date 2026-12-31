@@ -4115,12 +4115,9 @@ impl ChartEngine {
         }
     }
 
-    /// Whether the crosshair paints its lines. The `dot` and `arrow` styles replace them for
-    /// this chart's own pointer. A linked or host-placed crosshair has only its lines.
+    /// Only Arrow hides local guides. A linked or host-placed crosshair keeps its lines.
     pub(crate) fn crosshair_lines_shown(&self) -> bool {
-        self.crosshair_is_linked()
-            || self.input.pointer.is_none()
-            || self.free_pane_cursor() == ChartCursor::Crosshair
+        self.crosshair_is_linked() || self.input.pointer.is_none() || !self.arrow_cursor_active()
     }
 
     fn resolve_input_cursor(&self) -> ChartCursor {
@@ -4418,7 +4415,7 @@ mod tests {
         ] {
             set_cursor_style(&mut chart, style);
             assert_eq!(chart.input_cursor(), cursor, "{style}");
-            let lines = if cursor == ChartCursor::Crosshair {
+            let lines = if cursor != ChartCursor::Default {
                 with_crosshair
             } else {
                 without_crosshair
