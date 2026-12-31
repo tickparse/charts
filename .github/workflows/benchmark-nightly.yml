@@ -29,6 +29,8 @@ jobs:
         working-directory: packages/charts
       - run: bun install --frozen-lockfile
         working-directory: examples/web_demo
+      # The benchmark browser uploads 2D canvases through the system's EGL (benchmarks/browser.mjs).
+      - run: sudo apt-get update && sudo apt-get install -y libegl1 libegl-mesa0 libgl1-mesa-dri
       - run: bunx playwright install --with-deps chromium
         working-directory: examples/web_demo
       - run: bun benchmarks/benchmark.mjs nightly
