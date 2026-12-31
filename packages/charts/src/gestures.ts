@@ -105,6 +105,20 @@ export function install_gestures(chart: chart_impl): {
       else schedule_input_wake();
     }, Math.max(0, deadline - performance.now()));
   };
+  const sync_cursor = () => {
+    const cursor_code = wasm.controller_input_cursor();
+    const cursor = cursor_code === HOST_PRIMITIVE_CURSOR
+      ? (chart.hover_cursor() ?? "crosshair")
+      : (cursor_names[cursor_code] ?? "crosshair");
+    if (cursor !== applied_cursor) {
+      overlay.style.cursor = cursor;
+      applied_cursor = cursor;
+    }
+  };
+  // Style changes also take effect under a stationary pointer.
+  sync_cursor();
+  chart.subscribe_options_change(sync_cursor);
+
   const sync_controller_pointer = (complete_press = false) => {
     wasm.controller_crosshair_into(controller_crosshair);
     const x = controller_crosshair[0]!;
@@ -122,14 +136,7 @@ export function install_gestures(chart: chart_impl): {
     } else {
       chart.sync_hover();
     }
-    const cursor_code = wasm.controller_input_cursor();
-    const cursor = cursor_code === HOST_PRIMITIVE_CURSOR
-      ? (chart.hover_cursor() ?? "crosshair")
-      : (cursor_names[cursor_code] ?? "crosshair");
-    if (cursor !== applied_cursor) {
-      overlay.style.cursor = cursor;
-      applied_cursor = cursor;
-    }
+    sync_cursor();
     chart.consume_input_events(complete_press);
     if (wasm.frame_pending()) chart.repaint();
     schedule_input_wake();
@@ -386,6 +393,7 @@ export function install_gestures(chart: chart_impl): {
   document.addEventListener("visibilitychange", on_visibility_change);
 
   const detach = () => {
+    chart.unsubscribe_options_change(sync_cursor);
     clear_input_wake();
     overlay.removeEventListener("wheel", on_wheel);
     overlay.removeEventListener("pointerdown", on_down);

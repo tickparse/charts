@@ -851,6 +851,17 @@ mod tests {
             hatch_lines >= 5,
             "replay trim cover must draw 45° diagonal hatch lines, got {hatch_lines}"
         );
+        chart
+            .apply_options(r#"{"crosshair":{"cursorStyle":"arrow"}}"#)
+            .unwrap();
+        assert_eq!(chart.input_cursor(), ChartCursor::Default);
+        assert_eq!(
+            count(&chart.build_frame(), |p| matches!(p, Prim::Image { .. })),
+            0
+        );
+        chart
+            .apply_options(r#"{"crosshair":{"cursorStyle":"cross"}}"#)
+            .unwrap();
 
         chart.input_pointer_down(at(x, y), 1);
         chart.input_pointer_up(at(x, y));

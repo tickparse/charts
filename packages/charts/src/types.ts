@@ -2441,9 +2441,9 @@ export interface chart_options {
     snapToIndicators: boolean;
     /**
      * What a hovering mouse or pen shows over a financial pane (default `"cross"`): crosshair
-     * lines, a small `"dot"` in place of the pointer, or the plain `"arrow"` pointer. Drawing,
-     * dragging and resizing cursors take priority, and touch keeps the crosshair. Independent of
-     * `mode`.
+     * lines, a small "dot", or "arrow". Arrow mode uses only the standard arrow and a pointing
+     * hand for interactive objects in the plot. Axes keep their resize cursors. Cross and dot retain
+     * contextual tool cursors. Touch keeps the crosshair. Independent of `mode`.
      */
     cursorStyle: "cross" | "dot" | "arrow";
   };

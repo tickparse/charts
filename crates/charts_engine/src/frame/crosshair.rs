@@ -347,7 +347,7 @@ impl ChartEngine {
             style: LineStyle::Solid,
             color: primary,
         });
-        if self.pane_at_y(y_css) != Some(pane_index) {
+        if self.arrow_cursor_active() || self.pane_at_y(y_css) != Some(pane_index) {
             return;
         }
         let cx = (x * hpr).round();

@@ -1132,11 +1132,14 @@ draws hand cursors as the arrow). Drawings never use the four-way move cursor: h
 body or the position entry handle shows `ChartCursor::Pointer`, a press on it shows
 `ChartCursor::Grabbing` for the whole drag, and only edge and corner handles keep their resize
 cursors. Network nodes keep `ChartCursor::Move`.
-`crosshair.cursorStyle` chooses only the cursor over empty financial-pane space, for mouse and pen
-while nothing is being placed or measured: `ChartCursor::Crosshair`, `ChartCursor::Default` for
-`arrow`, or `ChartCursor::Dot`. The engine omits the crosshair lines for `arrow` and `dot` and
-paints the dot itself, independent of the crosshair mode. Browser hosts hide the platform cursor
-for `Dot`; GPUI cannot and shows the arrow.
+For mouse and pen, `crosshair.cursorStyle` can override those contextual cursors. In `arrow` mode
+the plot uses only the standard arrow or the pointing hand. Drawing parts, series, indicators,
+and interactive controls use the hand. Panning, separators, and tool placement use the arrow.
+Price and time axes keep their resize cursors.
+Replay keeps the cut preview without a scissors cursor. Hit testing and gestures are unchanged.
+The `dot` style replaces the crosshair over empty financial-pane space while keeping contextual
+cursors. The engine paints the dot itself. Browser hosts hide the platform cursor for `Dot` and
+GPUI shows the arrow. Touch retains its crosshair regardless of style.
 Hover arbitration is engine-owned (`ChartEngine::resolve_pointer_hover`, read back through
 `input_hover`): browser plugin primitives are JS objects, so WASM gathers their best hit as a
 `HostPrimitiveHit` (series, z layer, whether it supplied a cursor) and the engine ranks it against

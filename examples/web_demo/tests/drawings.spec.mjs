@@ -521,6 +521,13 @@ test("click selects with anchor handles and part cursors; empty click deselects"
   const anchor = await spot(page, s.l0, s.p_lo);
   await page.mouse.move(anchor.x, anchor.y);
   expect(await overlay_cursor(page)).toBe("pointer");
+  await page.evaluate(() => window.__chart.apply_options({ crosshair: { cursorStyle: "arrow" } }));
+  await page.mouse.move(body.x, body.y);
+  await page.mouse.down();
+  expect(await overlay_cursor(page)).toBe("pointer");
+  await page.mouse.up();
+  await page.mouse.move(empty.x, empty.y);
+  expect(await overlay_cursor(page)).toBe("default");
 
   // Clicking empty pane space deselects (handles gone; nothing else selects).
   await page.mouse.click(empty.x, empty.y);

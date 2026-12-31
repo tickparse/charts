@@ -90,6 +90,11 @@ test("series primitive hit_test drives hovered_object_id, hovered_series, and th
   const main_id = await page.evaluate(() => window.__main.id);
   expect(hit.series).toBe(main_id);
   expect(await overlay_cursor(page)).toBe("move");
+  await page.evaluate(() => window.__chart.apply_options({ crosshair: { cursorStyle: "arrow" } }));
+  expect(await overlay_cursor(page)).toBe("pointer");
+  await page.mouse.move(401, band_y);
+  expect(await overlay_cursor(page)).toBe("pointer");
+  await page.evaluate(() => window.__chart.apply_options({ crosshair: { cursorStyle: "cross" } }));
 
   // Moving off the band clears the object id and restores the region cursor.
   await page.mouse.move(400, Math.min(band_y + 250, 650));

@@ -155,7 +155,10 @@ pub enum ChartCursor {
 
 impl ChartCursor {
     /// Map an engine hit-test cursor name to its typed form.
-    fn from_hit_name(name: &str) -> Self {
+    fn from_hit_name(name: &str, arrow: bool) -> Self {
+        if arrow {
+            return Self::Pointer;
+        }
         match name {
             "text" => Self::Text,
             "pointer" => Self::Pointer,
@@ -4089,9 +4092,15 @@ impl ChartEngine {
             .flatten()
     }
 
-    /// The cursor over empty financial-pane space, which `crosshair.cursorStyle` chooses.
-    /// Touch has no pointer to restyle, and placing or measuring needs the crosshair.
+    pub(crate) fn arrow_cursor_active(&self) -> bool {
+        self.input.device != InputDevice::Touch
+            && self.options.get().crosshair.cursor_style == cursor_style::ARROW
+    }
+
     fn free_pane_cursor(&self) -> ChartCursor {
+        if self.arrow_cursor_active() {
+            return ChartCursor::Default;
+        }
         if self.input.device == InputDevice::Touch
             || self.measure_active()
             || self.active_drawing_tool().is_some()
@@ -4102,7 +4111,6 @@ impl ChartEngine {
         }
         match self.options.get().crosshair.cursor_style.as_str() {
             cursor_style::DOT => ChartCursor::Dot,
-            cursor_style::ARROW => ChartCursor::Default,
             _ => ChartCursor::Crosshair,
         }
     }
@@ -4116,6 +4124,26 @@ impl ChartEngine {
     }
 
     fn resolve_input_cursor(&self) -> ChartCursor {
+        let arrow = self.arrow_cursor_active();
+        let cursor = self.contextual_cursor(arrow);
+        if !arrow {
+            return cursor;
+        }
+        // Keep hit and gesture priority intact. Only object interactions get the hand.
+        match cursor {
+            // Drawing handles already resolve to the hand, leaving these for the axes.
+            ChartCursor::ResizeHorizontal | ChartCursor::ResizeVertical => cursor,
+            ChartCursor::Pointer
+            | ChartCursor::HostPrimitive
+            | ChartCursor::Move
+            | ChartCursor::Text
+            | ChartCursor::VerticalGrab
+            | ChartCursor::VerticalGrabbing => ChartCursor::Pointer,
+            _ => ChartCursor::Default,
+        }
+    }
+
+    fn contextual_cursor(&self, arrow: bool) -> ChartCursor {
         let Some((x, y)) = self.input.pointer else {
             return if self.pane_horizontal_domain(0) == Some(HorizontalDomain::FinancialTime) {
                 self.free_pane_cursor()
@@ -4126,6 +4154,9 @@ impl ChartEngine {
         let options = self.input.options;
         if let Some(press) = self.input.press {
             match press.mode {
+                PressMode::DrawingDrag if arrow => return ChartCursor::Pointer,
+                #[cfg(feature = "complete")]
+                PressMode::NetworkNode { .. } if arrow => return ChartCursor::Pointer,
                 PressMode::Pane { panning: true, .. } | PressMode::DrawingDrag => {
                     return ChartCursor::Grabbing;
                 }
@@ -4202,7 +4233,7 @@ impl ChartEngine {
             return ChartCursor::VerticalGrabbing;
         }
         if let Some(hit) = self.selected_drawing_anchor_at(x, y) {
-            return ChartCursor::from_hit_name(hit.cursor);
+            return ChartCursor::from_hit_name(hit.cursor, arrow);
         }
         if let Some(cursor) = self.trading_cursor_at(x, y) {
             return match cursor {
@@ -4223,7 +4254,7 @@ impl ChartEngine {
             return ChartCursor::HostPrimitive;
         }
         if let Some((_, name)) = self.drawing_hover_at(x, y) {
-            return ChartCursor::from_hit_name(name);
+            return ChartCursor::from_hit_name(name, arrow);
         }
         if self.general_brush_input_active_at(y) {
             return ChartCursor::Crosshair;
@@ -4398,6 +4429,28 @@ mod tests {
         assert!(dot_at(&mut chart, x, y));
         chart.input_pointer_leave();
         assert!(!dot_at(&mut chart, x, y));
+    }
+
+    #[test]
+    fn arrow_style_preserves_axis_resizing_and_uses_arrow_for_pans_and_hand_for_series() {
+        let mut chart = chart();
+        set_cursor_style(&mut chart, "arrow");
+        let (x, y) = empty_pane_point(&chart);
+        chart.input_pointer_move(at(chart.pane_w + 10.0, y), false);
+        assert_eq!(chart.input_cursor(), ChartCursor::ResizeVertical);
+        chart.input_pointer_move(at(x, chart.pane_h + 5.0), false);
+        assert_eq!(chart.input_cursor(), ChartCursor::ResizeHorizontal);
+        chart.input_pointer_down(at(x, y), 1);
+        chart.input_pointer_move(at(x - 40.0, y), true);
+        assert_eq!(chart.input_cursor(), ChartCursor::Default);
+        chart.input_pointer_up(at(x - 40.0, y));
+        let (sx, sy) = series_point(&chart);
+        chart.input_pointer_move(at(sx, sy), false);
+        assert_eq!(chart.input_cursor(), ChartCursor::Pointer);
+        chart.set_drawing_tool(Some(DrawingKind::TrendLine), None, None);
+        chart.input_pointer_move(at(x, y), false);
+        assert_eq!(chart.input_cursor(), ChartCursor::Default);
+        assert!(!chart.crosshair_lines_shown());
     }
 
     #[test]
@@ -4938,6 +4991,8 @@ mod tests {
 
         chart.input_pointer_move(at(x, y), false);
         assert_eq!(chart.input_hover(), ChartHover::VolumeProfile(id));
+        assert_eq!(chart.input_cursor(), ChartCursor::Pointer);
+        set_cursor_style(&mut chart, "arrow");
         assert_eq!(chart.input_cursor(), ChartCursor::Pointer);
         assert_eq!(overlay_anchor_discs(&mut chart), 0);
 
