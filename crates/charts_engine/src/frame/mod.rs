@@ -965,6 +965,8 @@ struct ResolvedSeries {
     line_break_mode: LineBreakMode,
     bar_offset: i32,
     visible: bool,
+    // A visible profile can still own geometry when its source bars are hidden.
+    layer_visible: bool,
     line_type: LineType,
     open_visible: bool,
     close_visible: bool,
@@ -1929,6 +1931,11 @@ impl ChartEngine {
                 line_break_mode: s.line_break_mode,
                 bar_offset: s.bar_offset,
                 visible: s.visible,
+                layer_visible: s.visible || s.native_primitives.iter().any(|primitive| {
+                    matches!(&primitive.kind,
+                        crate::native_primitives::NativeSeriesPrimitiveKind::VolumeProfileIndicator(state)
+                            if state.options.visible)
+                }),
                 line_type: s.line_type,
                 open_visible: s.open_visible,
                 close_visible: s.close_visible,
@@ -2060,7 +2067,7 @@ impl ChartEngine {
             let series_layers_dirty = scene_dirty
                 || resolved
                     .iter()
-                    .filter(|rs| rs.pane == Some(pi) && rs.visible)
+                    .filter(|rs| rs.pane == Some(pi) && rs.layer_visible)
                     .any(|rs| {
                         let source_generation = self.series_layer_source_generation(rs.id);
                         cache
@@ -2085,7 +2092,7 @@ impl ChartEngine {
                 cache.top_layer.points.clear();
                 if let Some((from, to)) = visible {
                     for rs in &resolved {
-                        if rs.pane != Some(pi) || !rs.visible {
+                        if rs.pane != Some(pi) || !rs.layer_visible {
                             continue;
                         }
                         let source_generation = self.series_layer_source_generation(rs.id);
@@ -2126,6 +2133,7 @@ impl ChartEngine {
                             scale,
                         );
                         match rs.kind {
+                            _ if !rs.visible => {}
                             SeriesKind::Candlestick => self.build_candles_frame(
                                 *rs,
                                 from,
@@ -2290,13 +2298,14 @@ impl ChartEngine {
                             &mut series_layer.layer.points,
                             scale,
                         );
-                        if self
-                            .series
-                            .iter()
-                            .find(|series| series.id == rs.id)
-                            .is_some_and(|series| {
-                                series.markers_z_order == crate::marker_z_order::NORMAL
-                            })
+                        if rs.visible
+                            && self
+                                .series
+                                .iter()
+                                .find(|series| series.id == rs.id)
+                                .is_some_and(|series| {
+                                    series.markers_z_order == crate::marker_z_order::NORMAL
+                                })
                         {
                             self.build_series_markers_frame(
                                 rs.id,
@@ -2588,7 +2597,7 @@ impl ChartEngine {
                     .series_layers
                     .iter()
                     .filter(|layer| resolved.iter().any(|series| {
-                        series.id == layer.id && series.pane == Some(pi) && series.visible
+                        series.id == layer.id && series.pane == Some(pi) && series.layer_visible
                     }))
                     .all(|layer| {
                         layer.layer.coordinate_revision == self.frame_invalidation.coordinate
@@ -2622,7 +2631,7 @@ impl ChartEngine {
                 point_count += cache.top_layer.points.len();
                 for rs in &resolved {
                     if rs.pane == Some(pi)
-                        && rs.visible
+                        && rs.layer_visible
                         && let Some(layer) =
                             cache.series_layers.iter().find(|layer| layer.id == rs.id)
                     {
@@ -2647,7 +2656,7 @@ impl ChartEngine {
             let mut idle_series: Vec<usize> = Vec::new();
             let mut active_series_idx: Vec<usize> = Vec::new();
             for (ri, rs) in resolved.iter().enumerate() {
-                if rs.pane != Some(pi) || !rs.visible {
+                if rs.pane != Some(pi) || !rs.layer_visible {
                     continue;
                 }
                 // Group promotion: hovering/selecting any output promotes the whole indicator
@@ -2658,7 +2667,7 @@ impl ChartEngine {
                         let outputs = self.indicator_group_outputs(binding);
                         (self.series_group_priority(&outputs), true)
                     } else {
-                        (self.series_active_priority(rs.id), false)
+                        (self.series_active_priority(rs.id), !rs.visible)
                     };
                 if group_priority != crate::ordering::PRIORITY_IDLE {
                     active_series_idx.push(ri);
@@ -2695,7 +2704,9 @@ impl ChartEngine {
                             coordinate_revision: layer.layer.coordinate_revision,
                         });
                     }
-                    out.series_paint_marks.push((rs.id, out.main.len()));
+                    if rs.visible {
+                        out.series_paint_marks.push((rs.id, out.main.len()));
+                    }
                 };
             // Emit one drawing part by id (retained geometry reuse, no rebuild on reorder).
             let emit_drawing =

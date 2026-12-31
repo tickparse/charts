@@ -5225,7 +5225,8 @@ export interface chart_api {
   /** Return the bounded typed editor schema for a built-in indicator kind. */
   indicator_schema(kind: indicator_kind, period?: number, deviation?: number): indicator_schema;
   add_volume(source: series_api, period: number, volume_source: series_api, options?: Partial<series_options>): [series_api, series_api];
-  /** Create a Rust-calculated visible-range volume profile. Source must initially be OHLC;
+  /** Create a visible-range volume profile on candlestick, bar, TPO, line or area prices.
+   * Scalar prices count as flat bars. The profile has its own visibility setting.
    * volume_source must be a scalar series on this chart. Missing timestamps, whitespace,
    * nonpositive volume, and invalid price intervals contribute nothing. Source removal
    * removes the indicator. Distribution handles are runtime-only, not V1 scalar bindings. */

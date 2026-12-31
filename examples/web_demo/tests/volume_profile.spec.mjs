@@ -94,7 +94,7 @@ test("volume profile is hovered, selected, deselected and deleted like other ind
   const spot = await page.evaluate(() => {
     const chart = window.__chart;
     window.__main.apply_options({ visible: false });
-    // The profile follows its price series' visibility, so the prices stay visible.
+    // Keep a visible price range for the pointer and selection checks.
     const prices = chart.add_series("candlestick");
     const times = window.__data.slice(-3).map((bar) => bar.time);
     prices.set_data(times.map((time) => ({ time, open: 101, high: 104, low: 100, close: 102 })));

@@ -66,7 +66,7 @@ impl ChartEngine {
         let Some(series) = self.series_entry(rs.id) else {
             return;
         };
-        if series.native_primitives.is_empty() || scale.is_empty() {
+        if !rs.visible || series.native_primitives.is_empty() || scale.is_empty() {
             return;
         }
         let plot = self.data.plot(rs.id);
@@ -916,6 +916,14 @@ impl ChartEngine {
         };
         let market = self.market_colors();
         for primitive in &series.native_primitives {
+            if !rs.visible
+                && !matches!(
+                    &primitive.kind,
+                    NativeSeriesPrimitiveKind::VolumeProfileIndicator(_)
+                )
+            {
+                continue;
+            }
             match &primitive.kind {
                 NativeSeriesPrimitiveKind::AnchoredText(_)
                 | NativeSeriesPrimitiveKind::ImageWatermark { .. } => {}

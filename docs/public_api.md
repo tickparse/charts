@@ -149,8 +149,11 @@ profile.apply_options({ show_poc: true, show_value_area: true });
 // profile.remove(); // idempotent; does not remove either source
 ```
 
-The price source must initially be a candlestick/bar series and volume a scalar series from the
-same chart. Volume is matched by exact timestamp; missing, whitespace, nonfinite, zero and negative
+The price source can be a candlestick, bar, TPO, line or area series. Line and area presentations
+use the underlying OHLC range when supplied and treat a single value as a flat bar. Hiding the
+price source keeps the profile visible on its pane and scale, including under a footprint.
+Use `profile.apply_options({ visible: false })` to hide the profile itself. Supply volume as a scalar
+series from the same chart. Volume is matched by exact timestamp. Missing, whitespace, nonfinite, zero and negative
 volume contribute nothing. Each valid bar's volume is distributed uniformly over its high/low
 interval and classified as bullish when close is at or above open, otherwise bearish. Each row
 stacks the green bullish and red bearish shares and ends flush at the pane's right edge. Flat bars

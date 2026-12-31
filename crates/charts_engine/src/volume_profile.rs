@@ -94,7 +94,8 @@ impl VolumeProfileIndicatorState {
 }
 
 impl ChartEngine {
-    /// Bind a visible-range distribution to OHLC prices and timestamp-aligned scalar volume.
+    /// Bind a visible-range distribution to prices and timestamp-aligned scalar volume.
+    /// Line and area presentations retain OHLC inputs. Scalar rows are flat bars.
     /// Unlike line indicators it owns price bins, so it returns an indicator handle rather than
     /// a time-series output. Both dependencies must be live data series.
     pub fn add_volume_profile_indicator(
@@ -109,7 +110,11 @@ impl ChartEngine {
             || !options.valid()
             || !matches!(
                 price.kind,
-                crate::SeriesKind::Candlestick | crate::SeriesKind::Bar | crate::SeriesKind::Tpo
+                crate::SeriesKind::Candlestick
+                    | crate::SeriesKind::Bar
+                    | crate::SeriesKind::Tpo
+                    | crate::SeriesKind::Line
+                    | crate::SeriesKind::Area
             )
             || !matches!(
                 volume.kind,
@@ -249,7 +254,7 @@ impl ChartEngine {
         state: &VolumeProfileIndicatorState,
         mut visit: impl FnMut(usize, f64, f64, f64),
     ) {
-        if !series.visible || !state.options.visible || series.pane_index >= self.panes.len() {
+        if !state.options.visible || series.pane_index >= self.panes.len() {
             return;
         }
         let profile = &state.snapshot.profile;
@@ -631,6 +636,43 @@ mod tests {
                 .total_volume,
             40.0
         );
+    }
+
+    #[test]
+    fn hidden_price_keeps_profile_hits_and_anchors_until_profile_is_hidden() {
+        let (mut chart, _, id) = fixture();
+        let price = chart.add_series(SeriesKind::Line);
+        let values = [0.0, 2.0, 4.0];
+        chart
+            .set_series_data(
+                price,
+                &[10.0, 20.0, 30.0],
+                &values,
+                &values,
+                &values,
+                &values,
+            )
+            .unwrap();
+        chart.build_frame();
+        chart.set_series_visible(0, false);
+        chart.set_selected_volume_profile_indicator(Some(id));
+        let frame = chart.build_frame();
+        assert!(
+            !frame.panes[0]
+                .series_paint_marks
+                .iter()
+                .any(|&(series, _)| series == 0)
+        );
+        let anchors = chart.volume_profile_selection_anchor_points(0);
+        let (x, y) = anchors[0];
+        assert_eq!(chart.volume_profile_indicator_at(x + 1.0, y), Some(id));
+
+        let mut options = chart.volume_profile_indicator_options(id).unwrap().clone();
+        options.visible = false;
+        assert!(chart.set_volume_profile_indicator_options(id, options));
+        chart.build_frame();
+        assert!(chart.volume_profile_selection_anchor_points(0).is_empty());
+        assert_eq!(chart.volume_profile_indicator_at(x + 1.0, y), None);
     }
 
     #[test]
