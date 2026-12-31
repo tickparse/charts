@@ -15,6 +15,8 @@ const WEBGPU_ARGS = [
   "--enable-dawn-features=allow_unsafe_apis",
   "--disable-dawn-features=use_dxc",
   "--use-gpu-in-tests",
+  // Same Linux upload workaround as playwright.config.mjs.
+  ...(process.platform === "linux" ? ["--use-angle=gl-egl"] : []),
 ];
 
 // Share of non-background pixels that are neither of the two dominant ink colors. Candle bodies

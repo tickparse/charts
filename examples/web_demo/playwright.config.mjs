@@ -16,6 +16,10 @@ const chromium_webgpu = {
       "--enable-webgpu-developer-features",
       "--use-gpu-in-tests",
       "--enable-accelerated-2d-canvas",
+      // Chrome 161 on Linux rejects WebGPU uploads of a canvas held by SwiftShader's WebGL, which is
+      // where headless mode puts 2D canvases. ANGLE over the system's EGL avoids that path; WebGPU
+      // still renders on the SwiftShader adapter.
+      ...(process.platform === "linux" ? ["--use-angle=gl-egl"] : []),
     ],
   },
 };
