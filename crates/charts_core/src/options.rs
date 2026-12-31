@@ -109,7 +109,7 @@ pub fn chart_theme_patch(theme: ChartTheme) -> Value {
             "bullishColor": positive,
             "bearishColor": negative,
             "panes": {
-                "separatorColor": border,
+                "separatorColor": "",
                 "separatorHoverColor": separator_hover
             }
         },
@@ -796,13 +796,7 @@ impl ChartOptionsStore {
             serde_json::to_value(ChartOptions::default()).expect("options serialize");
         deep_merge(&mut defaults, &chart_theme_patch(theme));
 
-        // A theme patch supplies effective colors for creation/theme switching. A style reset must
-        // restore the canonical follow semantics instead of pinning those effective values.
-        if let Some(layout) = defaults.get_mut("layout").and_then(Value::as_object_mut)
-            && let Some(panes) = layout.get_mut("panes").and_then(Value::as_object_mut)
-        {
-            panes.insert("separatorColor".into(), Value::String(String::new()));
-        }
+        // Reset price-scale text to follow layout text after applying the theme.
         for key in ["leftPriceScale", "rightPriceScale"] {
             if let Some(scale) = defaults.get_mut(key).and_then(Value::as_object_mut) {
                 scale.insert("textColor".into(), Value::Null);

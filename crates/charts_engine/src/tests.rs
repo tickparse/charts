@@ -7384,8 +7384,11 @@ fn persisted_separate_volume_pane_preserves_resized_stretch_factor() {
 fn axis_borders_and_pane_separators_are_one_css_px() {
     use charts_render::draw_list::Prim;
 
-    for dpr in [1.0_f64, 1.25, 1.5, 2.0, 3.0] {
+    for dpr in [0.75_f64, 1.0, 1.25, 1.5, 1.75, 2.0, 2.625, 3.0] {
         let mut chart = chart_with_indicator_pane();
+        chart.set_theme(ChartTheme::Light);
+        chart.apply_options(r##"{"rightPriceScale":{"borderColor":"#123456"},"timeScale":{"borderColor":"#123456"}}"##).unwrap();
+        let border = Color::rgb(0x12, 0x34, 0x56);
         chart.dpr = dpr;
         chart.recompute_layout_with_measure(
             true,
@@ -7407,18 +7410,17 @@ fn axis_borders_and_pane_separators_are_one_css_px() {
         let pane_bottom = (chart.pane_h * dpr).round() as i32;
         let bitmap_w = (chart.css_width * dpr).round().max(1.0) as i32;
         let separator_y = (axis.separators[0] * dpr).round() as i32;
-        let separator_h = (crate::PANE_SEPARATOR * dpr).round().max(1.0) as i32;
-        assert_eq!(expected, dpr.floor() as i32, "1 CSS px border at dpr {dpr}");
-        assert!(
-            separator_h == (dpr.round() as i32).max(1),
-            "1 CSS px separator at dpr {dpr}"
+        assert_eq!(
+            expected,
+            dpr.floor().max(1.0) as i32,
+            "1 CSS px border at dpr {dpr}"
         );
 
         assert!(
             prims.iter().any(|p| matches!(
                 p,
-                Prim::Rect { rect, .. }
-                    if rect.x == right_x
+                Prim::Rect { rect, color }
+                    if *color == border && rect.x == right_x
                         && rect.y == 0
                         && rect.w == expected
                         && rect.h == pane_bottom
@@ -7428,8 +7430,8 @@ fn axis_borders_and_pane_separators_are_one_css_px() {
         assert!(
             prims.iter().any(|p| matches!(
                 p,
-                Prim::Rect { rect, .. }
-                    if rect.x == 0
+                Prim::Rect { rect, color }
+                    if *color == border && rect.x == 0
                         && rect.y == pane_bottom
                         && rect.w == bitmap_w
                         && rect.h == expected
@@ -7439,13 +7441,13 @@ fn axis_borders_and_pane_separators_are_one_css_px() {
         assert!(
             prims.iter().any(|p| matches!(
                 p,
-                Prim::Rect { rect, .. }
-                    if rect.x == 0
+                Prim::Rect { rect, color }
+                    if *color == border && rect.x == 0
                         && rect.y == separator_y
                         && rect.w == bitmap_w
-                        && rect.h == separator_h
+                        && rect.h == expected
             )),
-            "pane separator must use {separator_h} device px at dpr {dpr}"
+            "pane separator must use {expected} device px at dpr {dpr}"
         );
     }
 }
@@ -7663,7 +7665,7 @@ fn pane_separators_have_identical_device_thickness_at_fractional_dpr() {
     assert_eq!(axis.separators.len(), 2);
     let mut prims = Vec::new();
     chart.build_axis_primitives_into(&axis, &mut prims);
-    let expected_height = (crate::PANE_SEPARATOR * chart.dpr).round() as i32;
+    let expected_height = charts_core::style::border_width_device_px(chart.dpr) as i32;
     let heights = axis
         .separators
         .iter()

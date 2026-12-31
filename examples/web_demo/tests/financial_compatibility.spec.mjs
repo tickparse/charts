@@ -388,3 +388,43 @@ test("changing one area color keeps the other", async ({ page }) => {
     top_cleared: ["", "#ffff00"],
   });
 });
+
+test("themed pane divider follows axis color and pixel thickness after resizing", async ({ page }) => {
+  await open_chart(page);
+  const samples = await page.evaluate(async () => {
+    const { create_chart } = await import("/dist/charts_financial.js");
+    const host = document.createElement("div");
+    host.style.cssText = "width:800px;height:400px";
+    document.body.append(host);
+    const chart = await create_chart(host, { backend: "canvas2d", autoSize: false, theme: "dark" });
+    try {
+      chart.add_pane(true);
+      const borderColor = "#ff00ff";
+      chart.apply_options({ rightPriceScale: { borderColor }, timeScale: { borderColor } });
+      const samples = [];
+      for (const ratio of [1, 1.5, 2, 2.75]) {
+        chart.resize(800, 400, ratio);
+        const canvas = chart.take_screenshot();
+        const ctx = canvas.getContext("2d");
+        // A column inside the empty plot crosses only the pane divider and time axis.
+        const pixels = ctx.getImageData(10, 0, 1, canvas.height).data;
+        const runs = [];
+        let inside = false;
+        for (let i = 0; i < pixels.length; i += 4) {
+          const border = pixels[i] === 255 && pixels[i + 1] === 0 && pixels[i + 2] === 255;
+          if (border && !inside) runs.push(0);
+          if (border) runs[runs.length - 1]++;
+          inside = border;
+        }
+        samples.push({ ratio, runs });
+      }
+      return samples;
+    } finally {
+      chart.remove();
+      host.remove();
+    }
+  });
+  for (const { ratio, runs } of samples) {
+    expect(runs, `divider and time axis at DPR ${ratio}`).toEqual([Math.floor(ratio), Math.floor(ratio)]);
+  }
+});

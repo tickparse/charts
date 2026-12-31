@@ -1057,6 +1057,8 @@ height and carries the pane's top edge as its single explicit transform into cha
 autoscale, margins, internal height, tick marks, hit testing, and axis gestures resolve inside the
 owning pane alone and never against the stacked content height. Resizing one pane therefore cannot
 move another pane's range or coordinates. The pane divider is structural rather than plot chrome: its
+resting line follows the right price-axis border color unless explicitly overridden and uses the
+same device-pixel width as the axes at every display scale. Its
 resting line, hover band, hit test, and drag geometry all describe the same boundary spanning the
 full chart width, including every visible left and right price-scale strip. Tick labels reserve their full line-box height plus clearance at internal pane edges even when `entireTextOnly` is disabled; an off-edge label is omitted rather than allowed to paint into its neighbor.
 

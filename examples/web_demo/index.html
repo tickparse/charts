@@ -2923,6 +2923,7 @@ function apply_axis_border() {
     rightPriceScale: { borderColor, borderVisible },
     timeScale: { borderColor, borderVisible },
   });
+  if (!separator_color_pinned) document.getElementById("pane_separator_color").value = borderColor;
   // The split dividers follow the axis border token — re-resolve on an explicit border change.
   if (grid !== null) grid.set_divider_color(null);
 }
@@ -3034,7 +3035,7 @@ function sync_chart_controls_from_engine() {
   document.getElementById("axis_border_color").value = hex(options.rightPriceScale.borderColor, "#252525");
   document.getElementById("axis_border_visible").checked = options.rightPriceScale.borderVisible !== false;
   document.getElementById("axis_text_color").value = hex(options.layout.textColor, "#f0f0f0");
-  document.getElementById("pane_separator_color").value = hex(options.layout.panes.separatorColor, "#252525");
+  document.getElementById("pane_separator_color").value = hex(options.layout.panes.separatorColor || options.rightPriceScale.borderColor, "#252525");
   document.getElementById("grid_toggle").checked = options.grid.vertLines.visible === true && options.grid.horzLines.visible === true;
   document.getElementById("grid_color").value = hex(options.grid.vertLines.color, "#252525");
   document.getElementById("grid_style").value = String(options.grid.vertLines.style);

@@ -135,7 +135,7 @@ export function theme_options(theme: theme_name | chart_theme): deep_partial<cha
       bullishColor: palette.positive,
       bearishColor: palette.negative,
       panes: {
-        separatorColor: axis_border,
+        separatorColor: "",
         separatorHoverColor: palette.border_primary_hover,
       },
     },

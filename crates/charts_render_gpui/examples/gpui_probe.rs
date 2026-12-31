@@ -123,7 +123,7 @@ impl DemoTheme {
         let crosshair = self.crosshair();
         let label = crosshair_label_background();
         format!(
-            r#"{{"layout":{{"background":{{"type":"solid","color":"{surface}"}},"textColor":"{text}","panes":{{"separatorColor":"{border}"}}}},"leftPriceScale":{{"borderColor":"{border}"}},"rightPriceScale":{{"borderColor":"{border}"}},"timeScale":{{"borderColor":"{border}"}},"grid":{{"vertLines":{{"color":"{border}"}},"horzLines":{{"color":"{border}"}}}},"crosshair":{{"vertLine":{{"color":"{crosshair}","labelBackgroundColor":"{label}"}},"horzLine":{{"color":"{crosshair}","labelBackgroundColor":"{label}"}}}}}}"#
+            r#"{{"layout":{{"background":{{"type":"solid","color":"{surface}"}},"textColor":"{text}","panes":{{"separatorColor":""}}}},"leftPriceScale":{{"borderColor":"{border}"}},"rightPriceScale":{{"borderColor":"{border}"}},"timeScale":{{"borderColor":"{border}"}},"grid":{{"vertLines":{{"color":"{border}"}},"horzLines":{{"color":"{border}"}}}},"crosshair":{{"vertLine":{{"color":"{crosshair}","labelBackgroundColor":"{label}"}},"horzLine":{{"color":"{crosshair}","labelBackgroundColor":"{label}"}}}}}}"#
         )
     }
 }
@@ -739,7 +739,7 @@ impl Probe {
         self.dirty = true;
     }
 
-    fn toggle_separator_pin(&mut self, theme: DemoTheme) {
+    fn toggle_separator_pin(&mut self) {
         self.style_pins.separator_color = self
             .style_pins
             .separator_color
@@ -749,7 +749,7 @@ impl Probe {
             .style_pins
             .separator_color
             .as_deref()
-            .unwrap_or_else(|| theme_border(theme));
+            .unwrap_or_default();
         self.engine
             .options
             .apply_str(&format!(
@@ -2286,10 +2286,7 @@ impl InteractiveDemo {
                 let theme = self.theme;
                 self.update_root(cx, move |p| p.toggle_text_color_pin(theme));
             }
-            DemoAction::Separator => {
-                let theme = self.theme;
-                self.update_root(cx, move |p| p.toggle_separator_pin(theme));
-            }
+            DemoAction::Separator => self.update_root(cx, Probe::toggle_separator_pin),
             DemoAction::Watermark => self.update_root(cx, |p| {
                 let watermark = &p.engine.options.get().watermark;
                 let on = !watermark.visible;
@@ -3619,7 +3616,7 @@ mod tests {
         assert_eq!(options.time_scale.border_color, border);
         assert_eq!(options.grid.vert_lines.color, border);
         assert_eq!(options.grid.horz_lines.color, border);
-        assert_eq!(options.layout.panes.separator_color, border);
+        assert_eq!(options.layout.panes.separator_color, "");
         assert_eq!(options.crosshair.vert_line.color, theme.crosshair());
         assert_eq!(
             options.crosshair.horz_line.label_background_color,
