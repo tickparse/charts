@@ -52,6 +52,7 @@ mod feature_geometry;
 mod footprint_geometry;
 mod general_series_geometry;
 mod general_tooltip;
+pub(crate) use general_tooltip::TooltipMotion;
 mod native_primitive_geometry;
 mod series_geometry;
 #[cfg(test)]

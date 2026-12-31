@@ -2217,6 +2217,8 @@ test("default general tooltip follows public engine hits and detaches cleanly", 
   await expect(tooltip).toBeVisible();
   await expect(tooltip).toContainText("Revenue: 42");
   await expect(tooltip).toContainText("Margin: 21");
+  await expect(tooltip).toHaveCSS("opacity", "1");
+  await expect(tooltip).toHaveCSS("transition-property", /opacity/);
   await page.evaluate(async () => {
     const { create_general_tooltip } = await import("/dist/charts_financial.js");
     const fixture = window.__generalTooltipFixture;
@@ -2230,11 +2232,36 @@ test("default general tooltip follows public engine hits and detaches cleanly", 
   await expect(tooltip).toHaveAttribute("lang", "fr-FR");
   await expect(tooltip).toContainText("42 unités");
   await expect(tooltip).toHaveCSS("overflow-wrap", "anywhere");
+  await page.mouse.move(point.x + 10, point.y + 8);
+  await expect(tooltip).toHaveCSS("transition-property", "opacity, translate");
   await page.mouse.move(750, 500);
   await expect(tooltip).toBeHidden();
   await page.evaluate(() => {
     const fixture = window.__generalTooltipFixture;
     fixture.tooltip.detach();
+    fixture.motion = [];
+    for (const name of ["pointermove", "pointerleave"]) {
+      fixture.chart.overlay_el().addEventListener(name, () => {
+        fixture.motion.push(fixture.chart.wasm.input_animating());
+      });
+    }
+  });
+  // The engine tooltip takes over. Each phase must schedule frames and settle on its own.
+  const settled = () => expect.poll(() => page.evaluate(() =>
+    window.__generalTooltipFixture.chart.wasm.input_animating())).toBe(false);
+  await page.mouse.move(point.x, point.y);
+  await settled();
+  await page.mouse.move(point.x + 20, point.y + 12);
+  await settled();
+  await page.mouse.move(750, 500);
+  await settled();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.move(750, 500);
+  expect(await page.evaluate(() => window.__generalTooltipFixture.motion))
+    .toEqual([true, true, true, false, false]);
+  await page.evaluate(() => {
+    const fixture = window.__generalTooltipFixture;
     fixture.chart.remove();
     fixture.host.remove();
   });

@@ -745,6 +745,9 @@ impl ChartEngine {
 
     pub fn set_interaction_options(&mut self, options: InteractionOptions) {
         if options.reduced_motion && !self.input.options.reduced_motion {
+            if self.tooltip_motion.take().is_some() {
+                self.invalidate_frame_axis();
+            }
             self.stop_input_motion();
         }
         self.input.options = options;
@@ -965,6 +968,7 @@ impl ChartEngine {
             || self.keyboard_scroll_active()
             || self.scroll_animation_active()
             || self.general_simulation_active()
+            || self.tooltip_animating()
     }
 
     /// Earliest host-clock time at which [`Self::input_tick`] has deferred work, if any.
@@ -998,7 +1002,7 @@ impl ChartEngine {
     }
 
     fn handle_input_tick(&mut self, now_ms: f64) -> bool {
-        let mut changed = false;
+        let mut changed = self.tick_general_tooltip(now_ms);
         if self.input.kinetic_active {
             if self.kinetic_finished(now_ms) {
                 self.time_scale_end_scroll();
@@ -2070,6 +2074,7 @@ impl ChartEngine {
     /// Abandon every in-flight gesture without committing it: capture loss, focus loss, a host
     /// modal occluding the chart, resize, or disposal.
     pub fn input_cancel(&mut self) {
+        self.tooltip_motion = None;
         self.input.wheel_totals = None;
         self.abandon_press();
         self.input.touch_longpress_deadline_ms = None;

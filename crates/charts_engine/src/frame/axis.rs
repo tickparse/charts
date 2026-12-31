@@ -643,6 +643,7 @@ impl ChartEngine {
         self.sync_frame_input_invalidation();
         let frame =
             self.build_axis_frame_impl(max_label_width, measure, countdown_measure, true, true);
+        self.prepare_tooltip_motion();
         self.retained_frame.axis_generation = self.frame_invalidation.axis;
         frame
     }

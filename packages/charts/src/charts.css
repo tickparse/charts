@@ -446,6 +446,12 @@ dialog::backdrop { background: var(--backdrop); }
   line-height: 16px;
 }
 
+.charts-tooltip--general {
+  --charts-tooltip-enter: 140ms;
+  --charts-tooltip-exit: 100ms;
+  --charts-tooltip-follow: 90ms;
+}
+
 .charts-tooltip__header {
   display: grid;
   gap: 1px;

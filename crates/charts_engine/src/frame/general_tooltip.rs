@@ -44,6 +44,56 @@ struct TooltipSource {
     content: TooltipContent,
 }
 
+struct TooltipBox {
+    pane: usize,
+    content: TooltipContent,
+    width: f64,
+    height: f64,
+    target: [f64; 2],
+}
+
+/// One measured box, including during exit. Hover and accessibility state never wait for it.
+pub(crate) struct TooltipMotion {
+    card: TooltipBox,
+    position: [f64; 2],
+    visibility: f64,
+    leaving: bool,
+    last_tick: Option<f64>,
+    generation: u64,
+}
+
+impl TooltipMotion {
+    fn active(&self) -> bool {
+        self.leaving || self.visibility < 1.0 || self.position != self.card.target
+    }
+
+    fn advance(&mut self, now: f64) {
+        // Leave events have no timestamp. Use one display step until the host clock is sampled.
+        let dt = self
+            .last_tick
+            .replace(now)
+            .map_or(1000.0 / 60.0, |last| (now - last).max(0.0));
+        if self.leaving {
+            self.visibility = (self.visibility - dt / 100.0).max(0.0);
+        } else {
+            self.visibility = (self.visibility + dt / 140.0).min(1.0);
+            // Exponential tracking keeps moving through rapid retargets, including edge flips.
+            let remaining = (-dt / 32.0).exp();
+            for (position, target) in self.position.iter_mut().zip(self.card.target) {
+                let gap = (*position - target) * remaining;
+                *position = if gap.abs() < 0.25 {
+                    target
+                } else {
+                    target + gap
+                };
+            }
+        }
+        if !self.active() {
+            self.last_tick = None;
+        }
+    }
+}
+
 fn opaque(color: Color) -> Color {
     Color::rgb(color.r(), color.g(), color.b())
 }
@@ -512,28 +562,13 @@ impl ChartEngine {
         found
     }
 
-    /// The general tooltip: one single-tone tooltip box (bold heading, muted names,
-    /// right-aligned values) with one color bar per row. It paints last in the unscissored
-    /// axis layer, in chart device pixels, so axis labels and outside legends stay below it.
-    pub(crate) fn build_general_tooltip_axis(&self, dpr: f64, out: &mut Vec<Prim>) {
-        if !self.options.get().general_tooltip.visible || self.crosshair_suppressed_by_interaction()
-        {
-            return;
-        }
-        let Some(TooltipSource {
+    fn measure_tooltip(&self, source: TooltipSource) -> Option<TooltipBox> {
+        let TooltipSource {
             pane_index,
             anchor,
             mut content,
-        }) = self
-            .general_pointer_tooltip()
-            .or_else(|| self.general_focus_tooltip())
-        else {
-            return;
-        };
-        let Some(plot) = self.general_plot_rect(pane_index) else {
-            return;
-        };
-        let (hpr, vpr) = (dpr, dpr);
+        } = source;
+        let plot = self.general_plot_rect(pane_index)?;
         let layout = &self.options.get().layout;
         let family = layout.font_family.as_str();
         let size = layout.font_size.max(1.0);
@@ -596,7 +631,134 @@ impl ChartEngine {
         )
         .round();
 
-        let popover = self.popover_tokens();
+        Some(TooltipBox {
+            pane: pane_index,
+            content,
+            width,
+            height,
+            target: [left, top],
+        })
+    }
+
+    pub(crate) fn tooltip_animating(&self) -> bool {
+        self.tooltip_motion
+            .as_deref()
+            .is_some_and(TooltipMotion::active)
+    }
+
+    pub(crate) fn tick_general_tooltip(&mut self, now: f64) -> bool {
+        if !now.is_finite() || !self.tooltip_animating() {
+            return false;
+        }
+        let previous = self.frame_invalidation.clock();
+        self.invalidate_frame_axis();
+        let motion = self.tooltip_motion.as_mut().unwrap();
+        motion.advance(now);
+        if motion.leaving && motion.visibility == 0.0 {
+            self.tooltip_motion = None;
+        } else if motion.generation == previous {
+            // This tick only changed presentation. Reuse measured text and rows.
+            motion.generation = self.frame_invalidation.clock();
+        }
+        true
+    }
+
+    pub(super) fn prepare_tooltip_motion(&mut self) {
+        // Programmatic hover can be painted once without a host input loop.
+        if self.tooltip_motion.is_none()
+            && !matches!(
+                self.input_hover(),
+                crate::ChartHover::General | crate::ChartHover::Layout
+            )
+        {
+            return;
+        }
+        if self.interaction_options().reduced_motion
+            || self.general_transition_reduced_motion
+            || !self.options.get().general_tooltip.visible
+            || self.crosshair_suppressed_by_interaction()
+            || self.general_focus_key().is_some()
+            || self.crosshair_is_linked()
+        {
+            self.tooltip_motion = None;
+            return;
+        }
+        let generation = self.frame_invalidation.clock();
+        if self
+            .tooltip_motion
+            .as_ref()
+            .is_some_and(|motion| motion.generation == generation)
+        {
+            return;
+        }
+        let Some(card) = self
+            .general_pointer_tooltip()
+            .and_then(|source| self.measure_tooltip(source))
+        else {
+            if let Some(motion) = &mut self.tooltip_motion {
+                motion.leaving = true;
+                motion.generation = generation;
+            }
+            return;
+        };
+        if let Some(motion) = &mut self.tooltip_motion
+            && motion.card.pane == card.pane
+        {
+            motion.card = card;
+            motion.generation = generation;
+            motion.leaving = false;
+        } else {
+            self.tooltip_motion = Some(Box::new(TooltipMotion {
+                position: card.target,
+                card,
+                visibility: 0.0,
+                leaving: false,
+                last_tick: None,
+                generation,
+            }));
+        }
+    }
+
+    /// The tooltip paints last in the unscissored axis layer, above labels and outside legends.
+    pub(crate) fn build_general_tooltip_axis(&self, dpr: f64, out: &mut Vec<Prim>) {
+        if !self.options.get().general_tooltip.visible || self.crosshair_suppressed_by_interaction()
+        {
+            return;
+        }
+        let immediate;
+        let (card, [left, top], opacity) = if let Some(motion) = &self.tooltip_motion {
+            let t = motion.visibility;
+            (&motion.card, motion.position, t * (2.0 - t))
+        } else {
+            let Some(card) = self
+                .general_pointer_tooltip()
+                .or_else(|| self.general_focus_tooltip())
+                .and_then(|source| self.measure_tooltip(source))
+            else {
+                return;
+            };
+            immediate = card;
+            (&immediate, immediate.target, 1.0)
+        };
+        let (width, height) = (card.width, card.height);
+        let content = &card.content;
+        let left = left.min(self.css_width - width).max(0.0);
+        let top = top.min(self.css_height - height).max(0.0);
+        let (hpr, vpr) = (dpr, dpr);
+        let layout = &self.options.get().layout;
+        let family = layout.font_family.as_str();
+        let size = layout.font_size.max(1.0);
+        let line = size + 4.0;
+        let fade = |c: Color| {
+            Color::rgba(
+                c.r(),
+                c.g(),
+                c.b(),
+                (f64::from(c.a()) * opacity).round() as u8,
+            )
+        };
+        let mut popover = self.popover_tokens();
+        popover.inner_border = popover.inner_border.map(fade);
         let device = DeviceBox::snap(left, top, width, height, hpr, vpr);
         let ratio = hpr.min(vpr);
         let radius = (charts_core::style::RADIUS_DF * ratio).round() as f32;
@@ -607,9 +769,9 @@ impl ChartEngine {
             w: device.w,
             h: device.h,
             radii: [radius; 4],
-            fill: popover.surface,
+            fill: fade(popover.surface),
             border_width: border,
-            border_color: popover.border,
+            border_color: fade(popover.border),
         });
         let text_left = left + 1.0 + PADDING_X;
         let text_right = left + width - 1.0 - PADDING_X;
@@ -619,7 +781,7 @@ impl ChartEngine {
                     x: (x * hpr) as f32,
                     y: (center_y * vpr) as f32,
                     text: text.to_owned(),
-                    color,
+                    color: fade(color),
                     size: (size * vpr) as f32,
                     family: family.into(),
                     align,
@@ -644,7 +806,7 @@ impl ChartEngine {
                     text_left,
                     center_y,
                     MARKER_HEIGHT,
-                    color,
+                    fade(color),
                     hpr,
                     vpr,
                 ));
@@ -796,6 +958,57 @@ mod tests {
     }
 
     #[test]
+    fn pointer_tooltip_eases_between_targets_and_fades_without_retaining_hover() {
+        let mut chart = category_chart(false);
+        let plot = chart.general_plot_rect(0).unwrap();
+        let y = plot.y + 24.0;
+        let opacity = |prims: &[Prim]| match prims[0] {
+            Prim::RoundRect { fill, .. } => fill.a(),
+            _ => panic!("tooltip surface first"),
+        };
+        chart.input_pointer_move(at(plot.width * 0.125, y), false);
+        let first = tooltip_prims(&mut chart);
+        assert!(chart.input_animating());
+        assert!(chart.input_tick(10.0));
+        let entering = tooltip_prims(&mut chart);
+        assert!(opacity(&first) < opacity(&entering));
+        chart.input_tick(210.0);
+        let steady = tooltip_prims(&mut chart);
+        assert_eq!(opacity(&steady), 255);
+        assert!(!chart.input_animating());
+        let start = tooltip_box(&steady).0;
+        chart.input_pointer_move(at(plot.width * 0.625, y), false);
+        let moved = tooltip_prims(&mut chart);
+        assert_eq!(tooltip_box(&moved).0, start);
+        assert!(texts(&moved).iter().any(|text| text == "C"));
+        chart.input_tick(220.0);
+        let middle = tooltip_box(&tooltip_prims(&mut chart)).0;
+        chart.input_tick(520.0);
+        let end = tooltip_box(&tooltip_prims(&mut chart)).0;
+        assert!(start < middle && middle < end);
+        chart.input_pointer_leave();
+        assert!(chart.general_hovered_hit().is_none());
+        assert_eq!(tooltip_box(&tooltip_prims(&mut chart)).0, end);
+        chart.input_tick(530.0);
+        let leaving = opacity(&tooltip_prims(&mut chart));
+        assert!((1..255).contains(&leaving));
+        chart.input_pointer_move(at(plot.width * 0.625, y), false);
+        assert_eq!(opacity(&tooltip_prims(&mut chart)), leaving);
+        chart.input_pointer_leave();
+        tooltip_prims(&mut chart);
+        chart.input_tick(750.0);
+        assert!(tooltip_prims(&mut chart).is_empty());
+        assert!(!chart.input_animating());
+
+        chart.set_general_transition_reduced_motion(true);
+        chart.input_pointer_move(at(plot.width * 0.375, y), false);
+        assert_eq!(opacity(&tooltip_prims(&mut chart)), 255);
+        chart.input_pointer_leave();
+        assert!(tooltip_prims(&mut chart).is_empty());
+        assert!(!chart.input_animating());
+    }
+
+    #[test]
     fn column_hover_follows_the_band_with_cursor_and_shared_tooltip() {
         let mut chart = category_chart(false);
         let plot = chart.general_plot_rect(0).unwrap();
@@ -808,6 +1021,7 @@ mod tests {
         assert_eq!(dimension, AxisDimension::X);
         assert!((cursor - pointer.0).abs() < plot.width / 8.0);
 
+        tooltip_prims(&mut chart);
         let frame = chart.build_frame();
         let pane = &frame.panes[0];
         let left = (chart.pane_left).round() as i32;
@@ -827,6 +1041,8 @@ mod tests {
             "axis hover draws no horizontal line and no hover ring"
         );
 
+        chart.input_tick(0.0);
+        chart.input_tick(200.0);
         let tooltip = tooltip_prims(&mut chart);
         let labels = texts(&tooltip);
         for expected in ["B", "Revenue", "2", "Cost", "5"] {
@@ -884,6 +1100,9 @@ mod tests {
         let edge = plot.width - 2.0;
         chart.input_pointer_move(at(edge, plot.y + plot.height - 4.0), false);
         assert_eq!(chart.general_hovered_hit().unwrap().row, 3);
+        tooltip_prims(&mut chart);
+        chart.input_tick(210.0);
+        chart.input_tick(510.0);
         let (x, y, w, h) = tooltip_box(&tooltip_prims(&mut chart));
         assert!(f64::from(x + w) <= edge + chart.pane_left);
         assert!(f64::from(y + h) <= plot.y + plot.height);

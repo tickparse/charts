@@ -299,11 +299,11 @@ export function create_general_tooltip(
     throw new Error("engine-owned general tooltips require a chart instance");
   }
   const element = document.createElement("div");
-  element.className = "charts-tooltip";
+  element.className = "charts-tooltip charts-tooltip--general";
   element.setAttribute("role", "tooltip");
   if (options.lang !== undefined) element.lang = options.lang;
   // The financial tooltip's layout inline, so the look holds without the optional stylesheet.
-  element.style.cssText = "position:absolute;z-index:5;display:none;pointer-events:none;box-sizing:border-box;min-width:min(156px,100%);max-width:min(280px,100%);max-height:100%;overflow:hidden;overflow-wrap:anywhere;border:1px solid var(--charts-tooltip-border);border-radius:var(--radius-default);box-shadow:0 0 0 1px var(--charts-tooltip-highlight,transparent);background:var(--charts-tooltip-background,var(--charts-tooltip-surface));color:var(--charts-tooltip-color,var(--charts-tooltip-foreground));font-size:12px;line-height:16px;font-variant-numeric:tabular-nums";
+  element.style.cssText = "position:absolute;z-index:5;left:0;top:0;width:max-content;visibility:hidden;opacity:0;pointer-events:none;box-sizing:border-box;min-width:min(156px,100%);max-width:min(280px,100%);max-height:100%;overflow:hidden;overflow-wrap:anywhere;border:1px solid var(--charts-tooltip-border);border-radius:var(--radius-default);box-shadow:0 0 0 1px var(--charts-tooltip-highlight,transparent);background:var(--charts-tooltip-background,var(--charts-tooltip-surface));color:var(--charts-tooltip-color,var(--charts-tooltip-foreground));font-size:12px;line-height:16px;font-variant-numeric:tabular-nums";
   // The engine's own tooltip would duplicate this one until the last DOM tooltip detaches.
   chart.retain_dom_general_tooltip(true);
   // Resolved on every show so any theme change, including `reset_style_to_defaults`, is followed.
@@ -327,6 +327,14 @@ export function create_general_tooltip(
   let detached = false;
   const format = options.format_value ?? ((value: number) => String(value));
 
+  const hide = (): void => {
+    if (element.style.visibility === "hidden") return;
+    element.style.transition = chart.prefers_reduced_motion() ? "none"
+      : "opacity var(--charts-tooltip-exit,100ms) ease-in, visibility var(--charts-tooltip-exit,100ms), translate var(--charts-tooltip-follow,90ms) ease-out";
+    element.style.opacity = "0";
+    element.style.visibility = "hidden";
+  };
+
   const refresh = (): void => {
     if (detached) return;
     const event = last_event;
@@ -334,7 +342,7 @@ export function create_general_tooltip(
     const layout = event?.layout_hit;
     if ((hit == null && layout == null) || event?.point == null ||
       (options.pane !== undefined && event.pane_index !== pane_index(options.pane))) {
-      element.style.display = "none";
+      hide();
       return;
     }
     const header = document.createElement("div");
@@ -382,7 +390,7 @@ export function create_general_tooltip(
           )
         : chart.general_shared_tooltip(hit.series, hit.row)?.items;
       if (items == null || items.length === 0) {
-        element.style.display = "none";
+        hide();
         return;
       }
       // Shared rows describe one X datum; an item tooltip can name the row by its own label.
@@ -393,11 +401,19 @@ export function create_general_tooltip(
     }
     element.replaceChildren(header, body);
     apply_popover();
-    element.style.display = "block";
-    const width = chart_container.clientWidth;
-    const height = chart_container.clientHeight;
-    element.style.left = `${Math.max(0, Math.min(event.point.x + 12, width - element.offsetWidth - 4))}px`;
-    element.style.top = `${Math.max(0, Math.min(event.point.y + 12, height - element.offsetHeight - 4))}px`;
+    // Flip before the edge instead of pinning the tooltip under the pointer.
+    const place = (anchor: number, size: number, limit: number): number =>
+      Math.max(0, Math.min(anchor + 10 + size > limit ? anchor - 10 - size : anchor + 10, limit - size));
+    const x = place(event.point.x + chart.wasm.pane_left(), element.offsetWidth, chart_container.clientWidth);
+    const y = place(event.point.y, element.offsetHeight, chart_container.clientHeight);
+    // First appearance starts at the hit, without travelling from the last hidden position.
+    const follow = element.style.visibility === "visible"
+      ? ", translate var(--charts-tooltip-follow,90ms) ease-out" : "";
+    element.style.transition = chart.prefers_reduced_motion() ? "none"
+      : `opacity var(--charts-tooltip-enter,140ms) ease-out${follow}`;
+    element.style.translate = `${Math.round(x)}px ${Math.round(y)}px`;
+    element.style.visibility = "visible";
+    element.style.opacity = "1";
   };
   const on_crosshair = (event: mouse_event_params): void => {
     last_event = event;

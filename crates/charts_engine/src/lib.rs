@@ -2404,6 +2404,7 @@ pub struct ChartEngine {
     general_transition_duration_ms: f64,
     general_transition_time_ms: f64,
     general_transition_reduced_motion: bool,
+    tooltip_motion: Option<Box<frame::TooltipMotion>>,
     general_transitions: Vec<GeneralDatasetTransition>,
     /// Monotonic freshness guard for V2 import. The optional store is released when empty, but an
     /// issued dataset identity must still prevent a restored dataset from aliasing a stale handle.
@@ -2760,6 +2761,7 @@ impl ChartEngine {
             general_transition_duration_ms: 0.0,
             general_transition_time_ms: 0.0,
             general_transition_reduced_motion: false,
+            tooltip_motion: None,
             general_transitions: Vec::new(),
             general_dataset_handles_issued: false,
             general_series: None,
@@ -3285,6 +3287,9 @@ impl ChartEngine {
     /// A reduced-motion request makes the target state visible and ends scheduling immediately.
     pub fn set_general_transition_reduced_motion(&mut self, reduced_motion: bool) {
         self.general_transition_reduced_motion = reduced_motion;
+        if reduced_motion && self.tooltip_motion.take().is_some() {
+            self.invalidate_frame_axis();
+        }
         if reduced_motion && (self.general_transition_active()) {
             for transition in &self.general_transitions {
                 self.invalidate_general_dataset_geometry_caches(transition.dataset);

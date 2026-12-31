@@ -357,6 +357,8 @@ export function install_gestures(chart: chart_impl): {
   const cancel_if_active = () => {
     if (captures.size > 0) cancel_active_input();
     if (wasm.input_animating()) stop_scroll_anim();
+    // Presentation can outlive gesture cancellation, including a tooltip fading on resize.
+    if (wasm.input_animating()) ensure_input_frames();
     clear_input_wake();
     // Wakes the engine still asks for, such as replay playback, outlive a cancelled gesture.
     if (document.visibilityState === "visible") schedule_input_wake();

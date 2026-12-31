@@ -838,7 +838,11 @@ localized labels, language attributes, and display formatting. The DOM tooltip u
 tooltip's `.charts-tooltip` structure on one surface tone (no tinted header band, unlike the
 financial tooltip) with a vertical bar in the snapshot's engine-resolved row color, wraps long
 content inside the host bounds, and hides the engine-drawn general tooltip while at least one DOM
-tooltip is attached, restoring the prior `generalTooltip.visible` value when the last detaches. The shared accessibility sweep leaves these package-owned interactive
+tooltip is attached, restoring the prior `generalTooltip.visible` value when the last detaches.
+The DOM tooltip fades and follows hits using CSS transitions. The `.charts-tooltip--general`
+class exposes `--charts-tooltip-enter`, `--charts-tooltip-exit`, and `--charts-tooltip-follow`
+durations. Reduced motion makes positioning and visibility changes immediate.
+The shared accessibility sweep leaves these package-owned interactive
 components keyboard reachable even when mounted inside the chart host. DOM tooltip content is
 outside the ordered frame and frame-image exports;
 engine-rendered marks, references, and labels remain in that export path.
@@ -1363,7 +1367,11 @@ its identity color bar, muted title, and right-aligned value, truncated with "+N
 The tooltip is the last segment of the unscissored axis layer, after axis chrome and legends, so it
 covers axis labels like Recharts' wrapper; transient-free exports (`include_crosshair: false`) omit it.
 Placement mirrors Recharts `getTooltipTranslateByAxis`: a 10 px offset from the anchor, flipped
-before the plot end, held at the plot start, then clamped to the chart surface. Pointer hover wins;
+before the plot end, held at the plot start, then clamped to the chart surface.
+For live pointer input the engine retains one measured tooltip and eases its position toward
+the placed target. Input ticks invalidate the axis layer until motion settles. Entry takes
+140 ms and exit takes 100 ms. Hover clears immediately on leave while the last box fades.
+Keyboard focus, exports and reduced motion use immediate placement. Pointer hover wins;
 otherwise accessibility focus on a general row or layout item anchors the tooltip at the focused
 category tick (axis mode) or mark, until Escape dismisses it in the input controller or focus
 clears. Because the tooltip is ordered-frame text and shapes, Canvas2D,

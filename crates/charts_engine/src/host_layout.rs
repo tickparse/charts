@@ -435,6 +435,7 @@ impl ChartEngine {
 /// The live viewport, view, and layout state an export capture overwrites. Dropping the guard
 /// writes it back and invalidates the retained frame so the live host rebuilds.
 struct LiveViewRestore<'a> {
+    tooltip_motion: Option<Box<crate::frame::TooltipMotion>>,
     engine: &'a mut ChartEngine,
     size: (f64, f64, f64),
     time_scale: TimeScaleCore,
@@ -446,6 +447,7 @@ struct LiveViewRestore<'a> {
 impl<'a> LiveViewRestore<'a> {
     fn capture(engine: &'a mut ChartEngine) -> Self {
         Self {
+            tooltip_motion: engine.tooltip_motion.take(),
             size: (engine.css_width, engine.css_height, engine.dpr),
             time_scale: engine.time_scale.clone(),
             panes: engine.panes.clone(),
@@ -471,6 +473,7 @@ impl<'a> LiveViewRestore<'a> {
 impl Drop for LiveViewRestore<'_> {
     fn drop(&mut self) {
         let engine = &mut *self.engine;
+        engine.tooltip_motion = self.tooltip_motion.take();
         (engine.css_width, engine.css_height, engine.dpr) = self.size;
         std::mem::swap(&mut engine.time_scale, &mut self.time_scale);
         std::mem::swap(&mut engine.panes, &mut self.panes);

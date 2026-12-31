@@ -146,6 +146,7 @@ for (const theme of ["light", "dark"]) {
     await page.mouse.move(point.x, point.y);
     const tooltip = page.getByRole("tooltip");
     await expect(tooltip).toBeVisible();
+    await expect(tooltip).toHaveCSS("opacity", "1");
     report.tooltip = await tooltip.evaluate((element) => {
       const pair = (node) => window.__contrast_pair(node);
       return {
