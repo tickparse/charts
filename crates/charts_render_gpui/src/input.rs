@@ -14,9 +14,9 @@ use charts_engine::{
     ShortcutPlatform, WheelDeltaMode, WheelSample,
 };
 use gpui::{
-    App, Bounds, ClipboardItem, CursorStyle, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
-    ModifiersChangedEvent, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PinchEvent, Pixels, Point,
-    ScrollDelta, ScrollEvent, Window, point,
+    App, Bounds, ClipboardItem, ClipboardKind, CursorStyle, KeyDownEvent, KeyUpEvent, Keystroke,
+    Modifiers, ModifiersChangedEvent, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PinchEvent,
+    Pixels, Point, ScrollDelta, ScrollEvent, Window, point,
 };
 
 use crate::backend::{text_cap_centerer, text_measurer};
@@ -173,6 +173,8 @@ impl GpuiChartInput {
                     WheelDeltaMode::Line,
                 )
             }
+            // The system scrolls a page per notch; the engine sizes it as it does for a browser.
+            ScrollDelta::Pages(delta) => (delta.x, delta.y, WheelDeltaMode::Page),
         };
         engine.input_wheel(WheelSample {
             x,
@@ -250,11 +252,14 @@ pub fn apply_clipboard_event(
 ) -> Option<Vec<DrawingId>> {
     match event {
         ChartInputEvent::DrawingsCopied(payload) => {
-            cx.write_to_clipboard(ClipboardItem::new_string(payload.to_string()));
+            cx.write_clipboard(
+                ClipboardKind::Standard,
+                ClipboardItem::new_string(payload.to_string()),
+            );
             None
         }
         ChartInputEvent::PasteRequested => {
-            let text = cx.read_from_clipboard()?.text()?;
+            let text = cx.read_clipboard(ClipboardKind::Standard)?.text()?;
             engine.paste_drawings_keeping_panes(&text)
         }
         _ => None,
@@ -533,13 +538,19 @@ fn clipboard_key(engine: &mut ChartEngine, event: &KeyDownEvent, cx: &mut App) -
     }
     match event.keystroke.key.as_str() {
         "v" => {
-            if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+            if let Some(text) = cx
+                .read_clipboard(ClipboardKind::Standard)
+                .and_then(|item| item.text())
+            {
                 engine.drawing_text_edit_insert(&text);
             }
         }
         key @ ("c" | "x") => {
             if let Some(selected) = engine.drawing_text_edit_selection() {
-                cx.write_to_clipboard(ClipboardItem::new_string(selected.to_string()));
+                cx.write_clipboard(
+                    ClipboardKind::Standard,
+                    ClipboardItem::new_string(selected.to_string()),
+                );
                 if key == "x" {
                     engine.drawing_text_edit_key(DrawingTextEditKey::Backspace, false);
                 }
@@ -840,6 +851,7 @@ mod wheel_tests {
         for (delta, browser_notches) in [
             (ScrollDelta::Lines(point(1.0, 0.0)), -1.0 / 3.0),
             (ScrollDelta::Pixels(point(px(32.0), px(0.0))), -0.32),
+            (ScrollDelta::Pages(point(1.0, 0.0)), -1.2),
         ] {
             let mut actual = ChartEngine::new(400.0, 200.0, 1.0);
             let mut expected = ChartEngine::new(400.0, 200.0, 1.0);
@@ -872,6 +884,7 @@ mod wheel_tests {
             let delta_mode = match delta {
                 ScrollDelta::Lines(_) => WheelDeltaMode::Line,
                 ScrollDelta::Pixels(_) => WheelDeltaMode::Pixel,
+                ScrollDelta::Pages(_) => WheelDeltaMode::Page,
             };
             assert!(expected.input_wheel(WheelSample {
                 x: 200.0,

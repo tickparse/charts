@@ -1,4 +1,5 @@
 //! External host smoke test. Test and benchmark features stay out of the Charts workspace.
+use anyhow::Result;
 use charts_engine::{ChartEngine, ChartFrame};
 use charts_render_gpui::{
     ChartViewport, GpuiChartRenderer, GpuiFrameMetrics, PreparedChartFrame,
@@ -6,13 +7,12 @@ use charts_render_gpui::{
     fixtures,
     input::{GpuiChartInput, install_text_metrics},
 };
-use anyhow::Result;
 use gpui::{
-    App, AppContext, BgraImage, Context, DevicePixels, HeadlessAppContext, IntoElement,
-    PlatformAtlas, PlatformHeadlessRenderer, Render, Scene, Size, Styled, Window, canvas, px, size,
+    App, AppContext, BgraImage, Context, DevicePixels, IntoElement, PlatformAtlas,
+    PlatformHeadlessRenderer, Render, Scene, Size, Styled, TestAppContext, Window, canvas, px,
+    size,
 };
 use std::rc::Rc;
-use std::sync::Arc;
 
 // Measure the same scene with its own atlas. Never include screenshot readback in GPU timings.
 struct Measured(Box<dyn PlatformHeadlessRenderer>);
@@ -137,16 +137,15 @@ impl Render for Chart {
     }
 }
 fn main() -> Result<()> {
-    let mut app = HeadlessAppContext::with_platform(
-        gpui_platform::current_text_system(),
-        Arc::new(()),
-        || {
+    let mut app = TestAppContext::builder()
+        .with_text_system(gpui_platform::current_text_system())
+        .with_renderer_factory(|| {
             let renderer =
                 gpui_platform::current_headless_renderer()?.expect("desktop GPU required");
             Ok(Some(Box::new(Measured(renderer))))
-        },
-    );
-    let handle = app.open_window(size(px(480.), px(300.)), |window, cx: &mut App| {
+        })
+        .build();
+    let handle = app.open_headless_window(size(px(480.), px(300.)), |window, cx: &mut App| {
         let mut engine =
             fixtures::dense_indicator_chart(400, 480., 300., f64::from(window.scale_factor()));
         install_text_metrics(&mut engine, window);
@@ -171,9 +170,9 @@ fn main() -> Result<()> {
             input: GpuiChartInput::default(),
         })
     })?;
-    let draw = |app: &mut HeadlessAppContext| -> Result<BgraImage> {
+    let draw = |app: &mut TestAppContext| -> Result<BgraImage> {
         app.update_window(handle.into(), |_, window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         })?;
         app.capture_screenshot(handle.into())
     };
@@ -184,10 +183,16 @@ fn main() -> Result<()> {
         (1.0, 480, 300),
     ] {
         handle.update(&mut app, |chart, _, _| chart.retained = false)?;
-        app.simulate_window_scale_factor_change(handle.into(), scale);
+        app.platform()
+            .window(handle.into())
+            .expect("open window")
+            .simulate_scale_factor_change(scale);
         println!("DPR {scale}");
         let first = draw(&mut app)?;
-        assert_eq!(first.size(), size(DevicePixels(width), DevicePixels(height)));
+        assert_eq!(
+            first.size(),
+            size(DevicePixels(width), DevicePixels(height))
+        );
         let bg = first.pixels()[0];
         assert!(first.pixels().iter().any(|&p| p != bg));
         let replay = draw(&mut app)?;
