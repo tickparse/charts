@@ -3,7 +3,7 @@
 Active delivery plan for live market data, replay, SDK lifecycle contracts, professional studies,
 comparison scales, drawing synchronization, and financial presentation modes in Tickparse Charts.
 
-This plan complements the closed general-chart program ([plan.md](plan.md)) and shares one
+This plan complements the closed general-chart program and shares one
 `ChartEngine`, one ordered frame contract, and the architectural rules in
 [architecture.md](../docs/architecture.md) and [AGENTS.md](../AGENTS.md).
 
