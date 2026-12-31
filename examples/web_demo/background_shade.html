@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Background-shade fixture</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: white; font: 12px sans-serif; }
+  main { padding: 16px; }
+  .chart { width: 600px; height: 320px; overflow: hidden; }
+</style>
+</head>
+<body>
+<main>
+  <div class="chart" id="subject"></div>
+</main>
+<script type="module">
+import { create_chart } from "./dist/charts_financial.js";
+
+const fixture = {};
+document.getElementById("subject").__shade_fixture = fixture;
+
+const width = 600;
+const height = 320;
+const low_color = "rgb(50, 50, 255)";
+const high_color = "rgb(255, 50, 50)";
+const line_color = "#000000";
+const start = 1_700_000_000;
+// Deterministic waveform test data.
+const values = Array.from({ length: 500 }, (_, index) => index * (
+  0.5
+  + Math.sin(index / 10) * 0.2
+  + Math.sin(index / 20) * 0.4
+  + Math.sin(index / 37.5) * 0.8
+  + Math.sin(index / 500) * 0.5
+) + 200);
+const line_data = values.map((value, index) => ({ time: start + index * 86_400, value }));
+
+const chart = await create_chart(document.getElementById("subject"), {
+  width,
+  height,
+  autoSize: false,
+  layout: { background: { type: "solid", color: "#ffffff" }, textColor: "#191919" },
+  grid: { vertLines: { visible: false }, horzLines: { visible: false } },
+  crosshair: { mode: 2 },
+  leftPriceScale: { visible: false },
+  rightPriceScale: { visible: false },
+  timeScale: { visible: false },
+  backend: "canvas2d",
+});
+chart.resize(width, height, devicePixelRatio);
+const empty_range = chart.price_scale("right").get_visible_range();
+const shade = chart.add_series("background_shade", {
+  low_color,
+  high_color,
+  low_value: 0,
+  high_value: 1000,
+});
+shade.set_data(line_data);
+chart.time_scale().fit_content();
+const shade_only_range = chart.price_scale("right").get_visible_range();
+const line = chart.add_series("line", { color: line_color });
+line.set_data(line_data);
+chart.time_scale().fit_content();
+
+const render = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+await render();
+const composed_range = chart.price_scale("right").get_visible_range();
+shade.apply_options({ visible: false });
+await render();
+const line_only_range = chart.price_scale("right").get_visible_range();
+shade.apply_options({ visible: true });
+const set_range = async (from, to) => {
+  chart.time_scale().set_visible_logical_range({ from, to });
+  chart.render();
+  await render();
+};
+const resize = async (next_width, next_height) => {
+  const element = document.getElementById("subject");
+  element.style.width = `${next_width}px`;
+  element.style.height = `${next_height}px`;
+  chart.resize(next_width, next_height, devicePixelRatio);
+  chart.render();
+  await render();
+};
+const metrics = () => ({
+  values,
+  logical_range: chart.time_scale().get_visible_logical_range(),
+  pane: chart.panes()[0].get_geometry(),
+  coordinates: values.map((_, index) => chart.time_scale().logical_to_coordinate(index)),
+});
+
+await render();
+Object.assign(fixture, {
+  empty_range,
+  shade_only_range,
+  composed_range,
+  line_only_range,
+  series: { shade, line },
+  metrics,
+  set_range,
+  resize,
+});
+document.documentElement.dataset.ready = "true";
+</script>
+</body>
+</html>
