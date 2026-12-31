@@ -117,7 +117,7 @@ impl GpuiChartRenderer {
         let transform = Transform::new(viewport, scale);
         let plan = std::mem::take(&mut self.plan);
         let mut layers = VecDeque::new();
-        let mut masks = SmallVec::<[ContentMask<Pixels>; 4]>::new();
+        let mut masks = SmallVec::<ContentMask<Pixels>, 4>::new();
         let mut remaining = MAX_ITEMS;
         let mut i = 0;
         while i < plan.ops.len() && layers.len() < MAX_VIEWS && remaining >= MIN_ITEMS {
