@@ -82,10 +82,10 @@
   #replay_bar [data-icon="pause"], #replay_bar[data-phase="playing"] [data-icon="play"] { display: none; }
   #replay_bar[data-phase="playing"] [data-icon="pause"] { display: inline-grid; }
   #quick_actions { display: flex; gap: 2px; align-items: center; }
-  .icon-button, #quick_actions button, #tool_rail button { display: inline-grid; place-items: center; border: 1px solid transparent; background: transparent; color: var(--text-muted); transition: color 150ms, background-color 150ms, border-color 150ms; }
+  .icon-button, #quick_actions button, #tool_rail :is(button, .cursor-picker) { display: inline-grid; place-items: center; border: 1px solid transparent; background: transparent; color: var(--text-muted); transition: color 150ms, background-color 150ms, border-color 150ms; }
   .icon-button, #quick_actions button { flex-shrink: 0; width: 40px; height: 40px; padding: 0; border-radius: var(--radius-default); }
-  .icon-button:hover:not(:disabled), #quick_actions button:hover:not(:disabled), #tool_rail button:hover:not(:disabled) { color: var(--text-primary); background: var(--btn-secondary-bg); }
-  .icon-button:active:not(:disabled), #quick_actions button:active:not(:disabled), #tool_rail button:active:not(:disabled) { color: var(--text-primary); background: var(--btn-secondary-bg-hover); }
+  .icon-button:hover:not(:disabled), #quick_actions button:hover:not(:disabled), #tool_rail :is(button, .cursor-picker):hover:not(:disabled) { color: var(--text-primary); background: var(--btn-secondary-bg); }
+  .icon-button:active:not(:disabled), #quick_actions button:active:not(:disabled), #tool_rail :is(button, .cursor-picker):active:not(:disabled) { color: var(--text-primary); background: var(--btn-secondary-bg-hover); }
   .icon-button svg, #quick_actions svg, #tool_rail svg { width: 20px; height: 20px; }
   /* The header tools lay out inline on wide screens and collapse into the More menu on compact ones. */
   #header_tools { display: contents; }
@@ -113,10 +113,18 @@
   [data-demo-mode="general"] #status,
   [data-demo-mode="general"] #inspector_toggle,
   [data-demo-mode="general"] #more_toggle { display: none; }
-  #tool_rail { z-index: 12; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 8px; background: var(--surface); border-right: 1px solid var(--border-default); }
-  #tool_rail button { width: 60px; min-height: 56px; gap: 4px; padding: 8px 2px; border-radius: var(--radius-default); font-size: 10px; font-weight: 500; }
+  #tool_rail { z-index: 12; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 8px; background: var(--surface); border-right: 1px solid var(--border-default); }
+  #tool_rail :is(button, .cursor-picker) { width: 60px; max-width: 100%; min-height: 56px; gap: 4px; padding: 8px 2px; border-radius: var(--radius-default); font-size: 10px; font-weight: 500; }
   #tool_rail button[aria-current="true"] { color: var(--text-primary); background: color-mix(in srgb, var(--primary) 16%, var(--surface)); border-color: var(--primary); }
   #tool_rail .rail-spacer { flex: 1; }
+  .cursor-picker { position: relative; }
+  .cursor-picker select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+  .cursor-picker:focus-within { outline: 1px solid var(--text-primary); outline-offset: -1px; }
+  .cursor-picker::after { content: ""; position: absolute; right: 10%; top: 34%; width: 4px; height: 4px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg); pointer-events: none; }
+  .cursor-picker svg > * { display: none; }
+  .cursor-picker:has([value="cross"]:checked) .cross,
+  .cursor-picker:has([value="dot"]:checked) .dot,
+  .cursor-picker:has([value="arrow"]:checked) .arrow { display: block; }
   #inspector { z-index: 11; display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; background: var(--surface); border-left: 1px solid var(--border-default); }
   #inspector[data-open="false"] { display: none; }
   #inspector_header { padding: 18px 20px 16px; border-bottom: 1px solid var(--border-default); }
@@ -225,7 +233,7 @@
     #header_tools #quick_actions { justify-content: space-between; }
     #workspace, #workspace[data-inspector-open="false"] { grid-template-columns: 64px minmax(0, 1fr); }
     #tool_rail { padding: 8px 4px; }
-    #tool_rail button { width: 56px; }
+    #tool_rail :is(button, .cursor-picker) { width: 56px; }
     .icon-button, #quick_actions button { width: 44px; height: 44px; }
     #inspector, #inspector[data-open="false"] { display: grid; position: fixed; top: var(--demo-header-height, 60px); right: 0; bottom: 0; width: min(360px, calc(100vw - 64px)); transform: translateX(100%); transition: transform 160ms ease-out; }
     #inspector[data-open="true"] { transform: translateX(0); }
@@ -255,8 +263,8 @@
     #chart_wrap { grid-column: 1; grid-row: 1; }
     #tool_rail { grid-column: 1; grid-row: 2; flex-direction: row; gap: 0; height: var(--demo-rail-height); padding: 4px 4px env(safe-area-inset-bottom); border-right: 0; border-top: 1px solid var(--border-default); }
     #tool_rail .rail-spacer { display: none; }
-    #tool_rail button { flex: 1 1 0; width: auto; min-width: 0; min-height: 52px; padding: 6px 0; }
-    #tool_rail button > span:not([data-icon]) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #tool_rail :is(button, .cursor-picker) { flex: 1 1 0; width: auto; min-width: 0; min-height: 52px; padding: 6px 0; }
+    #tool_rail :is(button, .cursor-picker) > span:not([data-icon]) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #inspector, #inspector[data-open="false"] { top: auto; left: 0; right: 0; bottom: var(--demo-rail-height); width: auto; height: min(64vh, calc(100% - var(--demo-header-height, 52px) - var(--demo-rail-height))); border-left: 0; border-top: 1px solid var(--surface-subtle-border); border-radius: var(--radius-default) var(--radius-default) 0 0; transform: translateY(calc(100% + var(--demo-rail-height))); }
     #inspector[data-open="true"] { transform: translateY(0); }
     #mobile_backdrop { inset: var(--demo-header-height, 52px) 0 var(--demo-rail-height) 0; }
@@ -267,14 +275,14 @@
   /* The narrowest phones keep the title for assistive tech only and tighten the bar labels. */
   @media (max-width: 359px) {
     html:not([data-demo-mode="general"]) .mobile-heading { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-    #tool_rail button { font-size: 9px; }
+    #tool_rail :is(button, .cursor-picker) { font-size: 9px; }
   }
   /* Phones in landscape: the side rail drops its labels so every panel fits the short height. */
   @media (max-height: 500px) and (pointer: coarse) {
     #app_bar { min-height: 52px; padding: 4px 10px; }
     #tool_rail { gap: 2px; padding: 4px; overflow-y: auto; }
-    #tool_rail button { min-height: 44px; padding: 4px 2px; }
-    #tool_rail button > span:not([data-icon]) { display: none; }
+    #tool_rail :is(button, .cursor-picker) { min-height: 44px; padding: 4px 2px; }
+    #tool_rail :is(button, .cursor-picker) > span:not([data-icon]) { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
     #inspector, #theme_toggle [data-theme-icon] { transition: none; }
@@ -413,6 +421,19 @@
 
   <div id="workspace" data-inspector-open="true" data-demo-mode="financial">
     <nav id="tool_rail" aria-label="Control panels">
+      <label class="cursor-picker" title="Cursor mode for the active chart">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round">
+          <path class="cross" d="M12 2v7m0 6v7M2 12h7m6 0h7"/>
+          <circle class="dot" cx="12" cy="12" r="4" fill="currentColor"/>
+          <path class="arrow" d="M4 3l16 10-7 1-3 7Z"/>
+        </svg>
+        <span>Cursor</span>
+        <select id="cross_cursor_style" aria-label="Cursor mode">
+          <option value="cross" selected>Crosshair</option>
+          <option value="dot">Dot</option>
+          <option value="arrow">Arrow</option>
+        </select>
+      </label>
       <button type="button" data-panel-target="indicators" aria-label="Indicators" title="Indicators: built-in studies and volume" aria-current="true"><span data-icon="analysis"></span></button>
       <button type="button" data-panel-target="drawings" aria-label="Drawings" title="Drawings: every drawing tool and its style"><span data-icon="draw"></span></button>
       <button type="button" data-panel-target="series" aria-label="Series" title="Series: chart type and series style"><span data-icon="candles"></span></button>
@@ -818,13 +839,6 @@
           <option value="1">magnet</option>
           <option value="3">magnet OHLC</option>
           <option value="2">hidden</option>
-        </select>
-      </label>
-      <label title="What a hovering mouse or pen shows over the pane">cursor
-        <select id="cross_cursor_style">
-          <option value="cross" selected>cross</option>
-          <option value="dot">dot</option>
-          <option value="arrow">arrow</option>
         </select>
       </label>
       <label><input type="checkbox" id="cross_vert_visible" checked> vertical line</label>
@@ -2377,7 +2391,11 @@ container.addEventListener("pointercancel", clear_transient_price_pan_selection)
 
 // Reflect the active chart in the toolbar: its series type selects the matching radio and
 // shows that type's style groups (called whenever the active cell changes).
+function sync_cursor_picker() {
+  document.getElementById("cross_cursor_style").value = active_chart().options().crosshair.cursorStyle;
+}
 function sync_active_toolbar() {
+  sync_cursor_picker();
   const catalog_series = active_chart() === chart ? window.__demo_catalogs?.series : null;
   const advanced_active = catalog_series?.active_id?.() !== null && catalog_series?.active_id?.() !== undefined;
   const current = advanced_active ? catalog_series.interaction_series() : active_series();
@@ -2858,7 +2876,7 @@ document.getElementById("cross_mode").addEventListener("change", (e) => {
   chart.apply_options({ crosshair: { mode: Number(e.target.value) } });
 });
 document.getElementById("cross_cursor_style").addEventListener("change", (e) => {
-  chart.apply_options({ crosshair: { cursorStyle: e.target.value } });
+  active_chart().apply_options({ crosshair: { cursorStyle: e.target.value } });
 });
 document.getElementById("cross_vert_visible").addEventListener("change", (e) => {
   chart.apply_options({ crosshair: { vertLine: { visible: e.target.checked } } });
@@ -3040,7 +3058,7 @@ function sync_chart_controls_from_engine() {
   document.getElementById("grid_color").value = hex(options.grid.vertLines.color, "#252525");
   document.getElementById("grid_style").value = String(options.grid.vertLines.style);
   document.getElementById("cross_mode").value = String(options.crosshair.mode);
-  document.getElementById("cross_cursor_style").value = options.crosshair.cursorStyle;
+  sync_cursor_picker();
   document.getElementById("cross_vert_visible").checked = options.crosshair.vertLine.visible !== false;
   document.getElementById("cross_horz_visible").checked = options.crosshair.horzLine.visible !== false;
   document.getElementById("cross_color").value = hex(options.crosshair.vertLine.color, "#252525");

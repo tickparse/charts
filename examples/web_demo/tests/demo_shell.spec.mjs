@@ -762,3 +762,29 @@ for (const [backend, url] of [
     expect(await pulse()).toEqual({ option: false, animating: false });
   });
 }
+
+test("cursor mode stays on the tool rail across panels, split charts and phone layouts", async ({ page }) => {
+  await open_demo(page, "/?backend=canvas2d&forceFallbackAdapter=1");
+  const cursor = page.locator("#tool_rail").getByRole("combobox", { name: "Cursor mode" });
+  await expect(cursor).toBeInViewport();
+  await expect(cursor).toHaveValue("cross");
+  await cursor.selectOption("arrow");
+  await expect(page.locator(".cursor-picker .arrow")).toBeVisible();
+  expect(await page.evaluate(() => window.__chart.options().crosshair.cursorStyle)).toBe("arrow");
+  await page.click('#tool_rail [data-panel-target="workspace"]');
+  await page.click("#split_h");
+  await page.waitForFunction(() => window.__grid.active_cell().chart !== window.__chart);
+  await cursor.selectOption("dot");
+  await expect(page.locator(".cursor-picker .dot")).toBeVisible();
+  expect(await page.evaluate(() => window.__grid.cells().map(c => c.chart.options().crosshair.cursorStyle)))
+    .toEqual(["arrow", "dot"]);
+  await page.locator("#chart_container").click({ position: { x: 50, y: 50 } });
+  await expect(cursor).toHaveValue("arrow");
+  await page.setViewportSize({ width: 375, height: 740 });
+  await expect(page.locator("#inspector")).toHaveAttribute("data-open", "false");
+  await expect(cursor).toBeInViewport();
+  await cursor.selectOption("cross");
+  await expect(page.locator(".cursor-picker .cross")).toBeVisible();
+  expect(await page.evaluate(() => window.__chart.options().crosshair.cursorStyle)).toBe("cross");
+  expect(await page.locator("#tool_rail").evaluate(rail => rail.scrollWidth <= rail.clientWidth)).toBe(true);
+});

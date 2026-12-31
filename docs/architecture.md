@@ -1964,7 +1964,8 @@ inspector visibility, and responsive shell layout belong to these example hosts.
 native scroll and keyboard-focus facilities; the browser uses semantic headings, labeled controls,
 and a dismissible compact inspector. The browser inspector shows one panel at a time (Indicators,
 Drawings, Series, Lab, Workspace, Appearance), selected from the tool rail or the `?panel=` URL
-parameter; drawing tools are grouped by category inside the Drawings panel. The browser demo's
+parameter. The first tool rail control switches the active chart cursor without opening a panel.
+Drawing tools are grouped by category inside the Drawings panel. The browser demo's
 optional Live mode (header toggle or `?live=1`, never under runtime fixtures) runs a simulated
 market in a Web Worker and applies its batches once per animation frame through the public API
 only: trade-stream updates, bar and volume updates, and bid/ask. Demo comparison
