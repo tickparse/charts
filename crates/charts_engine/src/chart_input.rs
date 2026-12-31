@@ -154,10 +154,10 @@ pub enum ChartCursor {
 }
 
 impl ChartCursor {
-    /// Map an engine hit-test cursor name to its typed form.
-    fn from_hit_name(name: &str, arrow: bool) -> Self {
+    /// Arrow mode keeps the arrow over drawing bodies and handles until a press.
+    fn drawing_hover(name: &str, arrow: bool) -> Self {
         if arrow {
-            return Self::Pointer;
+            return Self::Default;
         }
         match name {
             "text" => Self::Text,
@@ -4131,7 +4131,7 @@ impl ChartEngine {
         }
         // Keep hit and gesture priority intact. Only object interactions get the hand.
         match cursor {
-            // Drawing handles already resolve to the hand, leaving these for the axes.
+            // Passive drawing handles already resolve to the arrow, leaving these for the axes.
             ChartCursor::ResizeHorizontal | ChartCursor::ResizeVertical => cursor,
             ChartCursor::Pointer
             | ChartCursor::HostPrimitive
@@ -4233,7 +4233,7 @@ impl ChartEngine {
             return ChartCursor::VerticalGrabbing;
         }
         if let Some(hit) = self.selected_drawing_anchor_at(x, y) {
-            return ChartCursor::from_hit_name(hit.cursor, arrow);
+            return ChartCursor::drawing_hover(hit.cursor, arrow);
         }
         if let Some(cursor) = self.trading_cursor_at(x, y) {
             return match cursor {
@@ -4254,7 +4254,11 @@ impl ChartEngine {
             return ChartCursor::HostPrimitive;
         }
         if let Some((_, name)) = self.drawing_hover_at(x, y) {
-            return ChartCursor::from_hit_name(name, arrow);
+            // A locked drawing accepts a press without starting a DrawingDrag.
+            if arrow && self.input.press.is_some() {
+                return ChartCursor::Pointer;
+            }
+            return ChartCursor::drawing_hover(name, arrow);
         }
         if self.general_brush_input_active_at(y) {
             return ChartCursor::Crosshair;
@@ -5615,6 +5619,11 @@ mod tests {
         click(&mut chart, 300.0, 220.0);
         let id = chart.drawings()[0].id;
         assert!(chart.set_drawing_locked(id, true));
+        set_cursor_style(&mut chart, "arrow");
+        chart.input_pointer_down(at(165.0, 145.0), 1);
+        assert_eq!(chart.input_cursor(), ChartCursor::Pointer);
+        chart.input_pointer_up(at(165.0, 145.0));
+        assert_eq!(chart.input_cursor(), ChartCursor::Default);
         let before = chart.drawing(id).unwrap().points.clone();
         drag(&mut chart, (210.0, 170.0), (250.0, 120.0));
         assert_eq!(chart.drawing(id).unwrap().points, before);

@@ -522,10 +522,15 @@ test("click selects with anchor handles and part cursors; empty click deselects"
   await page.mouse.move(anchor.x, anchor.y);
   expect(await overlay_cursor(page)).toBe("pointer");
   await page.evaluate(() => window.__chart.apply_options({ crosshair: { cursorStyle: "arrow" } }));
+  expect(await overlay_cursor(page)).toBe("default");
   await page.mouse.move(body.x, body.y);
+  expect(await overlay_cursor(page)).toBe("default");
   await page.mouse.down();
   expect(await overlay_cursor(page)).toBe("pointer");
+  await page.mouse.move(body.x + 16, body.y + 12);
+  expect(await overlay_cursor(page)).toBe("pointer");
   await page.mouse.up();
+  expect(await overlay_cursor(page)).toBe("default");
   await page.mouse.move(empty.x, empty.y);
   expect(await overlay_cursor(page)).toBe("default");
 
