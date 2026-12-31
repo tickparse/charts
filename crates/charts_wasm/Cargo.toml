@@ -49,7 +49,7 @@ web-sys = { version = "0.3", features = [
     "ResizeObserverBoxOptions",
     "console",
 ] }
-wgpu = { version = "30", default-features = false, features = ["webgpu", "wgsl"] }
+wgpu = { version = "31", default-features = false, features = ["webgpu", "wgsl"] }
 console_error_panic_hook = "0.1"
 
 # Native tests exercise the pure modules without the browser runtime.
@@ -60,7 +60,7 @@ charts_core = { path = "../charts_core" }
 charts_engine = { path = "../charts_engine" }
 charts_render = { path = "../charts_render" }
 charts_render_wgpu = { path = "../charts_render_wgpu" }
-wgpu = { version = "30", default-features = false }
+wgpu = { version = "31", default-features = false }
 
 [lints]
 workspace = true

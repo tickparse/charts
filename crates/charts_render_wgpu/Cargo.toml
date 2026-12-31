@@ -10,7 +10,7 @@ description = "WebGPU backend for charts_render draw lists (pipelines, glyph atl
 
 [dependencies]
 charts_render = { path = "../charts_render" }
-wgpu = { version = "30", default-features = false, features = ["webgpu", "wgsl"] }
+wgpu = { version = "31", default-features = false, features = ["webgpu", "wgsl"] }
 bytemuck = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
