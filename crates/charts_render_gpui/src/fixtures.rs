@@ -713,6 +713,31 @@ pub fn scaled_colored_image(dpr: f32) -> Fixture {
     }
 }
 
+/// Opaque red beside transparent blue: filtering straight alpha tints the scaled edge purple.
+pub fn transparent_texel_image(dpr: f32) -> Fixture {
+    let (width, height) = dims(dpr);
+    Fixture {
+        name: "transparent_texel_image",
+        attribution: "premultiplied filtering of transparent texels",
+        prims: vec![Prim::Image {
+            image: RasterImage {
+                key: 0x00c0_10a3,
+                width: 2,
+                height: 1,
+                pixels: Arc::from([255, 0, 0, 255, 0, 0, 255, 0]),
+            },
+            source: [0.0, 0.0, 2.0, 1.0],
+            rect: [40.0 * dpr, 40.0 * dpr, 20.0 * dpr, 20.0 * dpr],
+            opacity: 1.0,
+            sampling: ImageSampling::Linear,
+        }],
+        points: Vec::new(),
+        width,
+        height,
+        background: BG,
+    }
+}
+
 /// Magnified nearest-sampled sub-image: hard texel edges and no texel outside the source.
 pub fn nearest_image_cells(dpr: f32) -> Fixture {
     let (width, height) = dims(dpr);
@@ -761,6 +786,7 @@ pub fn all(dpr: f32) -> Vec<Fixture> {
         crosshair_action(dpr),
         colored_image(dpr),
         scaled_colored_image(dpr),
+        transparent_texel_image(dpr),
         nearest_image_cells(dpr),
     ]
 }

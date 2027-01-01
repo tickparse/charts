@@ -934,7 +934,8 @@ fn paint_rotated_text(
     );
     // GPUI's `SvgRenderer` resolves fonts through the application's `TextSystem`, which recognizes
     // `.SystemUIFont` (not CSS `system-ui`). Normalizing the family list here keeps rotated SVG
-    // labels on the exact same font face and fallback chain as `paint_text`.
+    // labels on the same font face and fallback chain as `paint_text`. On macOS, SVG text skips
+    // fallback faces without readable outlines (recent PingFang), so CJK glyphs may differ.
     let family = svg_font_family(&run.family);
     let value = escape_svg_text(&run.text);
     let style = if run.italic { "italic" } else { "normal" };

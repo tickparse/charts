@@ -432,6 +432,25 @@ impl Harness {
             "scaled-image gate: PASS (max channel delta {})",
             scaled.max_delta
         );
+        let fringe = self
+            .results
+            .iter()
+            .find(|row| row.name == "transparent_texel_image")
+            .expect("transparent texel parity fixture");
+        assert!(
+            fringe.note.is_empty(),
+            "transparent texel capture failed: {}",
+            fringe.note
+        );
+        assert!(
+            fringe.max_delta <= 1,
+            "transparent texels bleed color into the scaled edge: {}",
+            fringe.max_delta
+        );
+        println!(
+            "transparent-texel gate: PASS (max channel delta {})",
+            fringe.max_delta
+        );
         let joins = self
             .results
             .iter()
