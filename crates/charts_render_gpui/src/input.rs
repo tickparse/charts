@@ -139,10 +139,19 @@ impl GpuiChartInput {
         true
     }
 
-    /// Primary-button release, including a release outside the chart.
-    pub fn mouse_up(&self, engine: &mut ChartEngine, event: &MouseUpEvent) {
+    /// Primary-button release, including a release outside the chart. A click on the attribution
+    /// logo opens its link.
+    pub fn mouse_up(&self, engine: &mut ChartEngine, event: &MouseUpEvent, cx: &mut App) {
+        if let Some(url) = self.release(engine, event) {
+            cx.open_url(url);
+        }
+    }
+
+    /// [`Self::mouse_up`] without the platform effect: returns the URL to open.
+    fn release(&self, engine: &mut ChartEngine, event: &MouseUpEvent) -> Option<&'static str> {
         let input = self.pointer(engine, event.position, &event.modifiers);
         engine.input_pointer_up(input);
+        engine.take_attribution_open_request()
     }
 
     /// Secondary-button press: queues an engine context-menu request.
@@ -703,7 +712,7 @@ mod wheel_tests {
                 ..MouseDownEvent::default()
             },
         );
-        adapter.mouse_up(
+        adapter.release(
             &mut chart,
             &MouseUpEvent {
                 position: at(250.0),
@@ -736,7 +745,7 @@ mod wheel_tests {
                 ..MouseMoveEvent::default()
             },
         );
-        adapter.mouse_up(
+        adapter.release(
             &mut chart,
             &MouseUpEvent {
                 position: at(310.0),
@@ -755,7 +764,7 @@ mod wheel_tests {
                 ..MouseDownEvent::default()
             },
         );
-        adapter.mouse_up(
+        adapter.release(
             &mut chart,
             &MouseUpEvent {
                 position: at(300.0),
@@ -798,7 +807,7 @@ mod wheel_tests {
             if cancel {
                 assert!(input.window_activation_changed(&mut chart, false));
             } else {
-                input.mouse_up(
+                input.release(
                     &mut chart,
                     &MouseUpEvent {
                         position: point(px(700.), px(150.)),
@@ -809,6 +818,33 @@ mod wheel_tests {
             }
             assert_ne!(chart.input_cursor(), ChartCursor::Grabbing);
         }
+    }
+
+    #[test]
+    fn a_click_on_the_attribution_logo_returns_its_link() {
+        let mut chart = ChartEngine::new(640.0, 360.0, 1.0);
+        chart.recompute_layout_with_measure(true, |_, _| 48.0, |_, _| 48.0);
+        let axis = chart.build_axis_frame(100.0, |_, _| 48.0, |_, _| 48.0);
+        let mark = axis.attribution.expect("the logo is on by default");
+        let position = point(px(mark.x as f32 + 10.0), px(mark.y as f32 + 10.0));
+        let adapter = GpuiChartInput::default();
+        adapter.mouse_down(
+            &mut chart,
+            &MouseDownEvent {
+                position,
+                click_count: 1,
+                ..MouseDownEvent::default()
+            },
+        );
+        let url = adapter.release(
+            &mut chart,
+            &MouseUpEvent {
+                position,
+                click_count: 1,
+                ..MouseUpEvent::default()
+            },
+        );
+        assert_eq!(url, Some("https://tickparse.com/"));
     }
 
     #[test]

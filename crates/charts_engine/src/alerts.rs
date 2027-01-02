@@ -178,6 +178,7 @@ pub(crate) struct AlertState {
     remove_requests: VecDeque<AlertRemoveRequest>,
     next_request_sequence: u32,
     pub(crate) create_icon: Option<RasterImage>,
+    pub(crate) badge_icons: std::cell::RefCell<Vec<RasterImage>>,
     pub(crate) hovered: Option<AlertHit>,
     pub(crate) pressed: Option<AlertHit>,
     pub(crate) selected: Option<AlertId>,
@@ -192,6 +193,7 @@ impl Default for AlertState {
             remove_requests: VecDeque::new(),
             next_request_sequence: 0,
             create_icon: None,
+            badge_icons: Default::default(),
             hovered: None,
             pressed: None,
             selected: None,
@@ -596,13 +598,17 @@ mod tests {
                 .iter()
                 .any(|primitive| matches!(primitive, Prim::HLine { .. }))
         );
-        // The line is named by an attached bell badge — drawn geometry, not a glyph — so the
-        // axis tag itself carries nothing but the price, like every other tag.
+        // The line is named by an attached icon badge, so the axis tag itself carries nothing but
+        // the price, like every other tag.
         let color = chart.alert_color(AlertLineStatus::Active);
         assert!(actionable.iter().any(|primitive| matches!(
             primitive,
             Prim::RoundRect { fill, radii, .. }
                 if *fill == color && radii[0] > 0.0 && radii[1] == 0.0
+        )));
+        assert!(actionable.iter().any(|primitive| matches!(
+            primitive,
+            Prim::Image { image, rect, .. } if rect[2] == image.width as f32
         )));
         assert!(
             actionable
@@ -907,9 +913,19 @@ mod tests {
                 })
             })
             .expect("remove button hit rect on hovered alert pill");
-        assert!(
-            remove_x > chart.pane_w * 0.5,
-            "right-scale alert chip must anchor on the right side of the pane"
+        // The container starts in the same column as order and position containers.
+        let marker_start = chart.trading_marker_start();
+        assert_eq!(
+            chart
+                .alert_hit_at(marker_start + 1.0, y)
+                .map(|hit| hit.part),
+            Some(AlertHitPart::Pill)
+        );
+        assert_ne!(
+            chart
+                .alert_hit_at(marker_start - 1.0, y)
+                .map(|hit| hit.part),
+            Some(AlertHitPart::Pill)
         );
 
         // Moving onto the remove button shows pointer cursor.
@@ -921,6 +937,19 @@ mod tests {
         };
         chart.input_pointer_move(on_remove, false);
         assert_eq!(chart.input_cursor(), crate::ChartCursor::Pointer);
+
+        // Square container and close cell on the secondary surface, with the destructive
+        // button's 20% hover fill.
+        let surface = Color::parse_css(charts_core::style::DARK_SURFACE_SECONDARY_CSS).unwrap();
+        let (r, g, b) = charts_core::style::DARK_DANGER_RGB;
+        let hover_fill = Color::rgba(r, g, b, 51).composite_over(surface);
+        let frame = chart.build_frame();
+        for expected in [surface, hover_fill] {
+            assert!(frame.panes[0].main.iter().any(|prim| {
+                matches!(prim, Prim::RoundRect { fill, radii, .. }
+                    if *fill == expected && *radii == [0.0; 4])
+            }));
+        }
 
         // Clicking the remove button removes the alert immediately and queues a remove request.
         chart.input_pointer_down(on_remove, 1);
@@ -971,7 +1000,8 @@ mod tests {
             })
         );
 
-        // Find the remove button center and tap 16px vertically offset (inside 44px touch target).
+        // Well after the first tap, so the two do not read as a double tap. Tap 16px off the
+        // remove button vertically (inside the 44px touch target).
         let remove_x = (16..380)
             .map(|px| px as f64)
             .find(|&px| {
@@ -980,14 +1010,14 @@ mod tests {
                 })
             })
             .expect("remove button on selected alert pill");
-        chart.input_pointer_down(touch(2, remove_x, y + 16.0, 200.0), 1);
-        chart.input_pointer_up(touch(2, remove_x, y + 16.0, 220.0));
+        chart.input_pointer_down(touch(2, remove_x, y + 16.0, 1_000.0), 1);
+        chart.input_pointer_up(touch(2, remove_x, y + 16.0, 1_020.0));
         assert!(chart.alert_snapshot().lines.is_empty());
         assert_eq!(chart.take_alert_remove_requests().len(), 1);
     }
 
     #[test]
-    fn left_scale_alert_places_bell_badge_on_left_edge() {
+    fn left_scale_alert_places_icon_badge_on_left_edge() {
         let mut chart = chart_with_market();
         chart
             .options

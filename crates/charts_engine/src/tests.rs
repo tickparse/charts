@@ -14242,3 +14242,23 @@ fn a_failed_study_import_never_leaves_the_restore_pane_cursor_set() {
     );
     assert_eq!(pane_topology(&chart), before);
 }
+
+#[test]
+fn the_watermark_paints_beneath_the_series_and_not_in_the_top_layer() {
+    let mut chart = ChartEngine::new(640.0, 360.0, 1.0);
+    chart
+        .options
+        .apply_str(r##"{"watermark":{"visible":true,"text":"KEEP","color":"#abcdef"}}"##)
+        .unwrap();
+    let is_mark = |prim: &charts_render::draw_list::Prim| matches!(prim, charts_render::draw_list::Prim::Text { text, .. } if text == "KEEP");
+    let frame = chart.build_frame();
+    assert_eq!(
+        frame.panes[0].under.iter().filter(|p| is_mark(p)).count(),
+        1
+    );
+    assert!(!frame.panes[0].main.iter().any(is_mark));
+    let axis = chart.build_axis_frame(100.0, |_, _| 48.0, |_, _| 48.0);
+    let mut top = Vec::new();
+    chart.build_axis_primitives_into(&axis, &mut top);
+    assert!(!top.iter().any(is_mark));
+}

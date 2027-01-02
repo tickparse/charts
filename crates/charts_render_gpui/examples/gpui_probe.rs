@@ -1455,7 +1455,7 @@ impl Probe {
     }
 
     fn on_mouse_up(&mut self, event: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        self.input.mouse_up(&mut self.engine, event);
+        self.input.mouse_up(&mut self.engine, event, cx);
         self.after_input(cx);
     }
 

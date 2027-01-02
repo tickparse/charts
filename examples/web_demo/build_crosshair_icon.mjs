@@ -1,13 +1,16 @@
-// Rebuild the shared icon masks from the original SVG using the pinned browser rasterizer.
+// Rebuild the shared icon masks from the original SVGs using the pinned browser rasterizer.
 // Run from any directory: node examples/web_demo/build_crosshair_icon.mjs [--check]
 import { chromium } from "@playwright/test";
 import { readFileSync, writeFileSync } from "node:fs";
 
-const source = new URL("../../packages/charts/src/assets/icons/add.svg", import.meta.url);
-const target = new URL("../../crates/charts_render/src/crosshair_add.alpha", import.meta.url);
+// Each SVG paints its circles and paths the way its root declares: stroked, or filled even-odd.
+const icons = [["add", "crosshair_add"], ["alert", "alert_badge"]];
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage();
+  for (const [name, asset] of icons) {
+    const source = new URL(`../../packages/charts/src/assets/icons/${name}.svg`, import.meta.url);
+    const target = new URL(`../../crates/charts_render/src/${asset}.alpha`, import.meta.url);
   const masks = await page.evaluate((svg) => {
     const root = new DOMParser().parseFromString(svg, "image/svg+xml").documentElement;
     const paths = Array.from(root.querySelectorAll("path[d]"), (p) => new Path2D(p.getAttribute("d")));
@@ -23,10 +26,14 @@ try {
       // Software coverage is independent of the machine GPU and canvas MSAA settings.
       const ctx = canvas.getContext("2d", { alpha: true, willReadFrequently: true });
       ctx.scale(size / 24, size / 24);
-      ctx.strokeStyle = "#ffffff";
-      ctx.lineWidth = Number(root.getAttribute("stroke-width"));
+      ctx.strokeStyle = ctx.fillStyle = "#ffffff";
+      const stroked = root.hasAttribute("stroke");
+      if (stroked) ctx.lineWidth = Number(root.getAttribute("stroke-width"));
       ctx.lineCap = ctx.lineJoin = "round";
-      for (const path of paths) ctx.stroke(path);
+      for (const path of paths) {
+        if (stroked) ctx.stroke(path);
+        else ctx.fill(path, "evenodd");
+      }
       return Array.from(ctx.getImageData(0, 0, size, size).data).filter((_, i) => i % 4 === 3);
     });
   }, readFileSync(source, "utf8"));
@@ -45,11 +52,12 @@ try {
   offsets.writeUInt32LE(offsets.length + runs.length, 96 * 4);
   const bytes = Buffer.concat([offsets, Buffer.from(runs)]);
   if (process.argv.includes("--check")) {
-    if (!readFileSync(target).equals(bytes)) throw new Error("Crosshair icon masks differ from the pinned SVG rasterization");
+    if (!readFileSync(target).equals(bytes)) throw new Error(`${asset} masks differ from the pinned SVG rasterization`);
   } else {
     writeFileSync(target, bytes);
   }
-  console.log(`Crosshair icon: ${bytes.length} bytes for all 96 pixel sizes`);
+  console.log(`${asset}: ${bytes.length} bytes for all 96 pixel sizes`);
+  }
 } finally {
   await browser.close();
 }

@@ -5,10 +5,10 @@ use crate::{
     axis_metrics::{AXIS_FONT_SCALE, AxisMetrics},
 };
 use charts_core::style::{
-    DARK_ACTIVE_BG_RGB, DARK_BORDER_PRIMARY_RGB, DARK_DANGER_RGB, DARK_HOVER_BG_RGB,
-    DARK_PRIMARY_RGB, DARK_TEXT_PRIMARY_RGB, DEFAULT_TEXT_SECONDARY_RGB, DEFAULT_WARNING_RGB,
-    LIGHT_ACTIVE_BG_RGB, LIGHT_BORDER_PRIMARY_RGB, LIGHT_DANGER_RGB, LIGHT_HOVER_BG_RGB,
-    LIGHT_PRIMARY_RGB, LIGHT_TEXT_PRIMARY_RGB, RADIUS_DF,
+    DARK_BORDER_PRIMARY_RGB, DARK_DANGER_RGB, DARK_PRIMARY_RGB, DARK_SURFACE_SECONDARY_RGB,
+    DARK_TEXT_PRIMARY_RGB, DEFAULT_TEXT_SECONDARY_RGB, DEFAULT_WARNING_RGB,
+    LIGHT_BORDER_PRIMARY_RGB, LIGHT_DANGER_RGB, LIGHT_PRIMARY_RGB, LIGHT_SURFACE_SECONDARY_RGB,
+    LIGHT_TEXT_PRIMARY_RGB,
 };
 
 const ALERT_TRIGGERED: Color = Color::rgb(
@@ -354,16 +354,19 @@ impl ChartEngine {
 
         let pill_h = self.trading_control_height();
         let remove_w = self.trading_close_width();
-        let available_w = match line.price_scale {
-            AlertPriceScale::Left => {
-                let left = badge_size + ALERT_PILL_EDGE_GAP;
-                (self.pane_w - ALERT_PILL_OUTER_MARGIN - left).max(remove_w + 32.0)
-            }
+        // The container starts in the same column as order and position containers, and stays
+        // clear of the badge and endpoint dot on either edge.
+        let (pill_x, right) = match line.price_scale {
+            AlertPriceScale::Left => (
+                self.trading_marker_start()
+                    .max(badge_size + ALERT_PILL_EDGE_GAP),
+                self.pane_w - ALERT_PILL_OUTER_MARGIN,
+            ),
             AlertPriceScale::Right | AlertPriceScale::Overlay => {
-                let right = (badge_x - ALERT_PILL_EDGE_GAP).max(ALERT_PILL_OUTER_MARGIN);
-                (right - ALERT_PILL_OUTER_MARGIN).max(remove_w + 32.0)
+                (self.trading_marker_start(), badge_x - ALERT_PILL_EDGE_GAP)
             }
         };
+        let available_w = (right - pill_x).max(remove_w + 32.0);
         let max_text_w = (available_w - remove_w - ALERT_PILL_PAD_X * 2.0)
             .clamp(24.0, ALERT_PILL_MAX_TEXT_WIDTH);
         let title = self.alert_line_title(line);
@@ -380,14 +383,6 @@ impl ChartEngine {
             .min(max_text_w);
         let text_cell_w = (text_w + ALERT_PILL_PAD_X * 2.0).ceil();
         let pill_w = (text_cell_w + remove_w).min(available_w);
-        let pill_x = match line.price_scale {
-            AlertPriceScale::Left => (badge_size + ALERT_PILL_EDGE_GAP)
-                .min((self.pane_w - pill_w - ALERT_PILL_OUTER_MARGIN).max(ALERT_PILL_OUTER_MARGIN)),
-            AlertPriceScale::Right | AlertPriceScale::Overlay => {
-                let right = (badge_x - ALERT_PILL_EDGE_GAP).max(ALERT_PILL_OUTER_MARGIN);
-                (right - pill_w).max(ALERT_PILL_OUTER_MARGIN)
-            }
-        };
         let pill_y = y - pill_h / 2.0;
         let remove_x = pill_x + pill_w - remove_w;
 
@@ -571,9 +566,9 @@ impl ChartEngine {
         });
     }
 
-    /// Renders the alert hover/selection pill on the chart surface with a crisp 1px border,
-    /// `trading_control_rect` optical vertical text centering, a 1px vertical divider, and the
-    /// exact trading close icon (`push_trading_close_icon`).
+    /// Renders the alert hover/selection container on `--surface-subtle` with a 1px border,
+    /// square like the order and position containers. Its close cell hovers and presses like
+    /// `.btn-destructive`.
     fn push_alert_pill(
         &self,
         out: &mut Vec<Prim>,
@@ -584,7 +579,12 @@ impl ChartEngine {
         vpr: f64,
     ) {
         let light = self.surface_theme() == crate::ChartTheme::Light;
-        let surface = self.trading_chip_background();
+        let surface_rgb = if light {
+            LIGHT_SURFACE_SECONDARY_RGB
+        } else {
+            DARK_SURFACE_SECONDARY_RGB
+        };
+        let surface = Color::rgb(surface_rgb.0, surface_rgb.1, surface_rgb.2);
         let border_color = if light {
             Color::rgb(
                 LIGHT_BORDER_PRIMARY_RGB.0,
@@ -618,48 +618,34 @@ impl ChartEngine {
         } else {
             Color::rgb(DARK_DANGER_RGB.0, DARK_DANGER_RGB.1, DARK_DANGER_RGB.2)
         };
-        let hover_bg = if light {
-            Color::rgb(
-                LIGHT_HOVER_BG_RGB.0,
-                LIGHT_HOVER_BG_RGB.1,
-                LIGHT_HOVER_BG_RGB.2,
-            )
+        // `--btn-destructive-fg`, and its 20% and 26% fills over the container.
+        let (ink_share, ink_base) = if light {
+            (178, Color::rgb(0, 0, 0))
         } else {
-            Color::rgb(
-                DARK_HOVER_BG_RGB.0,
-                DARK_HOVER_BG_RGB.1,
-                DARK_HOVER_BG_RGB.2,
-            )
+            (204, Color::rgb(255, 255, 255))
         };
-        let active_bg = if light {
-            Color::rgb(
-                LIGHT_ACTIVE_BG_RGB.0,
-                LIGHT_ACTIVE_BG_RGB.1,
-                LIGHT_ACTIVE_BG_RGB.2,
-            )
-        } else {
-            Color::rgb(
-                DARK_ACTIVE_BG_RGB.0,
-                DARK_ACTIVE_BG_RGB.1,
-                DARK_ACTIVE_BG_RGB.2,
-            )
+        let tint = |alpha: u8, base: Color| {
+            Color::rgba(danger_color.r(), danger_color.g(), danger_color.b(), alpha)
+                .composite_over(base)
         };
+        let destructive_ink = tint(ink_share, ink_base);
+        let hover_bg = tint(51, surface);
+        let active_bg = tint(66, surface);
 
         let ([marker_left, top, marker_right, bottom], text_y) =
             self.trading_control_rect(layout.pill_x, layout.pill_w, layout.y, hpr, vpr);
         let height_px = (bottom - top).max(1.0);
-        let radius = (RADIUS_DF * hpr.min(vpr)).min(height_px / 2.0) as f32;
         let border = Self::trading_border_width(vpr);
         let center_y = (top + bottom) / 2.0;
         let close_left = (layout.remove_x * hpr).round();
 
-        // Outer pill on the chart surface with a crisp 1px theme border.
+        // Outer container with a 1px theme border.
         out.push(Prim::RoundRect {
             x: marker_left as f32,
             y: top as f32,
             w: (marker_right - marker_left) as f32,
             h: height_px as f32,
-            radii: [radius; 4],
+            radii: [0.0; 4],
             fill: surface,
             border_width: border as f32,
             border_color,
@@ -677,13 +663,12 @@ impl ChartEngine {
             .is_some_and(|hit| hit.id == line.id && hit.part == AlertHitPart::RemoveButton);
         if remove_pressed || remove_hovered {
             let fill = if remove_pressed { active_bg } else { hover_bg };
-            let inner = (radius - border as f32).max(0.0);
             out.push(Prim::RoundRect {
                 x: (close_left + border) as f32,
                 y: (top + border) as f32,
                 w: (marker_right - close_left - 2.0 * border).max(1.0) as f32,
                 h: (height_px - 2.0 * border).max(1.0) as f32,
-                radii: [0.0, inner, inner, 0.0],
+                radii: [0.0; 4],
                 fill,
                 border_width: 0.0,
                 border_color: fill,
@@ -717,7 +702,7 @@ impl ChartEngine {
 
         // Exact trading close icon (`push_trading_close_icon`) centered in the right cell.
         let icon_color = if remove_pressed || remove_hovered {
-            danger_color
+            destructive_ink
         } else {
             text_color
         };
@@ -732,7 +717,7 @@ impl ChartEngine {
     }
 
     /// The badge that names the line: a square chip attached to the pane-facing edge of the
-    /// alert's price tag, carrying a bell. It mirrors the crosshair's create chip — rounded on
+    /// alert's price tag, carrying the alert icon. It mirrors the crosshair's create chip — rounded on
     /// its outer edge, square against the price tag — so the pair reads as one attached control
     /// and the price tag itself is free to show nothing but the price, like every other tag.
     #[allow(clippy::too_many_arguments)]
@@ -762,68 +747,35 @@ impl ChartEngine {
             border_width: 0.0,
             border_color: color,
         });
-        self.push_alert_bell(
-            out,
-            left + size / 2.0,
-            y,
-            size * 0.52,
-            color.contrast_text_over(self.chart_surface_color()),
-            hpr,
-            vpr,
-        );
+        // Whole device pixels on both axes, so the mask is sampled one to one.
+        let side = ((size * 0.75 * vpr).round() as u32)
+            .clamp(1, charts_render::crosshair_icon::MAX_ICON_SIZE);
+        let ink = color.contrast_text_over(self.chart_surface_color());
+        let half = f64::from(side) / 2.0;
+        let image = self.alert_badge_icon(side, [ink.r(), ink.g(), ink.b()]);
+        out.push(Prim::Image {
+            source: image.full_source(),
+            rect: [
+                ((left + size / 2.0) * hpr - half).round() as f32,
+                (y * vpr - half).round() as f32,
+                side as f32,
+                side as f32,
+            ],
+            image,
+            opacity: 1.0,
+            sampling: charts_render::draw_list::ImageSampling::Nearest,
+        });
     }
 
-    /// A bell built from prims rather than a glyph: the badge has to read as an alert in every
-    /// embedding, and the host's `font_family` is not guaranteed to carry a bell character.
-    #[allow(clippy::too_many_arguments)] // center/size/color/scale map 1:1 onto the drawn glyph
-    fn push_alert_bell(
-        &self,
-        out: &mut Vec<Prim>,
-        center_x: f64,
-        center_y: f64,
-        size: f64,
-        color: Color,
-        hpr: f64,
-        vpr: f64,
-    ) {
-        let width = size * 0.68;
-        let body_h = size * 0.72;
-        let top = center_y - size / 2.0;
-        // Dome-topped body: a rounded rect whose top radii are half its width.
-        out.push(Prim::RoundRect {
-            x: ((center_x - width / 2.0) * hpr) as f32,
-            y: (top * vpr) as f32,
-            w: (width * hpr) as f32,
-            h: (body_h * vpr) as f32,
-            radii: [
-                (width / 2.0 * hpr) as f32,
-                (width / 2.0 * hpr) as f32,
-                0.0,
-                0.0,
-            ],
-            fill: color,
-            border_width: 0.0,
-            border_color: color,
-        });
-        // Rim, wider than the body, then the clapper below it.
-        let rim_w = size * 0.94;
-        let rim_h = (size * 0.15).max(1.0);
-        out.push(Prim::Rect {
-            rect: IRect {
-                x: ((center_x - rim_w / 2.0) * hpr).round() as i32,
-                y: ((top + body_h) * vpr).round() as i32,
-                w: (rim_w * hpr).round() as i32,
-                h: (rim_h * vpr).round().max(1.0) as i32,
-            },
-            color,
-        });
-        out.push(Prim::Circle {
-            cx: (center_x * hpr) as f32,
-            cy: ((top + body_h + rim_h + size * 0.1) * vpr) as f32,
-            radius: (size * 0.13).max(1.0) as f32 * vpr as f32,
-            fill: color,
-            stroke_width: 0.0,
-            stroke: color,
-        });
+    /// The retained badge glyph. Only the current size is kept, one image per ink.
+    fn alert_badge_icon(&self, side: u32, ink: [u8; 3]) -> charts_render::draw_list::RasterImage {
+        let mut icons = self.alert_state.badge_icons.borrow_mut();
+        icons.retain(|icon| icon.width == side);
+        if let Some(icon) = icons.iter().find(|icon| icon.pixels[..3] == ink) {
+            return icon.clone();
+        }
+        let icon = charts_render::crosshair_icon::alert_icon(side, ink);
+        icons.push(icon.clone());
+        icon
     }
 }

@@ -567,6 +567,58 @@ impl ChartEngine {
         }
     }
 
+    /// The `watermark` option's text, painted beneath the series. It is placed against the whole
+    /// plot area, so every pane it overlaps emits it and that pane's scissor keeps its own slice.
+    pub(super) fn build_watermark_frame(
+        &self,
+        pane_index: usize,
+        hpr: f64,
+        vpr: f64,
+        out: &mut Vec<Prim>,
+    ) {
+        let watermark = &self.options.get().watermark;
+        let Some(pane) = self.panes.get(pane_index) else {
+            return;
+        };
+        if !watermark.visible || watermark.text.is_empty() {
+            return;
+        }
+        let half = watermark.font_size / 2.0;
+        let y = match watermark.vert_align.as_str() {
+            "top" => half,
+            "bottom" => self.pane_h - half,
+            _ => self.pane_h / 2.0,
+        };
+        if y + half <= pane.top || y - half >= pane.top + pane.height {
+            return;
+        }
+        let (x, align) = match watermark.horz_align.as_str() {
+            "left" => (0.0, TextAlign::Left),
+            "right" => (self.pane_w, TextAlign::Right),
+            _ => (self.pane_w / 2.0, TextAlign::Center),
+        };
+        let default_text = charts_core::style::DEFAULT_AXIS_TEXT_RGB;
+        out.push(Prim::Text {
+            x: (x * hpr) as f32,
+            y: (y * vpr) as f32,
+            text: watermark.text.clone(),
+            color: Color::parse_css(&watermark.color).unwrap_or(Color::rgb(
+                default_text.0,
+                default_text.1,
+                default_text.2,
+            )),
+            size: (watermark.font_size * vpr) as f32,
+            family: watermark.font_family.clone(),
+            align,
+            weight: if watermark.font_style.contains("bold") {
+                700
+            } else {
+                400
+            },
+            italic: watermark.font_style.contains("italic"),
+        });
+    }
+
     /// Official image-watermark placement: center the source aspect ratio in the plot area after
     /// padding and optional maximum dimensions. The image is the attached series' bottom view.
     pub(super) fn build_native_image_watermark_frame(

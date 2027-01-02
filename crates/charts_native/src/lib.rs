@@ -925,7 +925,7 @@ pub struct PreparedChartImage {
     pixel_ratio: f32,
     background: Color,
     panes: Vec<PreparedPane>,
-    /// The engine's unscissored axis/top layer: scales, tags, separators, and watermark.
+    /// The engine's unscissored axis/top layer: scales, tags, separators.
     axis: Vec<Prim>,
 }
 
@@ -1262,6 +1262,8 @@ mod tests {
     /// Paints the chart the way a live native host does: one prepared financial frame with
     /// native axis measurement at `dpr`, then the panes beneath the axis/top layer.
     fn render_live_host(chart: &mut ChartEngine, dpr: f64) -> TinySkiaCanvas {
+        // Exports omit the attribution logo, so the live frame they are compared with does too.
+        chart.set_attribution_drawn_by_host();
         install_native_text_measure(chart);
         let family = chart.options.get().layout.font_family.clone();
         let axis_size = chart.axis_font_size();

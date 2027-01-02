@@ -273,7 +273,7 @@ impl ChartInner {
                     }
                 });
             }
-            // Final unscissored top-layer group: watermark, axis chrome and axis/crosshair labels.
+            // Final unscissored top-layer group: axis chrome and axis/crosshair labels.
             // It is submitted in this same pass after every pane group, so no engine Canvas2D paint
             // follows a WebGPU frame.
             let axis_group = &mut self.gpu_groups[pane_group_count];
@@ -444,7 +444,7 @@ impl ChartInner {
 
     // ---- Shared axis/top-layer frame ----
 
-    /// Convert the engine-owned [`AxisFrame`] plus watermark into the shared backend-neutral
+    /// Convert the engine-owned [`AxisFrame`] into the shared backend-neutral
     /// axis/top layer. The engine owns this policy; this browser host contributes only its native
     /// Canvas text ink metric.
     fn build_axis_prims(&mut self) {
@@ -473,7 +473,7 @@ impl ChartInner {
     }
 
     /// Execute the retained pane frame through Canvas2D, optionally including the shared
-    /// watermark/axis top layer. Screenshot capture passes `false` to preserve the established
+    /// axis top layer. Screenshot capture passes `false` to preserve the established
     /// `take_screenshot(add_top_layer = false)` behavior now that axes no longer live on the
     /// transparent overlay canvas.
     pub(super) fn render_canvas2d_with_axis(&self, include_axis: bool) -> Result<(), JsValue> {
