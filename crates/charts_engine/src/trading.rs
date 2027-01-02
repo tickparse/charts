@@ -3624,9 +3624,9 @@ mod tests {
                     Prim::RoundRect { fill, border_width, radii, .. }
                         if *fill == color.solid()
                             && *border_width == 0.0
-                            && radii.iter().any(|r| *r > 0.0)
+                            && radii.iter().all(|r| *r == 0.0)
                 )),
-                "{name} axis tag must paint a solid role-colored pill with standard axis corners"
+                "{name} axis tag must paint a solid square role-colored tag with square corners"
             );
         }
         let position_color = chart.trading_position_color(PositionSide::Long);

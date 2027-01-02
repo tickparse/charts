@@ -924,8 +924,8 @@ mod tests {
 
     fn tooltip_start(prims: &[Prim]) -> Option<usize> {
         prims.iter().position(|prim| {
-            matches!(prim, Prim::RoundRect { w, radii, .. }
-                if radii[3] > 0.0 && f64::from(*w) >= MIN_WIDTH)
+            matches!(prim, Prim::RoundRect { w, border_width, .. }
+                if *border_width > 0.0 && f64::from(*w) >= MIN_WIDTH)
         })
     }
 
@@ -949,9 +949,7 @@ mod tests {
         prims
             .iter()
             .find_map(|prim| match prim {
-                Prim::RoundRect {
-                    x, y, w, h, radii, ..
-                } if radii[3] > 0.0 => Some((*x, *y, *w, *h)),
+                Prim::RoundRect { x, y, w, h, .. } => Some((*x, *y, *w, *h)),
                 _ => None,
             })
             .expect("a tooltip box")
@@ -1074,12 +1072,11 @@ mod tests {
             .iter()
             .filter_map(|prim| match prim {
                 Prim::RoundRect {
-                    radii,
                     fill,
                     border_width,
                     border_color,
                     ..
-                } if radii[0] > 2.0 => Some((*fill, *border_width, *border_color)),
+                } if *border_width > 0.0 => Some((*fill, *border_width, *border_color)),
                 _ => None,
             })
             .collect();

@@ -63,7 +63,7 @@ function palette_from(tokens: theme_tokens, crosshair_label: string): chart_them
     border_primary_hover: tokens.border_primary_hover,
     axis_border: tokens.axis_border,
     grid_line: tokens.grid_line,
-    crosshair_line: tokens.crosshair_line,
+    crosshair_line: tokens.border_primary,
     border_secondary: tokens.border_secondary,
     ring_primary: tokens.ring_primary,
     crosshair_label,
@@ -125,7 +125,7 @@ export function theme_options(theme: theme_name | chart_theme): deep_partial<cha
   // Explicit palettes may omit the chart roles; they then follow their border colors.
   const axis_border = palette.axis_border ?? palette.border_primary;
   const grid_line = palette.grid_line ?? palette.border_primary;
-  const crosshair_line = palette.crosshair_line ?? palette.border_primary_hover;
+  const crosshair_line = palette.crosshair_line ?? palette.border_primary;
   return {
     ...(typeof theme === "string" ? { theme } : {}),
     layout: {

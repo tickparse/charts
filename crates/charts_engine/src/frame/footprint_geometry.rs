@@ -336,15 +336,20 @@ impl ClusterColumn {
     }
 }
 
-/// The footprint's visual options with its cell bars resolved for the painted theme. Cell bars
-/// follow the platform order-book bar style: buy bars `--positive`, sell bars the order-book
-/// Resolves footprint visual defaults: both themes share `--positive` and `--negative` (`CSS.md`
-/// §10, no separate order-book sell token), and an unset `range_down_color` follows `bid_color`.
+/// Follow the chart market colors for default bars, deltas, and candles. Keep custom hues.
 fn themed_footprint_visual(
+    market: MarketColors,
     visual: &crate::FootprintVisualOptions,
 ) -> crate::FootprintVisualOptions {
     let mut themed = visual.clone();
-    themed.range_down_color = Some(visual.range_down_color.unwrap_or(visual.bid_color));
+    themed.bid_color = market.follow(visual.bid_color);
+    themed.ask_color = market.follow(visual.ask_color);
+    themed.positive_delta_color = market.follow(visual.positive_delta_color);
+    themed.negative_delta_color = market.follow(visual.negative_delta_color);
+    themed.stacked_bid_color = market.follow(visual.stacked_bid_color);
+    themed.stacked_ask_color = market.follow(visual.stacked_ask_color);
+    themed.range_up_color = visual.range_up_color.map(|c| market.follow(c));
+    themed.range_down_color = visual.range_down_color.map(|c| market.follow(c));
     themed
 }
 
@@ -483,7 +488,7 @@ impl ChartEngine {
             return;
         };
         let mut layers = FootprintLayerOut::default();
-        let themed = themed_footprint_visual(&state.visual);
+        let themed = themed_footprint_visual(self.market_colors(), &state.visual);
         let visual = &themed;
         let mode = visual.cell_mode;
         let plot = self.data.plot(rs.id);

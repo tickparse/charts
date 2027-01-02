@@ -25,6 +25,7 @@ const mime_types = new Map([
   [".map", "application/json; charset=utf-8"],
   [".json", "application/json; charset=utf-8"],
   [".ttf", "font/ttf"],
+  [".woff2", "font/woff2"],
   [".wasm", "application/wasm"],
 ]);
 

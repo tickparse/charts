@@ -62,7 +62,8 @@ export function create_general_brush_controls(
     element.textContent = label;
     // Focusing a nudge button reads the current range, not only the later live update.
     element.setAttribute("aria-describedby", status.id);
-    element.style.cssText = "min-height:28px;padding:2px 6px;border:1px solid var(--border-default,currentColor);border-radius:var(--radius-default,6px);background:transparent;color:inherit;cursor:pointer";
+    element.className = "btn btn-outline";
+    element.style.cssText = "min-height:28px;padding:2px 6px";
     element.addEventListener("click", action);
     root.appendChild(element);
     return element;
@@ -177,11 +178,11 @@ export function create_general_legend(
       button.setAttribute("aria-pressed", String(item.visible));
       button.setAttribute("aria-label", options.format_action?.(item.visible, item.title)
         ?? `${item.visible ? "Hide" : "Show"} ${item.title}`);
-      button.style.cssText = "display:inline-flex;align-items:center;gap:6px;min-height:20px;padding:0 2px;border:0;border-radius:2px;background:transparent;color:inherit;font:inherit;line-height:16px;cursor:pointer";
+      button.style.cssText = "display:inline-flex;align-items:center;gap:6px;min-height:20px;padding:0 2px;border:0;border-radius:0;background:transparent;color:inherit;font:inherit;line-height:16px;cursor:pointer";
       button.style.opacity = item.visible ? "1" : HIDDEN_LEGEND_OPACITY;
       const swatch = document.createElement("span");
       swatch.setAttribute("aria-hidden", "true");
-      swatch.style.cssText = "display:inline-block;flex:none;width:4px;height:12px;border-radius:2px;background:currentColor";
+      swatch.style.cssText = "display:inline-block;flex:none;width:4px;height:12px;border-radius:0;background:currentColor";
       if (item.color !== null) swatch.style.color = item.color;
       const label = document.createElement("span");
       label.textContent = options.format_title?.(item.title, handle) ?? item.title;
@@ -202,7 +203,7 @@ export function create_general_legend(
           entry.style.cssText = "display:inline-flex;align-items:center;gap:4px;white-space:nowrap";
           const marker = document.createElement("span");
           marker.setAttribute("aria-hidden", "true");
-          marker.style.cssText = `display:inline-block;flex:none;width:4px;height:12px;border-radius:2px;background:${slice.color}`;
+          marker.style.cssText = `display:inline-block;flex:none;width:4px;height:12px;border-radius:0;background:${slice.color}`;
           const name = document.createElement("span");
           name.textContent = `${slice.label}: ${slice.value}`;
           entry.append(marker, name);
@@ -227,11 +228,11 @@ export function create_general_legend(
       button.setAttribute("aria-pressed", String(visible));
       button.setAttribute("aria-label", options.format_action?.(visible, title)
         ?? `${visible ? "Hide" : "Show"} ${title}`);
-      button.style.cssText = "display:inline-flex;align-items:center;gap:6px;min-height:20px;padding:0 2px;border:0;border-radius:2px;background:transparent;color:inherit;font:inherit;line-height:16px;cursor:pointer";
+      button.style.cssText = "display:inline-flex;align-items:center;gap:6px;min-height:20px;padding:0 2px;border:0;border-radius:0;background:transparent;color:inherit;font:inherit;line-height:16px;cursor:pointer";
       button.style.opacity = visible ? "1" : HIDDEN_LEGEND_OPACITY;
       const swatch = document.createElement("span");
       swatch.setAttribute("aria-hidden", "true");
-      swatch.style.cssText = `display:inline-block;flex:none;width:4px;height:12px;border-radius:2px;background:${item.color ?? "#4682b4"}`;
+      swatch.style.cssText = `display:inline-block;flex:none;width:4px;height:12px;border-radius:0;background:${item.color ?? "#4682b4"}`;
       const label = document.createElement("span");
       label.textContent = options.format_layout_title?.(title, handle) ?? title;
       button.append(swatch, label);
@@ -364,7 +365,7 @@ export function create_general_tooltip(
       label.style.cssText = "display:flex;align-items:center;gap:6px;min-width:0;color:var(--charts-tooltip-muted)";
       if (color !== null) {
         const dot = document.createElement("span");
-        dot.style.cssText = `flex:none;align-self:center;width:4px;height:10px;border-radius:2px;background:${color}`;
+        dot.style.cssText = `flex:none;align-self:center;width:4px;height:10px;border-radius:0;background:${color}`;
         label.appendChild(dot);
       }
       label.appendChild(document.createTextNode(title));

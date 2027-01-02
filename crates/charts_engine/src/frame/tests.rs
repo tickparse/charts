@@ -22428,7 +22428,7 @@ fn render_cutoff_stops_drawing_rows_without_dropping_series_data() {
 }
 
 #[test]
-fn position_stats_have_opaque_rounded_borderless_fills() {
+fn position_stats_have_opaque_square_borderless_fills() {
     use crate::drawings::{DrawingKind, DrawingPoint};
     for dpr in [1.0, 1.5, 2.0] {
         for surface in ["#089981", "#f7525f", "#0000ff", "#000000", "#ffffff"] {
@@ -22472,8 +22472,13 @@ fn position_stats_have_opaque_rounded_borderless_fills() {
                         radii,
                         h,
                         ..
-                    } if fill.r() == charts_core::style::DEFAULT_POSITIVE_RGB.0
-                        || fill.r() == charts_core::style::DEFAULT_NEGATIVE_RGB.0 =>
+                    } if [
+                        charts_core::style::DARK_POSITIVE_RGB,
+                        charts_core::style::DARK_NEGATIVE_RGB,
+                        charts_core::style::LIGHT_POSITIVE_RGB,
+                        charts_core::style::LIGHT_NEGATIVE_RGB,
+                    ]
+                    .contains(&(fill.r(), fill.g(), fill.b())) =>
                     {
                         Some((fill, border_width, radii, *h))
                     }
@@ -22492,7 +22497,7 @@ fn position_stats_have_opaque_rounded_borderless_fills() {
                 assert_eq!(fill.a(), 255);
                 // The solid fill under contrast text needs no outline on any background.
                 assert_eq!(*width, 0.0);
-                assert!(radii.iter().all(|radius| *radius > 0.0));
+                assert!(radii.iter().all(|radius| *radius == 0.0));
             }
         }
     }

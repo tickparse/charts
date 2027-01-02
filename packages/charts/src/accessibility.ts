@@ -1358,11 +1358,11 @@ class PaneAccessibility {
     // High contrast keeps its heavy outline on purpose. Otherwise the one-line hint is a tooltip
     // and the panel is a flat card, both from the design-system tokens.
     const contrast = "color:#fff;background:#000;border:2px solid #fff;";
-    const hint = this.high_contrast ? contrast : "color:var(--tooltip-fg,#111010);background:var(--tooltip-bg,#e8e8e8);border:0;";
+    const hint = this.high_contrast ? contrast : "color:var(--tooltip-fg,#000);background:var(--tooltip-bg,#fff);border:0;";
     const panel = this.high_contrast ? contrast
-      : "color:var(--text-primary,#fff);background:var(--component-bg,#1f1e1e);border:1px solid var(--component-border,rgba(255,255,255,0.14));";
-    this.hint.style.cssText = `${base}${hint}left:8px;bottom:8px;padding:5px 9px;border-radius:var(--radius-default,6px);white-space:nowrap;${this.controller.options.show_shortcuts && this.focused && !this.shortcuts_open ? "" : "display:none"}`;
-    this.panel.style.cssText = `${base}${panel}left:8px;top:8px;max-width:calc(100% - 16px);padding:8px 11px;border-radius:var(--radius-medium,8px);${this.controller.options.show_shortcuts && this.shortcuts_open ? "" : "display:none"}`;
+      : "color:var(--text-primary,#fff);background:var(--surface-subtle,#1e1e1e);border:1px solid var(--edge,rgba(255,255,255,0.10));";
+    this.hint.style.cssText = `${base}${hint}left:8px;bottom:8px;padding:5px 9px;border-radius:var(--radius-default,0px);white-space:nowrap;${this.controller.options.show_shortcuts && this.focused && !this.shortcuts_open ? "" : "display:none"}`;
+    this.panel.style.cssText = `${base}${panel}left:8px;top:8px;max-width:calc(100% - 16px);padding:8px 11px;border-radius:var(--radius-medium,0px);${this.controller.options.show_shortcuts && this.shortcuts_open ? "" : "display:none"}`;
   }
 }
 

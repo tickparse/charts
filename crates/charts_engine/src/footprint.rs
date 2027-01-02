@@ -5477,11 +5477,12 @@ mod tests {
         assert!(!plain.is_empty());
         assert!(plain.iter().all(|color| *color == light_foreground));
         assert!(poc_outline(&prims), "both themes share the warning POC");
-        // Both themes share `--positive` and `--negative`: a softer 50% fill (`MARKET_VOLUME_ALPHA`)
-        // inside a full-opacity 1 CSS px border with square corners and a 1 device px row gap.
+        // Footprint bars take the painted theme's `--positive` / `--negative`: a softer 50% fill
+        // (`MARKET_VOLUME_ALPHA`) inside a full-opacity 1 CSS px border with square corners and a
+        // 1 device px row gap.
         let (r, g, b) = charts_core::style::LIGHT_NEGATIVE_RGB;
         let light_sell = Color::rgba(r, g, b, crate::frame::HISTOGRAM_ALPHA);
-        assert_eq!((r, g, b), (0xf7, 0x52, 0x5f));
+        assert_eq!((r, g, b), (0xdc, 0x26, 0x26));
         assert!(
             prims.iter().any(
                 |primitive| matches!(primitive, Prim::Rect { color, .. } if *color == light_sell)
@@ -5537,7 +5538,7 @@ mod tests {
         assert!(poc_outline(&prims));
         // Without numbers the histogram spans the cells and carries the stacked signal.
         assert!(prims.iter().any(|primitive| {
-            matches!(primitive, Prim::Rect { rect, color } if *color == stacked_ask.solid() && rect.w > 3)
+            matches!(primitive, Prim::Rect { rect, color } if *color == chart.market_colors().up && rect.w > 3)
         }));
 
         chart.set_bar_spacing(3.0);

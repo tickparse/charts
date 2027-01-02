@@ -175,8 +175,8 @@ fn axis_border_color() -> String {
     DEFAULT_AXIS_BORDER_CSS.into()
 }
 fn default_font_family() -> String {
-    // The chart ships no typeface: this is the operating system's UI font. Hosts set their own.
-    "system-ui, sans-serif".into()
+    // Hosts without the web fonts fall back to the platform UI face.
+    "StudioGeist, Geist, system-ui, sans-serif".into()
 }
 
 /// `layout.background` — solid only for now (reference also has a vertical gradient variant).

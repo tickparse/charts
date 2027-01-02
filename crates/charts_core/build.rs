@@ -137,9 +137,7 @@ fn main() {
         ));
     }
 
-    // Theme-independent alphas: `primary_hover` is `--primary` at 80% (`color-mix` with
-    // `transparent`), order-book and footprint bars fill at 0.6 (CSS.md §10), volume columns and
-    // area gradients use theirs.
+    // Primary hover is opaque. Order-book depth uses 60% opacity on the bar layer.
     for (field, name) in [
         ("primary_hover", "PRIMARY_HOVER_ALPHA"),
         ("order_book_fill", "ORDER_BOOK_FILL_ALPHA"),
@@ -154,6 +152,7 @@ fn main() {
     // Chart roles that the design system names by use rather than by token. Each is an alias so
     // every backend and host stays attached to the design-system tokens:
     // - axis text is `--text-primary`;
+    // - both crosshair lines use the default border;
     // - crosshair labels are `--button-inverse-bg` in light and `--active-bg` in dark;
     // - a pane separator's hover state is `--border-primary-hover`.
     for (prefix, label) in [
@@ -162,6 +161,7 @@ fn main() {
     ] {
         for (role, token) in [
             ("AXIS_TEXT", format!("{prefix}_TEXT_PRIMARY")),
+            ("CROSSHAIR_LINE", format!("{prefix}_BORDER_PRIMARY")),
             ("CROSSHAIR_LABEL", label.to_owned()),
             ("SEPARATOR_HOVER", format!("{prefix}_BORDER_PRIMARY_HOVER")),
         ] {
@@ -173,7 +173,12 @@ fn main() {
             ));
         }
     }
-    for role in ["AXIS_TEXT", "CROSSHAIR_LABEL", "SEPARATOR_HOVER"] {
+    for role in [
+        "AXIS_TEXT",
+        "CROSSHAIR_LINE",
+        "CROSSHAIR_LABEL",
+        "SEPARATOR_HOVER",
+    ] {
         output.push_str(&format!(
             "pub const DEFAULT_{role}_CSS: &str = {default_prefix}_{role}_CSS;\n"
         ));

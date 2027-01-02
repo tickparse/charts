@@ -121,7 +121,7 @@ export interface text_watermark_api {
 }
 
 // The chart's default text family, the operating system's UI font (`layout.fontFamily`'s default).
-const watermark_default_font_family = "system-ui, sans-serif";
+const watermark_default_font_family = "StudioGeist, Geist, system-ui, sans-serif";
 
 interface normalized_text_watermark_line {
   text: string;

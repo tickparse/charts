@@ -113,8 +113,8 @@ impl AxisMetrics {
 
     /// Shared corner radius for axis-attached price, time, drawing, alert, and live-value chips.
     pub fn tag_radius_px(dpr: f64) -> f32 {
-        // Snap the 1 CSS px corner to the same grid as the box edges and border.
-        dpr.round().max(1.0) as f32
+        // Regular corners are square (`--radius-default`).
+        (charts_core::style::RADIUS_DF * dpr).round() as f32
     }
 
     /// Tick stub length painted at the strip edge.
@@ -253,9 +253,9 @@ mod tests {
         assert_eq!(AxisMetrics::price_strip_width(0.0, 64.0), 64.0);
         assert_eq!(AxisMetrics::price_tag_width(35.0), 51.0);
         assert_eq!(AxisMetrics::time_tag_width(40.0), 56.0);
-        assert_eq!(AxisMetrics::tag_radius_px(0.75), 1.0);
-        assert_eq!(AxisMetrics::tag_radius_px(1.25), 1.0);
-        assert_eq!(AxisMetrics::tag_radius_px(1.5), 2.0);
+        for dpr in [0.75, 1.25, 1.5, 2.0] {
+            assert_eq!(AxisMetrics::tag_radius_px(dpr), 0.0);
+        }
         assert_eq!(AxisMetrics::TICK_LENGTH, 3.0);
     }
 
