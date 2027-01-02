@@ -1,8 +1,7 @@
 //! Backend-neutral composition of the final unscissored chart axis/top layer.
 //!
 //! Axis label selection and geometry already live in [`crate::AxisFrame`]. This module owns the
-//! remaining chart policy that every host must execute identically: watermark placement, axis
-//! chrome, tick stubs, pane separators, boxed-label attachment, and text primitive placement.
+//! remaining chart policy that every host must execute identically: axis chrome, tick stubs, pane separators, boxed-label attachment, and text primitive placement.
 //! Hosts contribute the exact-font cap-center metric installed on the engine for all middle-
 //! anchored chart text.
 
@@ -31,7 +30,6 @@ impl ChartEngine {
         let left_scale = &options.left_price_scale;
         let right_scale = &options.right_price_scale;
         let time_scale = &options.time_scale;
-        let watermark = &options.watermark;
         // Project the canonical CSS border width onto the integer device-pixel draw list with
         // browser border semantics: whole device pixels, rounded down, never below one.
         let border_w = charts_core::style::border_width_device_px(dpr) as i32;
@@ -44,39 +42,6 @@ impl ChartEngine {
         let left_border = parse(&left_scale.border_color, fallback);
         let right_border = parse(&right_scale.border_color, fallback);
         let time_border = parse(&time_scale.border_color, fallback);
-
-        // Watermark is below chrome and labels, matching the browser host's old overlay slot.
-        if watermark.visible && !watermark.text.is_empty() {
-            let default_text = charts_core::style::DEFAULT_AXIS_TEXT_RGB;
-            let (x, align) = match watermark.horz_align.as_str() {
-                "left" => (pane_left, TextAlign::Left),
-                "right" => (pane_left + pane_w, TextAlign::Right),
-                _ => (pane_left + pane_w / 2.0, TextAlign::Center),
-            };
-            let y = match watermark.vert_align.as_str() {
-                "top" => watermark.font_size / 2.0,
-                "bottom" => pane_h - watermark.font_size / 2.0,
-                _ => pane_h / 2.0,
-            };
-            output.push(Prim::Text {
-                x: (x * dpr) as f32,
-                y: (y * dpr) as f32,
-                text: watermark.text.clone(),
-                color: parse(
-                    &watermark.color,
-                    Color::rgb(default_text.0, default_text.1, default_text.2),
-                ),
-                size: (watermark.font_size * dpr) as f32,
-                family: watermark.font_family.clone(),
-                align,
-                weight: if watermark.font_style.contains("bold") {
-                    700
-                } else {
-                    400
-                },
-                italic: watermark.font_style.contains("italic"),
-            });
-        }
 
         {
             let mut rect = |x: f64, y: f64, w: f64, h: f64, color: Color| {
@@ -420,6 +385,9 @@ impl ChartEngine {
                 last_attach = None;
             }
             append_text(label, output);
+        }
+        if let Some(mark) = axis_frame.attribution {
+            self.build_attribution_primitives(mark, output);
         }
         // The same original SVG pixels paint above the chip on every backend. Snap the
         // destination to the pixel grid so the image sampler cannot blur the stroke.

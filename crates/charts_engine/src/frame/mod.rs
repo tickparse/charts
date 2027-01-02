@@ -908,6 +908,8 @@ pub struct AxisFrame {
     pub rotated_labels: Vec<AxisRotatedLabel>,
     /// Original SVG pixels, retained at the current DPR/font size.
     pub crosshair_action_icon: Option<AxisIcon>,
+    /// The attribution logo; live axis frames only.
+    pub attribution: Option<crate::AxisAttribution>,
     pub separators: Vec<f64>,
     /// Price-axis tick stubs (reference `ticksVisible`): 5 css px horizontal marks painted from the
     /// pane edge into the axis strip at each tick coordinate, in the strip's border color.
@@ -2058,6 +2060,7 @@ impl ChartEngine {
                     &mut cache.under.prims,
                     &mut cache.under.points,
                 );
+                self.build_watermark_frame(pi, hpr, vpr, &mut cache.under.prims);
                 self.build_native_image_watermark_frame(pi, hpr, vpr, &mut cache.under.prims);
                 cache.under.revision = self.frame_invalidation.scene;
                 cache.under.coordinate_revision = self.frame_invalidation.coordinate;

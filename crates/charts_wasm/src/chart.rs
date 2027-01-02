@@ -1,7 +1,7 @@
 //! The chart object exported to JS.
 //!
 //! Shared-frame rendering for the browser host:
-//! - pane geometry and engine chrome (watermark, axes, and crosshair labels) are emitted as
+//! - pane geometry and engine chrome (axes, and crosshair labels) are emitted as
 //!   backend-neutral primitives;
 //! - WebGPU consumes every engine primitive in one render pass, with a final unscissored top-layer
 //!   group, while Canvas2D executes the same retained frame as the fallback and screenshot path;
@@ -506,7 +506,7 @@ struct ChartInner {
     engine: ChartEngine,
     frame: charts_engine::ChartFrame,
     axis_frame: AxisFrame,
-    /// Backend-neutral top-layer primitives: watermark, axis chrome, ticks, and all axis/crosshair
+    /// Backend-neutral top-layer primitives: axis chrome, ticks, and all axis/crosshair
     /// labels. WebGPU appends this as an unscissored draw group; Canvas2D executes the same list.
     axis_prims: Vec<Prim>,
     axis_revision: u64,
@@ -827,6 +827,8 @@ pub async fn create_chart(
         },
         canvas_images: RefCell::default(),
     };
+    // The package draws the attribution logo as a DOM link.
+    inner.engine.set_attribution_drawn_by_host();
     // Drawing-label hit boxes measure through the same axis canvas the engine's own labels use
     // (drawings.rs `TextMeasureFn` — the host-injected formatter-hook pattern, so the engine
     // stays headless). The font spec matches the `Prim::Text` rasterizer exactly.
@@ -965,6 +967,8 @@ pub async fn create_offscreen_chart(
         telemetry: FrameTelemetry::default(),
         clock: crate::telemetry::performance(),
     };
+    // The package draws the attribution logo as a DOM link.
+    inner.engine.set_attribution_drawn_by_host();
     let widths = Rc::clone(&inner.text_widths);
     inner.engine.set_text_measure(Some(Box::new(
         move |text: &str, size: f64, family: &str, weight: u16, italic: bool| {

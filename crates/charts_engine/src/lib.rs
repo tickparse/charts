@@ -9,6 +9,7 @@
 //! migrated here incrementally from `charts_wasm`.
 
 mod alerts;
+mod attribution;
 mod axis_metrics;
 mod axis_primitives;
 mod chart_input;
@@ -106,6 +107,7 @@ pub use alerts::{
     AlertCondition, AlertCreateRequest, AlertFrequency, AlertHit, AlertHitPart, AlertId, AlertLine,
     AlertLineStatus, AlertPriceScale, AlertRemoveRequest, AlertSnapshot, MAX_ALERT_LINES,
 };
+pub use attribution::AxisAttribution;
 pub use chart_input::{
     CHART_KEY_BINDINGS, CLICK_SLOP_MANHATTAN, ChartContextMenu, ChartCursor, ChartFocusTarget,
     ChartHover, ChartInputEvent, ChartKey, ChartKeyBinding, ChartRegion, HostPrimitiveHit,
@@ -2431,6 +2433,7 @@ pub struct ChartEngine {
     native_pane_primitives: Vec<native_primitives::NativePanePrimitive>,
     trading_state: trading::TradingState,
     alert_state: alerts::AlertState,
+    attribution: attribution::AttributionState,
     /// reference `timeScale.timeVisible` — label semantics only: whether axis/crosshair time labels
     /// include the time of day. Strip reservation is [`Self::time_axis_visible`]. Follows the bar
     /// spacing (hidden from daily bars up) until the host sets it.
@@ -2780,6 +2783,7 @@ impl ChartEngine {
             native_pane_primitives: Vec::new(),
             trading_state: trading::TradingState::default(),
             alert_state: alerts::AlertState::default(),
+            attribution: attribution::AttributionState::default(),
             time_visible: true,
             time_visible_chosen: false,
             seconds_visible_chosen: false,

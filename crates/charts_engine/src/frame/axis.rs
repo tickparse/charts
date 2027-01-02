@@ -641,8 +641,9 @@ impl ChartEngine {
         G: Fn(&str, bool) -> f64,
     {
         self.sync_frame_input_invalidation();
-        let frame =
+        let mut frame =
             self.build_axis_frame_impl(max_label_width, measure, countdown_measure, true, true);
+        frame.attribution = self.attribution_mark();
         self.prepare_tooltip_motion();
         self.retained_frame.axis_generation = self.frame_invalidation.axis;
         frame

@@ -86,7 +86,7 @@ pub use text::{TextCache, TextKey, TextMetrics, TextPlacement};
 ///
 /// Mirrors exactly what the shipping WebGPU host composes (`charts_wasm::chart::inner_render`): the
 /// engine's `ChartFrame` of stacked panes, then one final **unscissored** top layer carrying the
-/// watermark, axis chrome, and axis/crosshair labels. The host owns that last conversion (it is
+/// axis chrome, and axis/crosshair labels. The host owns that last conversion (it is
 /// where browser- or application-specific axis policy lives), so the adapter takes it as prims
 /// rather than reproducing it.
 ///

@@ -521,6 +521,8 @@ enum PressMode {
     },
     Alert,
     AlertLine,
+    /// A press on the attribution logo; an unmoved release on it opens the link.
+    Attribution,
     DrawingCreation {
         capture: bool,
         committed_on_press: bool,
@@ -596,6 +598,7 @@ impl PressMode {
             | Self::DeltaTooltip
             | Self::GeneralBrush
             | Self::GeneralLegend { .. }
+            | Self::Attribution
             | Self::Inert => InputTarget::Pane,
             Self::HostEvent => InputTarget::TimeAxis,
             #[cfg(feature = "complete")]
@@ -969,6 +972,7 @@ impl ChartEngine {
             || self.scroll_animation_active()
             || self.general_simulation_active()
             || self.tooltip_animating()
+            || self.attribution_animating()
     }
 
     /// Earliest host-clock time at which [`Self::input_tick`] has deferred work, if any.
@@ -1003,6 +1007,7 @@ impl ChartEngine {
 
     fn handle_input_tick(&mut self, now_ms: f64) -> bool {
         let mut changed = self.tick_general_tooltip(now_ms);
+        changed |= self.tick_attribution(now_ms);
         if self.input.kinetic_active {
             if self.kinetic_finished(now_ms) {
                 self.time_scale_end_scroll();
@@ -1359,7 +1364,9 @@ impl ChartEngine {
                 && sequence_or_idle
                 && !matches!(
                     mode,
-                    PressMode::GeneralBrush | PressMode::GeneralLegend { .. }
+                    PressMode::Attribution
+                        | PressMode::GeneralBrush
+                        | PressMode::GeneralLegend { .. }
                 ),
         ));
         self.input.touch_longpress_deadline_ms = (input.device == InputDevice::Touch
@@ -1815,6 +1822,7 @@ impl ChartEngine {
                 | PressMode::GeneralLegend { .. }
                 | PressMode::TextEditor
                 | PressMode::HostEvent
+                | PressMode::Attribution
                 | PressMode::Inert => {}
                 // Network gestures begin only past the drag threshold, so an unmoved second
                 // press has nothing to undo.
@@ -1953,6 +1961,11 @@ impl ChartEngine {
                     self.push_input_event(ChartInputEvent::Click { x, y });
                 }
             }
+            PressMode::Attribution => {
+                if !moved && self.attribution_hit(x, y) {
+                    self.request_attribution_open();
+                }
+            }
             PressMode::Alert => {
                 if !moved && self.alert_create_hit_at_with_profile(x, y, profile) {
                     self.activate_alert_create_at_with_profile(x, y, profile);
@@ -2063,6 +2076,7 @@ impl ChartEngine {
         if self.delta_tooltip_leave() {
             self.note_delta_tooltip_changed();
         }
+        self.set_attribution_hovered(false);
         self.set_separator_hover(None);
         self.set_crosshair_ohlc_magnet(false);
         self.clear_trading_hover();
@@ -2084,6 +2098,7 @@ impl ChartEngine {
         self.cancel_measure();
         self.clear_trading_hover();
         self.set_crosshair_ohlc_magnet(false);
+        self.set_attribution_hovered(false);
         self.set_separator_hover(None);
         self.clear_pointer_hover();
         self.input.pointer = None;
@@ -3201,6 +3216,9 @@ impl ChartEngine {
 
     fn begin_press(&mut self, region: ChartRegion, input: PointerInput) -> PressMode {
         let (x, y) = (input.x, input.y);
+        if self.attribution_hit(x, y) {
+            return PressMode::Attribution;
+        }
         if let Some(target) =
             self.general_legend_target_at_for_touch(x, y, input.device == InputDevice::Touch)
         {
@@ -3980,6 +3998,16 @@ impl ChartEngine {
     /// pointer travels; during any other captured drag it keeps tracking, clamped into the plot.
     fn refresh_pointer_hover(&mut self, x: f64, y: f64, now_ms: f64) {
         let captured = self.input.press.is_some();
+        let on_logo = matches!(
+            self.input.press.map(|press| press.mode),
+            None | Some(PressMode::Attribution)
+        ) && self.attribution_hit(x, y);
+        // A finger has no hover, so a tap never leaves the label open.
+        self.set_attribution_hovered(on_logo && self.input.device != InputDevice::Touch);
+        if on_logo {
+            self.clear_pointer_hover();
+            return;
+        }
         if matches!(
             self.input.press.map(|press| press.mode),
             Some(PressMode::Separator { .. } | PressMode::TimeAxis | PressMode::PriceAxis { .. })
@@ -4146,6 +4174,9 @@ impl ChartEngine {
     }
 
     fn contextual_cursor(&self, arrow: bool) -> ChartCursor {
+        if self.attribution_hovered() {
+            return ChartCursor::Pointer;
+        }
         let Some((x, y)) = self.input.pointer else {
             return if self.pane_horizontal_domain(0) == Some(HorizontalDomain::FinancialTime) {
                 self.free_pane_cursor()
@@ -4169,6 +4200,7 @@ impl ChartEngine {
                 PressMode::Trading { dragging: false }
                 | PressMode::Alert
                 | PressMode::AlertLine
+                | PressMode::Attribution
                 | PressMode::GeneralLegend { .. } => {
                     return ChartCursor::Pointer;
                 }

@@ -1020,13 +1020,13 @@ impl Render for ChartCard {
                     })
                     .on_mouse_up(MouseButton::Left, move |event, _, app| {
                         up_entity.update(app, |card, cx| {
-                            card.input.mouse_up(&mut card.engine, event);
+                            card.input.mouse_up(&mut card.engine, event, cx);
                             cx.notify();
                         });
                     })
                     .on_mouse_up_out(MouseButton::Left, move |event, _, app| {
                         outside_entity.update(app, |card, cx| {
-                            card.input.mouse_up(&mut card.engine, event);
+                            card.input.mouse_up(&mut card.engine, event, cx);
                             cx.notify();
                         });
                     })
