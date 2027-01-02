@@ -60,8 +60,9 @@
   },
   "files": [
     "dist",
-    "!dist/index.js.map",
-    "!dist/complete.js.map",
+    "!dist/*.js.map",
+    "!dist/impl.d.ts",
+    "!dist/gestures.d.ts",
     "README.md",
     "NOTICE"
   ],
@@ -80,7 +81,7 @@
     "build:js": "bun scripts/build_js.mjs",
     "build:types": "tsc --declaration --emitDeclarationOnly --outDir dist --noEmit false",
     "build:copy-wasm": "bun -e \"const fs=require('fs');fs.mkdirSync('dist',{recursive:true});fs.copyFileSync('pkg/charts_wasm_bg.wasm','dist/charts_wasm_bg.wasm');fs.copyFileSync('pkg_complete/charts_wasm_complete_bg.wasm','dist/charts_wasm_complete_bg.wasm')\"",
-    "build:copy-design": "bun -e \"const fs=require('fs');fs.mkdirSync('dist',{recursive:true});fs.copyFileSync('src/charts.css','dist/charts.css')\"",
+    "build:copy-design": "bun -e \"const fs=require('fs');fs.mkdirSync('dist',{recursive:true});fs.copyFileSync('src/charts.css','dist/charts.css');fs.cpSync('src/fonts','dist/fonts',{recursive:true})\"",
     "build": "bun run build:wasm && bun run build:js && bun run build:types && bun run build:copy-wasm && bun run build:copy-design",
     "lint": "oxlint src",
     "test:react-ssr": "bun -e \"Promise.all(['./dist/react.js','./dist/complete_react.js'].map(p=>import(p))).then(ms=>{if(ms.some(m=>typeof m.Chart!=='function'))process.exit(1)})\"",

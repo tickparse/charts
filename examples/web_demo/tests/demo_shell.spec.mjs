@@ -37,6 +37,19 @@ for (const [backend, url] of [
   });
 }
 
+test("custom palette crosshairs follow the normal border unless explicitly overridden", async ({ page }) => {
+  await open_demo(page);
+  const colors = await page.evaluate(async () => {
+    const api = await import("../dist/charts_financial.js");
+    const palette = { ...api.theme_palette("dark"), crosshair_line: undefined, border_primary: "#234567" };
+    return [palette, { ...palette, crosshair_line: "#abcdef" }].map((theme) => {
+      const { vertLine, horzLine } = api.theme_options(theme).crosshair;
+      return [vertLine.color, horzLine.color];
+    });
+  });
+  expect(colors).toEqual([["#234567", "#234567"], ["#abcdef", "#abcdef"]]);
+});
+
 test("design tokens and chart theme projections match the supplied light/dark palette", async ({ page }) => {
   const read = async (theme) => {
     await open_demo(page, `/?theme=${theme}&backend=canvas2d&forceFallbackAdapter=1`);
@@ -44,14 +57,6 @@ test("design tokens and chart theme projections match the supplied light/dark pa
       const { theme_palette } = await import("../dist/charts_financial.js");
       const css = getComputedStyle(document.documentElement);
       const token = (name) => css.getPropertyValue(name).trim().toLowerCase();
-      const resolvedColor = (value) => {
-        const probe = document.createElement("div");
-        probe.style.backgroundColor = value;
-        document.body.appendChild(probe);
-        const color = getComputedStyle(probe).backgroundColor;
-        probe.remove();
-        return color;
-      };
       const options = window.__chart.options();
       return {
         css: {
@@ -59,8 +64,7 @@ test("design tokens and chart theme projections match the supplied light/dark pa
           text_primary: token("--text-primary"),
           text_secondary: token("--text-secondary"),
           primary: token("--primary"),
-          primary_hover_matches: resolvedColor("var(--primary-hover)")
-            === resolvedColor("color-mix(in srgb, var(--primary) 80%, transparent)"),
+          primary_hover: token("--primary-hover"),
           primary_foreground: token("--primary-fg"),
           button_inverse_bg: token("--btn-inverse-bg"),
           border: token("--border-default"),
@@ -73,6 +77,7 @@ test("design tokens and chart theme projections match the supplied light/dark pa
           border: options.rightPriceScale.borderColor,
           grid: options.grid.vertLines.color,
           crosshair: options.crosshair.vertLine.color,
+          horizontal: options.crosshair.horzLine.color,
           crosshair_label: options.crosshair.vertLine.labelBackgroundColor,
           bullish: options.layout.bullishColor,
           bearish: options.layout.bearishColor,
@@ -83,72 +88,74 @@ test("design tokens and chart theme projections match the supplied light/dark pa
 
   const light = await read("light");
   expect(light.css).toEqual({
-    surface: "#fefefe",
-    text_primary: "#111010",
-    text_secondary: "rgba(17, 16, 16, 0.80)",
+    surface: "#ffffff",
+    text_primary: "#0f0f0f",
+    text_secondary: "rgba(15, 15, 15, 0.65)",
     primary: "#2563eb",
-    primary_hover_matches: true,
-    primary_foreground: "#eaeae6",
-    button_inverse_bg: "#111010",
-    border: "#dbdbdb",
+    primary_hover: "#1d4ed8",
+    primary_foreground: "#ffffff",
+    button_inverse_bg: "#0f0f0f",
+    border: "#e5e5e5",
   });
   expect(light.palette).toMatchObject({
-    surface_primary: "#fefefe",
-    text_primary: "#111010",
-    text_secondary: "#404040",
+    surface_primary: "#ffffff",
+    text_primary: "#0f0f0f",
+    text_secondary: "#636363",
     primary: "#2563eb",
     text_inverse: "#ffffff",
     primary_active: "#0050b2",
-    border_primary: "#dbdbdb",
-    border_primary_hover: "#cccccc",
-    positive: "#089981",
-    negative: "#f7525f",
+    border_primary: "#e5e5e5",
+    border_primary_hover: "#cfcfcf",
+    positive: "#008a45",
+    negative: "#dc2626",
   });
   expect(light.chart).toEqual({
-    background: "#fefefe",
-    text: "#111010",
-    muted_text: "#404040",
-    border: "#f3f3f3",
-    grid: "#eaeaea",
-    crosshair: "#dbdbdb",
-    crosshair_label: "#111010",
-    bullish: "#089981",
-    bearish: "#f7525f",
+    background: "#ffffff",
+    text: "#0f0f0f",
+    muted_text: "#636363",
+    border: "#f6f6f6",
+    grid: "#e7e7e7",
+    crosshair: "#e5e5e5",
+    horizontal: light.css.border,
+    crosshair_label: "#0f0f0f",
+    bullish: "#008a45",
+    bearish: "#dc2626",
   });
 
   const dark = await read("dark");
   expect(dark.css).toEqual({
-    surface: "#111010",
+    surface: "#0f0f0f",
     text_primary: "#ffffff",
-    text_secondary: "rgba(255, 255, 255, 0.80)",
+    text_secondary: "rgba(255, 255, 255, 0.65)",
     primary: "#2563eb",
-    primary_hover_matches: true,
-    primary_foreground: "#eaeae6",
-    button_inverse_bg: "#eaeae6",
-    border: "rgba(255, 255, 255, 0.10)",
+    primary_hover: "#2b6af5",
+    primary_foreground: "#ffffff",
+    button_inverse_bg: "#ffffff",
+    border: "#2c2c2c",
   });
   expect(dark.palette).toMatchObject({
-    surface_primary: "#111010",
+    surface_primary: "#0f0f0f",
     text_primary: "#ffffff",
-    text_secondary: "#cfcfcf",
+    text_secondary: "#ababab",
     primary: "#2563eb",
     text_inverse: "#ffffff",
     primary_active: "#0050b2",
-    border_primary: "#292828",
-    border_primary_hover: "#3c3b3b",
-    positive: "#089981",
-    negative: "#f7525f",
+    border_primary: "#2c2c2c",
+    border_primary_hover: "#3f3f3f",
+    positive: "#00ac60",
+    negative: "#ef4444",
   });
   expect(dark.chart).toEqual({
-    background: "#111010",
+    background: "#0f0f0f",
     text: "#ffffff",
-    muted_text: "#cfcfcf",
-    border: "#1f1e1e",
-    grid: "#242323",
-    crosshair: "#292828",
-    crosshair_label: "#2e2d2d",
-    bullish: "#089981",
-    bearish: "#f7525f",
+    muted_text: "#ababab",
+    border: "#1e1e1e",
+    grid: "#272727",
+    crosshair: "#2c2c2c",
+    horizontal: dark.css.border,
+    crosshair_label: "#323232",
+    bullish: "#00ac60",
+    bearish: "#ef4444",
   });
 });
 
@@ -410,10 +417,10 @@ test("Series launches a readable tick-driven footprint preview", async ({ page }
     const options = window.__chart.series_order().find((series) => series.series_type() === "footprint").options();
     return { cell_mode: options.cell_mode, show_bar_summary: options.show_bar_summary, ask: options.ask_color };
   });
-  expect(await footprint_style()).toEqual({ cell_mode: "bid_ask_profile", show_bar_summary: true, ask: "#089981" });
+  expect(await footprint_style()).toEqual({ cell_mode: "bid_ask_profile", show_bar_summary: true, ask: "#00ac60" });
   await page.locator("#footprint_cell_mode").selectOption("delta_volume_split");
   await page.locator("#footprint_stats").uncheck();
-  expect(await footprint_style()).toEqual({ cell_mode: "delta_volume_split", show_bar_summary: false, ask: "#089981" });
+  expect(await footprint_style()).toEqual({ cell_mode: "delta_volume_split", show_bar_summary: false, ask: "#00ac60" });
 
   // Every style control reaches the engine through the public footprint options.
   const style_options = () => page.evaluate(() => {
@@ -581,7 +588,7 @@ test("hollow candles are a Series choice backed by the canonical candlestick ser
     kind: window.__main.series_type(),
     up: window.__main.options().up_color,
     down: window.__main.options().down_color,
-  }))).toEqual({ kind: "candlestick", up: "#089981", down: "#f7525f" });
+  }))).toEqual({ kind: "candlestick", up: "#00ac60", down: "#ef4444" });
 
   await page.locator('input[name="series"][value="histogram"]').check();
   expect(await page.evaluate(() => window.__main.series_type())).toBe("histogram");

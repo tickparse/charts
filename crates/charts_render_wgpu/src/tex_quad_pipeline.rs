@@ -75,7 +75,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     // tint. With the text path's white tint this is exactly the browser's source-over source.
     let t = textureSample(atlas_tex, atlas_samp, in.uv);
     let a = t.a * in.color.a;
-    return vec4<f32>(t.rgb * in.color.rgb * a, a);
+    // Recover the original canvas RGBA8 premultiplied pixel before blending onto the scene.
+    let premul = round(t.rgb * t.a * 255.0) / 255.0;
+    return vec4<f32>(premul * in.color.rgb * in.color.a, a);
 }
 
 @fragment

@@ -64,10 +64,10 @@ test("attribution pill uses full-radius secondary button styling, reveals brandi
   expect(result.dark_src.startsWith("data:image/png;base64,")).toBe(true);
   expect(result.dark_src).not.toBe(result.light_src);
   expect(result.light_radius).toBe("9999px");
-  expect(result.light_bg).toBe("rgb(243, 243, 243)");
-  expect(result.light_border).toBe("rgb(204, 204, 204)");
-  expect(result.dark_bg_var).toBe("#1f1e1e");
-  expect(result.dark_border_var).toBe("#3e3e3e");
+  expect(result.light_bg).toBe("rgb(246, 246, 246)");
+  expect(result.light_border).toBe("rgb(223, 223, 223)");
+  expect(result.dark_bg_var).toBe("#1e1e1e");
+  expect(result.dark_border_var).toBe("#353535");
   expect(result.rest_width).toBeCloseTo(28, 0);
   expect(result.rest_height).toBeCloseTo(28, 0);
   expect(result.bottom_gap).toBeCloseTo(result.time_axis + 8, 0);
@@ -75,8 +75,8 @@ test("attribution pill uses full-radius secondary button styling, reveals brandi
   expect(result.licensed_link).toBe(true);
 
   const pill = page.locator("a.charts-attribution").last();
-  await expect(pill).toHaveCSS("background-color", "rgb(31, 30, 30)");
-  await expect(pill).toHaveCSS("border-top-color", "rgb(62, 62, 62)");
+  await expect(pill).toHaveCSS("background-color", "rgb(30, 30, 30)");
+  await expect(pill).toHaveCSS("border-top-color", "rgb(53, 53, 53)");
 
   // Hovering expands the pill to reveal the branding text; moving away collapses it back to a circle.
   await pill.hover();

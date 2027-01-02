@@ -280,9 +280,9 @@ test("trading lines use dedicated hits and render semantic colors through the sh
   };
   const stop_row = Math.floor(probe.stop_y * probe.dpr);
   const stop_line = Math.max(
-    row_color(stop_row - 1, [247, 82, 95], start_px, pane_px),
-    row_color(stop_row, [247, 82, 95], start_px, pane_px),
-    row_color(stop_row + 1, [247, 82, 95], start_px, pane_px),
+    row_color(stop_row - 1, [239, 68, 68], start_px, pane_px),
+    row_color(stop_row, [239, 68, 68], start_px, pane_px),
+    row_color(stop_row + 1, [239, 68, 68], start_px, pane_px),
   );
   expect(stop_line, "stop-loss solid partial rule + marker pixels").toBeGreaterThan((pane_px - start_px) * 0.7);
   const target_row = Math.floor(probe.target_y * probe.dpr);
@@ -330,7 +330,7 @@ for (const [backend, theme] of [["canvas2d", "light"], ["webgpu", "dark"]]) {
       const url = await page.evaluate(() => window.__chart.take_screenshot().toDataURL("image/png"));
       const image = PNG.sync.read(Buffer.from(url.split(",")[1], "base64"));
       const buy = [37, 99, 235];
-      const sell = [247, 82, 95];
+      const sell = [239, 68, 68];
       const [buy_fill, sell_fill] = theme === "light"
         ? [[229, 236, 253], [254, 234, 236]]
         : [[8, 22, 52], [49, 16, 19]];

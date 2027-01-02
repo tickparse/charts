@@ -156,17 +156,17 @@ test("demo chrome and controls follow the chart theme", async ({ page }) => {
   expect(await theme_state()).toEqual({
     root: "dark",
     control: "dark",
-    surface: "#111010",
-    header: "rgb(17, 16, 16)",
-    chart: "#111010",
+    surface: "#0f0f0f",
+    header: "rgb(15, 15, 15)",
+    chart: "#0f0f0f",
     axis_text: "#ffffff",
-    axis_border: "#1f1e1e",
-    grid: "#242323",
-    border_control: "#1f1e1e",
-    crosshair_control: "#292828",
-    crosshair_label_control: "#2e2d2d",
-    bullish: "#089981",
-    bearish: "#f7525f",
+    axis_border: "#1e1e1e",
+    grid: "#272727",
+    border_control: "#1e1e1e",
+    crosshair_control: "#2c2c2c",
+    crosshair_label_control: "#323232",
+    bullish: "#00ac60",
+    bearish: "#ef4444",
   });
 
   await page.click('#tool_rail [data-panel-target="appearance"]');
@@ -175,17 +175,17 @@ test("demo chrome and controls follow the chart theme", async ({ page }) => {
   expect(await theme_state()).toEqual({
     root: "light",
     control: "light",
-    surface: "#fefefe",
-    header: "rgb(254, 254, 254)",
-    chart: "#fefefe",
-    axis_text: "#111010",
-    axis_border: "#f3f3f3",
-    grid: "#eaeaea",
-    border_control: "#f3f3f3",
-    crosshair_control: "#dbdbdb",
-    crosshair_label_control: "#111010",
-    bullish: "#089981",
-    bearish: "#f7525f",
+    surface: "#ffffff",
+    header: "rgb(255, 255, 255)",
+    chart: "#ffffff",
+    axis_text: "#0f0f0f",
+    axis_border: "#f6f6f6",
+    grid: "#e7e7e7",
+    border_control: "#f6f6f6",
+    crosshair_control: "#e5e5e5",
+    crosshair_label_control: "#0f0f0f",
+    bullish: "#008a45",
+    bearish: "#dc2626",
   });
 });
 
@@ -222,14 +222,14 @@ test("portable design tokens and disabled controls match the brand contract", as
   const dark = await tokens();
   expect(Object.values(dark).every(Boolean)).toBe(true);
   expect(dark).toMatchObject({
-    surface: "#111010", "surface-subtle": "#1f1e1e",
-    "text-primary": "#ffffff", "text-inverse": "#111010",
-    "border-default": "rgba(255, 255, 255, 0.10)",
-    "btn-inverse-bg": "#eaeae6", "btn-inverse-fg": "#111010",
+    surface: "#0f0f0f", "surface-subtle": "#1e1e1e",
+    "text-primary": "#ffffff", "text-inverse": "#000000",
+    "border-default": "#2c2c2c",
+    "btn-inverse-bg": "#ffffff", "btn-inverse-fg": "#000000",
     primary: "#2563eb", "primary-active": "#0050b2",
-    positive: "#089981", negative: "#f7525f",
-    "tooltip-bg": "#e8e8e8", "tooltip-fg": "#111010",
-    "radius-default": "6px", "radius-full": "99px",
+    positive: "oklch(64.8% .17 155.8)", negative: "oklch(63.7% .208 25.3)",
+    "tooltip-bg": "#ffffff", "tooltip-fg": "#000000",
+    "radius-default": "0px", "radius-full": "99px",
   });
 
   await page.click('#tool_rail [data-panel-target="appearance"]');
@@ -237,14 +237,14 @@ test("portable design tokens and disabled controls match the brand contract", as
   const light = await tokens();
   expect(Object.values(light).every(Boolean)).toBe(true);
   expect(light).toMatchObject({
-    surface: "#fefefe", "surface-subtle": "#f3f3f3",
-    "text-primary": "#111010", "text-inverse": "#fefefe",
-    "border-default": "#dbdbdb",
-    "btn-inverse-bg": "#111010", "btn-inverse-fg": "#ffffff",
+    surface: "#ffffff", "surface-subtle": "#f6f6f6",
+    "text-primary": "#0f0f0f", "text-inverse": "#ffffff",
+    "border-default": "#e5e5e5",
+    "btn-inverse-bg": "#0f0f0f", "btn-inverse-fg": "#ffffff",
     primary: "#2563eb", "primary-active": "#0050b2",
-    positive: "#089981", negative: "#f7525f",
-    "tooltip-bg": "#3b3a3a", "tooltip-fg": "#ffffff",
-    "radius-default": "6px", "radius-full": "99px",
+    positive: "oklch(54.6% .16 155.8)", negative: "oklch(57.7% .215 27.3)",
+    "tooltip-bg": "#0f0f0f", "tooltip-fg": "#ffffff",
+    "radius-default": "0px", "radius-full": "99px",
   });
   const stale = await page.evaluate((names) => {
     const style = getComputedStyle(document.documentElement);
@@ -402,13 +402,13 @@ test("the toolbar's series type and style act on the ACTIVE cell, not always the
   expect(await type_of(0), "primary cell untouched").toBe("candlestick");
   // The area fill style group appears for the area-typed active chart.
   await expect(page.locator("#area_style")).toBeVisible();
-  await expect(page.locator("#area_top")).toHaveValue("#089981");
+  await expect(page.locator("#area_top")).toHaveValue("#00ac60");
   expect(await page.evaluate(() => {
     const options = window.__grid.cells()[1].chart.__seed_series.options();
     return [options.color, options.area_top_color, options.area_bottom_color];
     // The toolbar sets the series color; the engine derives the fill at the canonical strength, so
     // no opaque explicit fill is written.
-  })).toEqual(["#089981", "", ""]);
+  })).toEqual(["#00ac60", "", ""]);
 
   // The toolbar tracks the active cell: back on the primary, its type is selected again and
   // changes land there instead.
@@ -442,14 +442,14 @@ test("demo theme persists across reloads while runtime fixtures stay determinist
   await wait_grid(page);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await expect(page.locator("#theme_select")).toHaveValue("light");
-  expect(await page.evaluate(() => window.__chart.options().layout.background.color)).toBe("#fefefe");
+  expect(await page.evaluate(() => window.__chart.options().layout.background.color)).toBe("#ffffff");
 
   await page.click('#tool_rail [data-panel-target="appearance"]');
   await page.selectOption("#theme_select", "dark");
   await page.reload();
   await wait_grid(page);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  expect(await page.evaluate(() => window.__chart.options().layout.background.color)).toBe("#111010");
+  expect(await page.evaluate(() => window.__chart.options().layout.background.color)).toBe("#0f0f0f");
 
   await page.goto("/?runtimeTest=presentedFrame&backend=canvas2d&forceFallbackAdapter=1");
   await page.waitForFunction(() => window.__chart?.backend?.() !== undefined);
@@ -583,7 +583,7 @@ test("split dividers follow the axis border token (theme and explicit changes)",
   await page.selectOption("#theme_select", "light");
   await wait_grid(page);
   const light_border = await border_hex();
-  expect(light_border.toLowerCase()).toBe("#f3f3f3");
+  expect(light_border.toLowerCase()).toBe("#f6f6f6");
   expect(await divider_rgb()).toBe(to_rgb(light_border));
 
   // An explicit axis border change re-resolves the divider too.

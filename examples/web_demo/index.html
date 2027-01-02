@@ -5,18 +5,23 @@
 <!-- Match the device width without disabling browser zoom; chart gestures use the chart's touch handlers. -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Tickparse Charts — interactive demo</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&family=Geist+Mono:wght@400&display=swap" />
+<script>
+  const params = new URLSearchParams(location.search);
+  let theme = params.get("theme");
+  if (theme !== "light" && theme !== "dark") {
+    if (params.has("runtimeTest")) theme = "light";
+    else try { theme = localStorage.getItem("charts.demo.theme"); } catch { /* Storage may be blocked. */ }
+  }
+  document.documentElement.dataset.theme = theme === "light" ? "light" : "dark";
+</script>
 <link rel="stylesheet" href="./dist/charts.css" />
 <link rel="stylesheet" href="./general_dashboard.css" />
 <style>
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; overflow: hidden; background: var(--surface); }
   html { -webkit-font-smoothing: antialiased; }
-  body { color: var(--text-primary); font-family: var(--sans); font-size: 13px; font-weight: 400; }
-  button, input, select { font: inherit; }
+  #workspace, #bar { font-size: 13px; }
   button { cursor: pointer; }
-  button:disabled { color: var(--text-subtle); cursor: not-allowed; }
-  button:focus-visible, select:focus-visible, input:focus-visible { outline: 1px solid var(--text-primary); outline-offset: calc(1px * -1); }
   h1, h2 { text-wrap: balance; }
   p, .hint { text-wrap: pretty; }
   #wrap { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
@@ -29,21 +34,18 @@
   .brand { font-size: 13px; font-weight: 500; }
   .mobile-heading { display: none; }
   .lab-title { margin-top: 2px; color: var(--text-muted); font-size: 11px; }
-  #demo_mode_switch { display: flex; gap: 2px; padding: 3px; background: var(--surface-subtle); border: 1px solid var(--border-default); border-radius: var(--radius-default); }
-  #demo_mode_switch button { height: 32px; padding: 0 10px; border: 0; border-radius: var(--radius-default); background: transparent; color: var(--text-muted); font-size: 11px; font-weight: 500; transition: color 150ms, background-color 150ms; }
-  #demo_mode_switch button:hover:not(:disabled) { background: var(--btn-secondary-bg-hover); color: var(--text-primary); }
-  #demo_mode_switch button[aria-pressed="true"] { background: var(--surface); color: var(--text-primary); outline: 1px solid var(--border-default); outline-offset: calc(1px * -1); }
+  #demo_mode_switch, #feature_filters { display: flex; gap: 2px; border: 1px solid var(--outline-edge); }
+  :is(#demo_mode_switch, #feature_filters) button { border: 1px solid transparent; padding: 5px 9px; background: transparent; color: var(--text-secondary); font: 400 14px/21px var(--mono); text-transform: uppercase; letter-spacing: -.011em; }
+  :is(#demo_mode_switch, #feature_filters) button:hover { background: var(--segmented-hover-bg); color: var(--text-primary); }
+  :is(#demo_mode_switch, #feature_filters) button[aria-pressed="true"] { background: var(--btn-inverse-bg); color: var(--btn-inverse-fg); }
+  @media (max-width: 767px) { :is(#demo_mode_switch, #feature_filters) button { padding: 5px 6px; font-size: 12px; } }
   .market-summary { display: flex; align-items: center; gap: 10px; min-width: 0; padding-left: 16px; border-left: 1px solid var(--border-default); }
   .market-symbol { font-size: 13px; font-weight: 500; white-space: nowrap; }
   .market-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-muted); font-size: 11px; white-space: nowrap; }
   .market-price { min-width: 48px; padding-left: 6px; border-left: 2px solid var(--positive); color: var(--text-primary); font-weight: 500; font-variant-numeric: tabular-nums; }
   .market-price[data-direction="down"] { border-left-color: var(--negative); }
   #comparison_controls { display: flex; gap: 6px; align-items: center; margin-left: auto; }
-  #comparison_controls select, #comparison_controls button { height: 40px; color: var(--text-primary); background: var(--surface-subtle); border: 1px solid var(--surface-subtle-border); border-radius: var(--radius-default); transition: color 150ms, background-color 150ms, border-color 150ms; }
-  #comparison_controls select { max-width: 148px; padding: 0 8px; font-size: 12px; }
-  #comparison_controls button { padding: 0 10px; font-size: 12px; font-weight: 500; }
-  #comparison_controls select:hover:not(:disabled), #comparison_controls button:hover:not(:disabled) { border-color: var(--border-stronger); background: var(--btn-secondary-bg-hover); }
-  #comparison_clear:disabled { color: var(--text-subtle); }
+  #comparison_controls select { max-width: 148px; }
 #comparison_list { display: flex; flex-direction: column; gap: 6px; width: 100%; }
 #comparison_list .comparison-row { display: flex; align-items: center; gap: 8px; }
 #comparison_list .comparison-name { min-width: 56px; font-weight: 500; }
@@ -51,16 +53,11 @@
 #comparison_list select { flex: 1; }
   #live_controls { display: flex; gap: 6px; align-items: center; }
   #live_controls[hidden] { display: none; }
-  #live_controls button, #live_controls select { height: 40px; color: var(--text-primary); background: var(--surface-subtle); border: 1px solid var(--surface-subtle-border); border-radius: var(--radius-default); font-size: 12px; transition: color 150ms, background-color 150ms, border-color 150ms; }
-  #live_controls button:hover:not(:disabled), #live_controls select:hover:not(:disabled) { border-color: var(--border-stronger); background: var(--btn-secondary-bg-hover); }
-  #live_toggle { display: inline-flex; gap: 6px; align-items: center; padding: 0 10px; font-weight: 500; }
-  #live_toggle .live-dot { width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--text-subtle); }
-  #live_toggle[aria-pressed="true"] { color: var(--text-positive); border-color: var(--positive); background: var(--positive-subtle); }
-  #live_toggle[aria-pressed="true"] .live-dot { background: var(--positive); animation: live-pulse 1.6s ease-in-out infinite; }
+  #live_toggle .live-dot { width: 8px; height: 8px; border-radius: var(--radius-full); background: currentColor; }
+  #live_toggle[aria-pressed="true"] { color: var(--text-positive); border-color: var(--positive); background: transparent; }
+  #live_toggle[aria-pressed="true"] .live-dot { background: currentColor; animation: live-pulse 1.6s ease-in-out infinite; }
   @keyframes live-pulse { 50% { opacity: .3; } }
   #live_speed { padding: 0 6px; font-variant-numeric: tabular-nums; }
-  #replay_toggle { display: inline-flex; gap: 6px; align-items: center; height: 40px; padding: 0 10px; color: var(--text-primary); background: var(--surface-subtle); border: 1px solid var(--surface-subtle-border); border-radius: var(--radius-default); font-size: 12px; font-weight: 500; transition: color 150ms, background-color 150ms, border-color 150ms; }
-  #replay_toggle:hover:not(:disabled) { border-color: var(--border-stronger); background: var(--btn-secondary-bg-hover); }
   #replay_toggle[aria-pressed="true"] { color: var(--text-primary); border-color: var(--primary); background: color-mix(in srgb, var(--primary) 16%, var(--surface)); }
   #replay_toggle svg { width: 18px; height: 18px; color: var(--text-muted); }
   #replay_toggle:hover:not(:disabled) svg, #replay_toggle[aria-pressed="true"] svg { color: currentColor; }
@@ -70,7 +67,7 @@
   #replay_bar button:hover:not(:disabled) { color: var(--text-primary); background: var(--btn-secondary-bg); }
   #replay_bar button:disabled { color: var(--text-subtle); opacity: 1; }
   #replay_bar svg { width: 20px; height: 20px; }
-  #replay_bar select { height: 36px; padding: 0 6px; color: var(--text-primary); background: var(--surface-subtle); border: 1px solid var(--surface-subtle-border); border-radius: var(--radius-default); font-size: 12px; font-variant-numeric: tabular-nums; }
+  #replay_bar select { font-variant-numeric: tabular-nums; }
   #replay_bar .replay-sep { width: 1px; height: 24px; margin: 0 2px; background: var(--border-default); }
   #replay_hint { padding: 0 8px; color: var(--text-muted); }
   #replay_hint .replay-hint-touch { display: none; }
@@ -84,8 +81,8 @@
   #quick_actions { display: flex; gap: 2px; align-items: center; }
   .icon-button, #quick_actions button, #tool_rail :is(button, .cursor-picker) { display: inline-grid; place-items: center; border: 1px solid transparent; background: transparent; color: var(--text-muted); transition: color 150ms, background-color 150ms, border-color 150ms; }
   .icon-button, #quick_actions button { flex-shrink: 0; width: 40px; height: 40px; padding: 0; border-radius: var(--radius-default); }
-  .icon-button:hover:not(:disabled), #quick_actions button:hover:not(:disabled), #tool_rail :is(button, .cursor-picker):hover:not(:disabled) { color: var(--text-primary); background: var(--btn-secondary-bg); }
-  .icon-button:active:not(:disabled), #quick_actions button:active:not(:disabled), #tool_rail :is(button, .cursor-picker):active:not(:disabled) { color: var(--text-primary); background: var(--btn-secondary-bg-hover); }
+  .icon-button:hover:not(:disabled), #quick_actions button:hover:not(:disabled), #tool_rail :is(button, .cursor-picker):hover:not(:disabled) { color: var(--text-primary); background: var(--menu-hover); }
+  .icon-button:active:not(:disabled), #quick_actions button:active:not(:disabled), #tool_rail :is(button, .cursor-picker):active:not(:disabled) { color: var(--text-primary); background: var(--btn-secondary-bg); }
   .icon-button svg, #quick_actions svg, #tool_rail svg { width: 20px; height: 20px; }
   /* The header tools lay out inline on wide screens and collapse into the More menu on compact ones. */
   #header_tools { display: contents; }
@@ -125,7 +122,7 @@
   .cursor-picker:has([value="cross"]:checked) .cross,
   .cursor-picker:has([value="dot"]:checked) .dot,
   .cursor-picker:has([value="arrow"]:checked) .arrow { display: block; }
-  #inspector { z-index: 11; display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; background: var(--surface); border-left: 1px solid var(--border-default); }
+  #inspector { --text-muted: var(--text-secondary); z-index: 11; display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; background: var(--current-surface); border-left: 1px solid var(--border-default); }
   #inspector[data-open="false"] { display: none; }
   #inspector_header { padding: 18px 20px 16px; border-bottom: 1px solid var(--border-default); }
   #inspector_header h1 { margin: 0; font-size: 16px; font-weight: 500; }
@@ -159,30 +156,29 @@
   #inspector label:has(input[type="checkbox"]), #inspector label:has(input[type="radio"]) { flex: 1 1 44%; cursor: pointer; color: var(--text-primary); }
   #inspector label > select, #inspector label > input:not([type="checkbox"]):not([type="radio"]), #inspector label > span:last-child { margin-left: auto; }
   #inspector label > input[type="range"] + span { margin-left: 0; min-width: 20px; text-align: right; }
-  #inspector button, #inspector select, #inspector input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) { min-height: 40px; max-width: 100%; background: var(--surface-subtle); color: var(--text-primary); border: 1px solid var(--surface-subtle-border); border-radius: var(--radius-default); transition: color 150ms, background-color 150ms, border-color 150ms; }
+  #inspector :is(button, select, input) { max-width: 100%; }
+  #inspector [role="alert"] { color: var(--text-negative); }
+  #inspector :is(input[type="number"], label > span:last-child), .market-price, #replay_clock { font-family: var(--mono); }
   #inspector select, #inspector input[type="text"], #inspector input[type="number"] { width: 160px; padding: 6px 8px; }
-  #inspector button { min-width: 40px; padding: 8px 12px; font-size: 12px; font-weight: 500; }
-  #inspector button:hover:not(:disabled) { border-color: var(--border-stronger); background: var(--btn-secondary-bg-hover); }
-  #inspector button:active:not(:disabled) { border-color: var(--border-stronger); background: var(--btn-secondary-bg-press); }
-  #inspector input[type="color"] { width: 44px; padding: 5px; cursor: pointer; }
+  #inspector .btn { min-width: 40px; font-size: 12px; white-space: normal; }
+  #inspector .tool-buttons button { padding: 5px 8px; }
+  #inspector input[type="color"] { width: 44px; }
   #inspector input[type="range"] { width: 132px; min-height: 40px; accent-color: var(--primary); }
   #inspector input[type="checkbox"], #inspector input[type="radio"] { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); flex-shrink: 0; }
   #inspector .hint { flex-basis: 100%; color: var(--text-muted); font-size: 11px; line-height: 1.6; }
   #inspector input, #inspector label > span, #feature_active_count, #comparison_count { font-variant-numeric: tabular-nums; }
-  #inspector textarea { flex-basis: 100%; min-width: 0; padding: 6px 8px; font: 11px/1.4 ui-monospace, monospace; color: var(--text-primary); background: var(--input-bg); border: 1px solid var(--input-border); border-radius: var(--radius-default); resize: vertical; }
+  #inspector textarea { flex-basis: 100%; min-width: 0; padding: 6px 8px; font: 12px/1.5 var(--mono); }
 
   #feature_lab_group { display: block !important; }
   .feature-lab-intro { margin: 0 0 16px; color: var(--text-muted); font-size: 12px; line-height: 1.6; }
   .feature-search-wrap { position: relative; display: block !important; width: 100%; }
   .feature-search-wrap svg { position: absolute; top: 11px; left: 12px; width: 18px; height: 18px; color: var(--text-muted); pointer-events: none; }
   #feature_search { width: 100%; padding: 8px 12px 8px 38px; }
-  #feature_filters { display: flex; gap: 4px; width: 100%; margin: 12px 0 16px; padding: 4px; background: var(--surface-subtle); border: 1px solid var(--border-default); border-radius: var(--radius-default); }
-  #feature_filters button { flex: 1; min-width: 0; padding: 6px; font-size: 11px; border-color: transparent; background: transparent; color: var(--text-muted); }
-  #feature_filters button:hover:not(:disabled) { color: var(--text-primary); background: var(--btn-secondary-bg-hover); border-color: transparent; }
-  #feature_filters button[aria-pressed="true"] { color: var(--text-primary); background: var(--surface); border-color: var(--surface-subtle-border); }
+  #feature_filters { width: 100%; margin: 12px 0 16px; }
+  #feature_filters button { flex: 1; min-width: 0; font-size: 12px; padding-inline: 4px; }
   .scenario-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; width: 100%; }
-  .scenario-grid .feature-card { display: grid; grid-template-columns: 32px minmax(0, 1fr); grid-template-rows: auto auto; gap: 3px 12px; min-height: 64px; padding: 10px 8px; text-align: left; background: transparent; border-color: transparent; border-radius: var(--radius-default); font-weight: 400; }
-  .scenario-grid .feature-card:hover:not(:disabled) { background: var(--btn-secondary-bg); border-color: var(--border-default); }
+  .scenario-grid .feature-card { display: grid; grid-template-columns: 32px minmax(0, 1fr); grid-template-rows: auto auto; gap: 3px 12px; min-height: 64px; padding: 10px 8px; text-align: left; background: transparent; border: 1px solid transparent; color: var(--text-primary); border-radius: var(--radius-default); font-weight: 400; }
+  .scenario-grid .feature-card:hover:not(:disabled) { background: var(--menu-hover); border-color: var(--border-default); }
   .feature-card .feature-icon { grid-row: 1 / 3; display: grid; place-items: center; width: 32px; height: 32px; margin-top: 2px; color: var(--text-muted); }
   .feature-card svg { width: 20px; height: 20px; }
   .feature-card strong { font-size: 13px; font-weight: 500; white-space: normal; }
@@ -222,7 +218,7 @@
     html:not([data-demo-mode="general"]) .brand-lockup { margin-right: 0; }
     #more_toggle { display: inline-grid; }
     #more_toggle[aria-expanded="true"] { color: var(--text-primary); background: var(--btn-secondary-bg-hover); }
-    #header_tools { position: absolute; top: calc(100% + 4px); right: 8px; z-index: 30; display: none; flex-direction: column; gap: 10px; width: min(340px, calc(100vw - 16px)); max-height: calc(100dvh - var(--demo-header-height, 60px) - 16px); overflow-y: auto; padding: 12px; background: var(--surface-subtle); border: 1px solid var(--surface-subtle-border); border-radius: var(--radius-default); }
+    #header_tools { position: absolute; top: calc(100% + 4px); right: 8px; z-index: 30; display: none; flex-direction: column; gap: 10px; width: min(340px, calc(100vw - 16px)); max-height: calc(100dvh - var(--demo-header-height, 60px) - 16px); overflow-y: auto; padding: 12px; --current-surface: var(--menu-bg); --current-border: var(--edge); background: var(--current-surface); border: 1px solid var(--edge); border-radius: var(--radius-default); }
     #header_tools[data-open="true"] { display: flex; }
     #header_tools #comparison_controls { flex-wrap: wrap; margin-left: 0; }
     #header_tools #comparison_controls select { flex: 1 1 calc(50% - 3px); max-width: none; }
@@ -242,7 +238,7 @@
     #inspector button, #inspector select, #inspector label, #inspector input:not([type="checkbox"]):not([type="radio"]) { min-height: 44px; }
     #inspector select, #inspector input[type="text"], #inspector input[type="number"] { width: 140px; }
     #feature_filters button { padding: 4px; font-size: 10px; }
-    #mobile_backdrop { position: fixed; inset: var(--demo-header-height, 60px) 0 0 64px; z-index: 10; background: color-mix(in srgb, var(--surface) 50%, transparent); }
+    #mobile_backdrop { position: fixed; inset: var(--demo-header-height, 60px) 0 0 64px; z-index: 10; background: var(--backdrop); }
     #mobile_backdrop[data-open="true"] { display: block; }
     .brand-lockup { min-width: auto; margin-right: auto; }
     .brand-copy { display: none; }
@@ -258,7 +254,6 @@
     .brand-lockup { display: none; }
     html:not([data-demo-mode="general"]) .mobile-heading { min-width: 0; margin: 0; overflow: hidden; font-size: 15px; text-overflow: ellipsis; white-space: nowrap; }
     #demo_mode_switch { flex-shrink: 0; margin-right: auto; }
-    #demo_mode_switch button { height: 36px; padding: 0 8px; }
     #workspace, #workspace[data-inspector-open="false"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
     #chart_wrap { grid-column: 1; grid-row: 1; }
     #tool_rail { grid-column: 1; grid-row: 2; flex-direction: row; gap: 0; height: var(--demo-rail-height); padding: 4px 4px env(safe-area-inset-bottom); border-right: 0; border-top: 1px solid var(--border-default); }
@@ -288,17 +283,16 @@
     #inspector, #theme_toggle [data-theme-icon] { transition: none; }
     #live_toggle .live-dot { animation: none !important; }
   }
-  /* Design-system component patterns: capsule segmented tabs, borderless secondary buttons, flat inputs. */
-  #demo_mode_switch, #feature_filters { padding: 3px; background: var(--segmented-bg); border: 1px solid var(--segmented-border); border-radius: var(--radius-full); }
-  #demo_mode_switch button, #feature_filters button { border: 1px solid transparent; border-radius: var(--radius-full); }
-  #demo_mode_switch button[aria-pressed="true"], #feature_filters button[aria-pressed="true"] { color: var(--text-primary); background: var(--segmented-active-bg); border-color: var(--segmented-active-border); outline: 0; }
-  #comparison_controls button, #live_controls button, #replay_toggle, #inspector button:not(.feature-card, [data-feature-filter], .icon_picker button, [aria-pressed="true"]) { background: var(--btn-secondary-bg); border-color: transparent; }
-  #comparison_controls button:hover:not(:disabled), #live_controls button:hover:not(:disabled), #replay_toggle:hover:not(:disabled), #inspector button:not(.feature-card, [data-feature-filter], .icon_picker button, [aria-pressed="true"]):hover:not(:disabled) { background: var(--btn-secondary-bg-hover); border-color: transparent; }
-  #inspector input:not([type="checkbox"], [type="radio"], [type="range"]) { background: var(--input-bg); border-color: var(--input-border); }
-  /* Dropdown triggers are outline buttons on their host surface. */
-  #comparison_controls select, #live_controls select, #replay_bar select, #inspector select, #drawing_settings select { background: var(--btn-outline-bg); border-color: var(--btn-outline-border); }
-  #comparison_controls select:hover:not(:disabled), #live_controls select:hover:not(:disabled), #replay_bar select:hover:not(:disabled), #inspector select:hover:not(:disabled), #drawing_settings select:hover:not(:disabled) { background: color-mix(in srgb, var(--text-primary) var(--btn-outline-hover-mix), var(--btn-outline-bg)); border-color: var(--btn-outline-border); }
-  #replay_bar, #drawing_settings { --btn-outline-bg: var(--component-bg); --btn-outline-border: var(--component-border); }
+  /* Native selects with a menu picker are outline triggers. Other inputs remain fields. */
+  :is(#header_tools, #inspector, #replay_bar, #drawing_settings) select {
+    --btn-outline-bg: var(--current-surface);
+    background: var(--btn-outline-bg); border: 1px solid var(--btn-outline-border); color: var(--outline-label);
+    font: 400 13px/21px var(--mono); text-transform: uppercase; letter-spacing: -.011em;
+    transition: background-color var(--control-ease), border-color var(--control-ease), color var(--control-ease);
+  }
+  :is(#header_tools, #inspector, #replay_bar, #drawing_settings) select:enabled:hover:not(:focus) { border-color: var(--border-stronger); background: color-mix(in srgb, var(--btn-outline-bg) 95%, var(--text-primary)); color: var(--text-primary); }
+  :is(#header_tools, #inspector, #replay_bar, #drawing_settings) select:enabled:active { background: color-mix(in srgb, var(--btn-outline-bg) 90%, var(--text-primary)); }
+  :is(#header_tools, #inspector, #replay_bar, #drawing_settings) select:focus { border-color: var(--brand-readable); outline: 0; }
 
   /* Sliders: a thin neutral track with a primary thumb. */
   #inspector input[type="range"], #drawing_settings input[type="range"] { appearance: none; background: transparent; cursor: pointer; }
@@ -308,14 +302,11 @@
   #inspector input[type="range"]::-moz-range-thumb, #drawing_settings input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--primary); }
 
   /* Control geometry: padding sizes every control (no fixed heights) and labels never wrap. */
-  #comparison_controls :is(select, button), #live_controls :is(select, button), #replay_toggle { height: auto; padding: 6px calc(var(--btn-padding) - 1px); font-size: 13px; line-height: 1.23; white-space: nowrap; }
+  #comparison_controls :is(select, button), #live_controls :is(select, button), #replay_toggle { height: 37px; padding: 6px 9px; white-space: nowrap; }
   .icon-button, #quick_actions button { width: auto; height: auto; padding: 7px; }
   .icon-button svg, #quick_actions svg, #replay_toggle svg { width: 16px; height: 16px; }
   /* An icon wrapper is exactly as tall as its icon, so padding alone sizes the button. */
   :is(.icon-button, #quick_actions button, #replay_toggle) > [data-icon] { display: grid; }
-  #inspector button:not(.feature-card, .icon_picker button), #inspector select { min-height: 0; padding: 6px calc(var(--btn-padding) - 1px); line-height: 1.23; }
-  #inspector input:not([type="checkbox"], [type="radio"], [type="range"]) { min-height: 0; }
-  #demo_mode_switch button { height: auto; padding: 5px 14px; line-height: 1.25; }
   .feature-search-wrap svg { top: 9px; }
   @media (max-width: 820px), (max-height: 500px) and (pointer: coarse) {
     .icon-button, #quick_actions button { width: 44px; height: 44px; }
@@ -337,15 +328,13 @@
     select, ::picker(select) { appearance: base-select; }
     select { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; white-space: nowrap; line-height: 1.23; }
     select::picker-icon { content: ""; flex: none; width: 14px; height: 14px; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E") center / contain no-repeat; }
-    ::picker(select) { margin: 4px 0; padding: 4px; min-width: anchor-size(width); max-height: 320px; border: 0; border-radius: var(--radius-large); background: var(--menu-bg); color: var(--text-primary); }
-    option { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 0; padding: 7px 10px; border-radius: var(--radius-default); background: transparent; color: var(--menu-item-fg); font: 400 13px var(--sans); white-space: nowrap; }
+    ::picker(select) { margin: 4px 0; padding: 4px; min-width: anchor-size(width); max-height: 320px; border: 1px solid var(--edge); border-radius: var(--radius-large); background: var(--menu-bg); color: var(--text-primary); }
+    option { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 0; padding: 7px 10px; border-radius: var(--radius-default); background: transparent; color: var(--menu-item-fg); font: 400 13px var(--sans); white-space: nowrap; text-transform: none; }
     option:is(:hover, :focus-visible) { background: var(--menu-item-hover-bg); color: var(--text-primary); outline: 0; }
     option:checked { color: var(--text-primary); }
     option::checkmark { order: 1; content: ""; width: 14px; height: 14px; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5'%3E%3Cpath d='M3 8.5l3 3 7-7'/%3E%3C/svg%3E") center / contain no-repeat; }
   }
 
-  /* Floating panels share the card chrome. */
-  #replay_bar, #drawing_settings, #header_tools:not(:empty)[data-open="true"] { background: var(--component-bg); border-color: var(--component-border); border-radius: var(--radius-medium); }
   #drawing_settings header { margin: -12px -12px 8px; padding: 10px 12px; border-bottom: 1px solid var(--border-default); }
   #drawing_settings_close { width: 24px; height: 24px; border: 0; border-radius: var(--radius-default); background: transparent; color: var(--text-muted); }
   #drawing_settings_close:hover { background: var(--btn-secondary-bg); color: var(--text-primary); }
@@ -392,30 +381,30 @@
           <option value="right">Right scale</option>
           <option value="pane">New pane</option>
         </select>
-        <button id="comparison_add" type="button" title="Add the selected symbol, drawn like the active chart's series">Compare</button>
-        <button id="comparison_clear" type="button" title="Remove comparison symbols from the active chart" disabled>Clear <span id="comparison_count">0</span></button>
+        <button class="btn btn-outline" id="comparison_add" type="button" title="Add the selected symbol, drawn like the active chart's series">Compare</button>
+        <button class="btn btn-destructive" id="comparison_clear" type="button" title="Remove comparison symbols from the active chart" disabled>Clear <span id="comparison_count">0</span></button>
       </div>
       <div id="live_controls" role="group" aria-label="Live market feed">
-        <button id="live_toggle" type="button" aria-pressed="false" title="Stream a simulated live market: 1-minute bars, tick-by-tick trades, and a level-two book"><span class="live-dot" aria-hidden="true"></span>Live</button>
+        <button class="btn btn-outline" id="live_toggle" type="button" aria-pressed="false" title="Stream a simulated live market: 1-minute bars, tick-by-tick trades, and a level-two book"><span class="live-dot" aria-hidden="true"></span>Live</button>
         <select id="live_speed" aria-label="Live feed speed" title="Simulated clock speed (1x is wall-clock time)">
           <option value="1" selected>1x</option>
           <option value="10">10x</option>
           <option value="60">60x</option>
         </select>
       </div>
-      <button id="replay_toggle" type="button" aria-pressed="false" aria-label="Bar replay" title="Bar replay: pick a start candle with the scissors cursor, then play the market forward"><span data-icon="scissors"></span><span class="replay-label">Replay</span></button>
+      <button class="btn btn-outline" id="replay_toggle" type="button" aria-pressed="false" aria-label="Bar replay" title="Bar replay: pick a start candle with the scissors cursor, then play the market forward"><span data-icon="scissors"></span><span class="replay-label">Replay</span></button>
       <nav id="quick_actions" aria-label="Active chart actions">
-        <button id="undo_drawing_btn" type="button" aria-label="Undo drawing" title="Undo the last drawing change in the active chart"><span data-icon="undo"></span></button>
-        <button id="redo_drawing_btn" type="button" aria-label="Redo drawing" title="Redo the last drawing change in the active chart"><span data-icon="redo"></span></button>
-        <button id="reset_view_btn" type="button" aria-label="Reset chart view" title="Reset the active chart's time and price views"><span data-icon="refresh"></span></button>
+        <button class="btn btn-ghost btn-icon" id="undo_drawing_btn" type="button" aria-label="Undo drawing" title="Undo the last drawing change in the active chart"><span data-icon="undo"></span></button>
+        <button class="btn btn-ghost btn-icon" id="redo_drawing_btn" type="button" aria-label="Redo drawing" title="Redo the last drawing change in the active chart"><span data-icon="redo"></span></button>
+        <button class="btn btn-ghost btn-icon" id="reset_view_btn" type="button" aria-label="Reset chart view" title="Reset the active chart's time and price views"><span data-icon="refresh"></span></button>
       </nav>
       <span id="status"></span>
       </div>
-      <button id="more_toggle" class="icon-button" type="button" aria-label="More chart actions" title="Compare, live feed, replay, undo, and reset" aria-expanded="false" aria-controls="header_tools"><span data-icon="more"></span></button>
-      <button id="theme_toggle" class="icon-button" type="button" aria-label="Switch to light theme" title="Toggle light and dark theme">
+      <button id="more_toggle" class="icon-button btn btn-ghost btn-icon" type="button" aria-label="More chart actions" title="Compare, live feed, replay, undo, and reset" aria-expanded="false" aria-controls="header_tools"><span data-icon="more"></span></button>
+      <button id="theme_toggle" class="icon-button btn btn-ghost btn-icon" type="button" aria-label="Switch to light theme" title="Toggle light and dark theme">
         <span data-icon="moon" data-theme-icon="dark"></span><span data-icon="sun" data-theme-icon="light"></span>
       </button>
-      <button id="inspector_toggle" class="icon-button" type="button" aria-label="Toggle chart controls" title="Toggle chart controls"><span data-icon="panel"></span></button>
+      <button id="inspector_toggle" class="icon-button btn btn-ghost btn-icon" type="button" aria-label="Toggle chart controls" title="Toggle chart controls"><span data-icon="panel"></span></button>
     </div>
   </header>
 
@@ -443,7 +432,7 @@
       <button type="button" data-panel-target="appearance" aria-label="Appearance" title="Appearance: theme, crosshair, axes, and interaction"><span data-icon="settings"></span></button>
     </nav>
 
-    <aside id="inspector" aria-label="Chart controls" data-open="true">
+    <aside data-surface="subtle" id="inspector" aria-label="Chart controls" data-open="true">
       <div id="inspector_header">
         <h1 id="panel_title">Indicators</h1>
         <p id="panel_hint">Add built-in studies and the volume histogram.</p>
@@ -472,7 +461,7 @@
       </div>
       <div id="feature_grid" class="scenario-grid" aria-live="polite"></div>
       <div id="feature_empty">No matching features.</div>
-      <div id="feature_lab_status"><span id="feature_active_count">No features active</span><button id="feature_clear" type="button">Clear lab</button></div>
+      <div id="feature_lab_status"><span id="feature_active_count">No features active</span><button class="btn btn-destructive" id="feature_clear" type="button">Clear lab</button></div>
     </section>
 
     <!-- footprint presentation: engine-owned cell modes and the per-bar summary -->
@@ -521,7 +510,7 @@
       <label>candle down <input type="color" id="footprint_range_down_color" value="#f7525f"></label>
       <label title="Volume line of the bar summary">summary V <input type="color" id="footprint_summary_text_color" value="#717171"></label>
       <label title="Volume rows with no net delta">unclassified <input type="color" id="footprint_unclassified_color" value="#717171"></label>
-      <button id="footprint_colors_reset" title="Return the colors above to the theme defaults">theme colors</button>
+      <button type="button" class="btn btn-secondary" id="footprint_colors_reset" title="Return the colors above to the theme defaults">theme colors</button>
     </div>
 
     <div class="group" id="type_group" data-panel="series" data-caption="Series">
@@ -556,13 +545,13 @@
       <label><input type="checkbox" id="wick_visible" checked> wicks</label>
       <label><input type="checkbox" id="border_visible" checked> borders</label>
       <label title="Engine-owned Heikin Ashi projection; the canonical bars stay raw"><input type="checkbox" id="heikin_ashi_toggle"> heikin ashi</label>
-      <button id="candle_parts_reset" type="button" title="Reset wick/border colors to follow the body colors">reset parts</button>
+      <button class="btn btn-secondary" id="candle_parts_reset" type="button" title="Reset wick/border colors to follow the body colors">reset parts</button>
     </div>
 
     <!-- line/area stroke -->
     <div class="group" id="line_style" data-panel="series" data-caption="Line style" hidden>
       <h2>Line style</h2>
-      <label id="line_color_label">color <input type="color" id="line_color" value="#2196f3"></label>
+      <label id="line_color_label">color <input type="color" id="line_color"></label>
       <label>width <input type="range" id="line_width" min="1" max="8" step="1" value="2"><span id="line_width_val">2</span></label>
       <label><input type="checkbox" id="point_markers_toggle"> point markers</label>
       <label><input type="checkbox" id="last_price_pulse_toggle" checked> last-price pulse</label>
@@ -571,7 +560,7 @@
     <!-- area fill -->
     <div class="group" id="area_style" data-panel="series" data-caption="Area style" hidden>
       <h2>Area style</h2>
-      <label>color <input type="color" id="area_top" value="#089981"></label>
+      <label>color <input type="color" id="area_top"></label>
     </div>
 
     <div class="group" id="overlays_group" data-panel="indicators" data-caption="Indicators">
@@ -591,8 +580,8 @@
       <label>Custom IANA
         <input type="text" id="session_zones_custom_tz" placeholder="e.g. Asia/Kolkata" aria-label="Custom IANA time zone">
       </label>
-      <button id="session_zones_apply_tz" type="button">Apply zone</button>
-      <button id="session_zones_reset" type="button">Defaults</button>
+      <button class="btn btn-primary" id="session_zones_apply_tz" type="button">Apply zone</button>
+      <button class="btn btn-secondary" id="session_zones_reset" type="button">Defaults</button>
       <span class="hint">Edit start/end times (HH:MM, supports overnight wrap) in any IANA time zone</span>
       <div id="session_zones_rows" style="display:grid;width:100%"></div>
       <span id="session_zones_error" role="alert"></span>
@@ -605,9 +594,9 @@
 
     <div class="group" id="multi_chart_group" data-panel="workspace" data-caption="Multi-chart" title="Split into independent charts (engine workspace): each cell is a full chart with its own scales, type, and data. Click a chart to make it active — split/close, series type, and style then act on it; drag the divider to resize.">
       <h2>Multi-chart</h2>
-      <button id="split_h" type="button" title="Split the active chart side by side">split ↔</button>
-      <button id="split_v" type="button" title="Split the active chart stacked">split ↕</button>
-      <button id="close_cell" type="button" title="Close the active chart (not the primary one)">close</button>
+      <button class="btn btn-outline" id="split_h" type="button" title="Split the active chart side by side">split ↔</button>
+      <button class="btn btn-outline" id="split_v" type="button" title="Split the active chart stacked">split ↕</button>
+      <button class="btn btn-destructive" id="close_cell" type="button" title="Close the active chart (not the primary one)">close</button>
       <label title="Paywall-style cap on live charts (the workspace's usage signal reports every change)">max
         <select id="max_charts">
           <option value="0" selected>∞</option>
@@ -801,8 +790,8 @@
           <option value="bottom">bottom</option>
         </select>
       </label>
-      <button id="open_drawing_settings" type="button" title="Open settings for the selected drawing (or double-click a drawing)">settings</button>
-      <button id="clear_drawings" type="button" title="Remove every drawing">clear all</button>
+      <button class="btn btn-outline" id="open_drawing_settings" type="button" title="Open settings for the selected drawing (or double-click a drawing)">settings</button>
+      <button class="btn btn-destructive" id="clear_drawings" type="button" title="Remove every drawing">clear all</button>
       <label title="Keep the drawing tool armed after each shape; Esc or right-click cancels only an unfinished shape"><input type="checkbox" id="keep_drawing"> keep drawing</label>
       <span class="hint">Ctrl = snap (while drawing) · Alt+click chart = fullscreen · Alt+Shift+V/H = split ↔/↕ · Shift = straighten</span>
     </div>
@@ -810,15 +799,15 @@
     <div class="group" id="date_label_group" data-panel="drawings" data-caption="Date label">
       <h2>Date label</h2>
       <label title="Bars before the latest bar; the engine snaps the time to that bar's period">bars back <input type="number" id="date_label_bars_back" min="0" step="1" value="10"></label>
-      <button id="date_label_show" type="button" title="Show the engine date label on the chosen bar">show</button>
-      <button id="date_label_clear" type="button" title="Close the date label">clear</button>
+      <button class="btn btn-outline" id="date_label_show" type="button" title="Show the engine date label on the chosen bar">show</button>
+      <button class="btn btn-secondary" id="date_label_clear" type="button" title="Close the date label">clear</button>
       <span class="hint" id="date_label_status" role="status"></span>
     </div>
 
     <div class="group" id="drawings_io_group" data-panel="drawings" data-caption="Drawings document">
       <h2>Drawings document</h2>
-      <button id="drawings_export" type="button" title="Write the active chart's drawings as a JSON document below">export drawings</button>
-      <button id="drawings_import" type="button" title="Replace the active chart's drawings with the JSON document below">import drawings</button>
+      <button class="btn btn-outline" id="drawings_export" type="button" title="Write the active chart's drawings as a JSON document below">export drawings</button>
+      <button class="btn btn-primary" id="drawings_import" type="button" title="Replace the active chart's drawings with the JSON document below">import drawings</button>
       <textarea id="drawings_document" rows="4" spellcheck="false" aria-label="Drawings document JSON"></textarea>
       <span class="hint" id="drawings_io_status" role="status"></span>
     </div>
@@ -828,7 +817,7 @@
       <label title="Hypothetical balance used by position drawing statistics">balance <input type="number" id="position_account_size" min="0.01" max="1000000000000000" step="any" value="1000"></label>
       <label title="Percentage of the hypothetical balance risked at the stop">risk % <input type="number" id="position_risk_percent" min="0" max="100" step="any" value="25"></label>
       <label title="Host-supplied quantity for placing the selected Long/Short Position drawing">order qty <input type="number" id="position_order_quantity" min="0.00000001" step="any" value="1"></label>
-      <button id="place_position_order" type="button" disabled title="Place one host-authoritative bracket order from the selected Long/Short Position drawing">place order</button>
+      <button class="btn btn-primary" id="place_position_order" type="button" disabled title="Place one host-authoritative bracket order from the selected Long/Short Position drawing">place order</button>
     </div>
 
     <div class="group" id="crosshair_group" data-panel="appearance" data-caption="Crosshair">
@@ -844,7 +833,7 @@
       <label><input type="checkbox" id="cross_vert_visible" checked> vertical line</label>
       <label><input type="checkbox" id="cross_horz_visible" checked> horizontal line</label>
       <label title="Magnet modes and drawing magnets also snap to indicator lines and volume bars"><input type="checkbox" id="snap_to_indicators"> snap to indicators</label>
-      <label>color <input type="color" id="cross_color" value="#141414"></label>
+      <label>color <input type="color" id="cross_color"></label>
       <label>w <input type="range" id="cross_width" min="1" max="4" step="1" value="1"><span id="cross_width_val">1</span></label>
       <label>style
         <select id="cross_style">
@@ -876,7 +865,9 @@
       </label>
       <label>font
         <select id="font_family">
-          <option value="system-ui, sans-serif" selected>system</option>
+          <option value="StudioGeist, Geist, system-ui, sans-serif" selected>Geist</option>
+          <option value="system-ui, sans-serif">system</option>
+          <option value="JetBrains Mono, monospace">JetBrains Mono</option>
           <option value="monospace">mono</option>
           <option value="Georgia, serif">serif</option>
         </select>
@@ -966,7 +957,7 @@
     <main id="chart_wrap">
       <div id="chart_container"></div>
       <div id="legend">O — H — L — C —</div>
-      <div id="replay_bar" role="toolbar" aria-label="Bar replay" data-phase="off" hidden>
+      <div data-surface="subtle" id="replay_bar" role="toolbar" aria-label="Bar replay" data-phase="off" hidden>
         <span id="replay_hint"><span class="replay-hint-fine">Click a candle to start replay · Esc cancels</span><span class="replay-hint-touch">Tap a candle to start replay</span></span>
         <button id="replay_reselect" type="button" data-replay-active aria-label="Select a new start bar" title="Select a new start bar"><span data-icon="scissors"></span></button>
         <span class="replay-sep" data-replay-active></span>
@@ -994,7 +985,7 @@
         <button id="replay_realtime" type="button" data-replay-active title="Leave replay and show all data">Jump to real time</button>
         <button id="replay_exit" type="button" aria-label="Exit replay" title="Exit replay"><span data-icon="close"></span></button>
       </div>
-<section id="drawing_settings" role="dialog" aria-label="Drawing settings" hidden>
+<section data-surface="subtle" id="drawing_settings" role="dialog" aria-label="Drawing settings" hidden>
   <header><span id="drawing_settings_title">Settings</span><button type="button" id="drawing_settings_close" aria-label="Close settings">×</button></header>
   <div id="drawing_settings_fields"></div>
 </section>
@@ -1003,7 +994,7 @@
       <div class="general-error" id="general_dashboard_error" role="alert"></div>
       <div class="general-toolbar" role="group" aria-label="General chart filters">
         <h1>General charts</h1>
-        <button type="button" data-general-filter="all" aria-pressed="true">All</button>
+        <button class="btn btn-outline" type="button" data-general-filter="all" aria-pressed="true">All</button>
         <span class="general-spacer"></span>
         <div class="general-runtime-badge" id="general_runtime_badge">Waiting for viewport…</div>
       </div>
@@ -1063,23 +1054,16 @@ const requested_dpr = Number.parseFloat(query.get("dpr") ?? "");
 const theme_param = query.get("theme");
 const requested_demo_mode = query.get("demo") === "general" ? "general" : "financial";
 const THEME_STORAGE_KEY = "charts.demo.theme";
-function stored_demo_theme() {
-  try {
-    const stored = localStorage.getItem(THEME_STORAGE_KEY);
-    return stored === "light" || stored === "dark" ? stored : null;
-  } catch {
-    return null;
-  }
-}
 function persist_demo_theme(theme) {
   if (runtime_test !== null) return;
   try { localStorage.setItem(THEME_STORAGE_KEY, theme); } catch { /* storage can be unavailable */ }
 }
 // Explicit fixture URLs remain deterministic. Normal demo loads restore the user's last choice,
 // falling back to the package default only when no valid preference has been saved.
-const requested_theme = theme_param === "light" || theme_param === "dark"
-  ? theme_param
-  : runtime_test === null ? stored_demo_theme() ?? default_theme_name : "light";
+const requested_theme = document.documentElement.dataset.theme;
+const initial_palette = theme_palette(requested_theme);
+document.getElementById("area_top").value = initial_palette.positive;
+document.getElementById("line_color").value = initial_palette.primary;
 sync_page_theme(requested_theme);
 const requested_feature = query.get("feature");
 const requested_left_scale = query.get("leftScale") === "1";
@@ -1755,6 +1739,7 @@ function sync_comparison_controls() {
     placement.addEventListener("change", () => place_comparison(target, symbol, placement.value));
     const remove = document.createElement("button");
     remove.type = "button";
+    remove.className = "btn btn-destructive";
     remove.textContent = "Remove";
     remove.setAttribute("aria-label", `Remove ${symbol}`);
     remove.addEventListener("click", () => remove_comparison(target, symbol));
@@ -1869,6 +1854,7 @@ function arm_drawing_tool(kind) {
   active_chart_router.set_drawing_tool(tool, drawing_options_from_inputs(tool));
 }
 for (const button of drawing_tool_buttons) {
+  button.classList.add("btn", "btn-secondary");
   button.addEventListener("click", () => arm_drawing_tool(button.dataset.tool));
 }
 // Icon picker: the chart's built-in solid icons. Their SVG comes from the engine, so the picker
@@ -2889,8 +2875,7 @@ document.getElementById("snap_to_indicators").addEventListener("change", (e) => 
 });
 
 // Crosshair cosmetics drive both lines at once; the engine stores them per line (reference parity).
-// The color picker has no alpha, so the line color is sent only when it is edited; the other
-// controls keep the theme's translucent crosshair line.
+// Styling changes should keep both lines bound to the theme border until a color is chosen.
 function apply_crosshair_style(include_color = false) {
   const line = {
     width: Number(document.getElementById("cross_width").value),
@@ -3046,32 +3031,33 @@ document.getElementById("theme_select").addEventListener("change", (e) => {
   sync_chart_controls_from_engine();
 });
 function sync_chart_controls_from_engine() {
+  const palette = theme_palette(document.documentElement.dataset.theme);
   const options = chart.options();
   const hex = (value, fallback) => css_to_hex(value) || fallback;
-  for (const id of ["up_color", "wick_up_color", "border_up_color"]) document.getElementById(id).value = hex(options.layout.bullishColor, "#7c8db0");
-  for (const id of ["down_color", "wick_down_color", "border_down_color"]) document.getElementById(id).value = hex(options.layout.bearishColor, "#98615c");
-  document.getElementById("axis_border_color").value = hex(options.rightPriceScale.borderColor, "#252525");
+  for (const id of ["up_color", "wick_up_color", "border_up_color"]) document.getElementById(id).value = hex(options.layout.bullishColor, palette.positive);
+  for (const id of ["down_color", "wick_down_color", "border_down_color"]) document.getElementById(id).value = hex(options.layout.bearishColor, palette.negative);
+  document.getElementById("axis_border_color").value = hex(options.rightPriceScale.borderColor, palette.axis_border);
   document.getElementById("axis_border_visible").checked = options.rightPriceScale.borderVisible !== false;
-  document.getElementById("axis_text_color").value = hex(options.layout.textColor, "#f0f0f0");
-  document.getElementById("pane_separator_color").value = hex(options.layout.panes.separatorColor || options.rightPriceScale.borderColor, "#252525");
+  document.getElementById("axis_text_color").value = hex(options.layout.textColor, palette.text_primary);
+  document.getElementById("pane_separator_color").value = hex(options.layout.panes.separatorColor || options.rightPriceScale.borderColor, palette.axis_border);
   document.getElementById("grid_toggle").checked = options.grid.vertLines.visible === true && options.grid.horzLines.visible === true;
-  document.getElementById("grid_color").value = hex(options.grid.vertLines.color, "#252525");
+  document.getElementById("grid_color").value = hex(options.grid.vertLines.color, palette.grid_line);
   document.getElementById("grid_style").value = String(options.grid.vertLines.style);
   document.getElementById("cross_mode").value = String(options.crosshair.mode);
   sync_cursor_picker();
   document.getElementById("cross_vert_visible").checked = options.crosshair.vertLine.visible !== false;
   document.getElementById("cross_horz_visible").checked = options.crosshair.horzLine.visible !== false;
-  document.getElementById("cross_color").value = hex(options.crosshair.vertLine.color, "#252525");
+  document.getElementById("cross_color").value = hex(options.crosshair.vertLine.color, palette.border_primary);
   document.getElementById("cross_width").value = String(options.crosshair.vertLine.width);
   document.getElementById("cross_width_val").textContent = String(options.crosshair.vertLine.width);
   document.getElementById("cross_style").value = String(options.crosshair.vertLine.style);
-  document.getElementById("cross_label_bg").value = hex(options.crosshair.vertLine.labelBackgroundColor, "#252525");
+  document.getElementById("cross_label_bg").value = hex(options.crosshair.vertLine.labelBackgroundColor, palette.crosshair_label);
   document.getElementById("cross_label_visible").checked = options.crosshair.vertLine.labelVisible !== false;
   document.getElementById("font_family").value = options.layout.fontFamily;
   document.getElementById("font_size").value = String(options.layout.fontSize);
   document.getElementById("font_size_val").textContent = String(options.layout.fontSize);
   if (!drawing_color_explicit) {
-    const primary = theme_palette(default_theme_name).primary;
+    const primary = palette.primary;
     document.getElementById("drawing_color").value = primary;
     if (!drawing_middle_line_color_explicit) document.getElementById("drawing_middle_line_color").value = primary;
   }

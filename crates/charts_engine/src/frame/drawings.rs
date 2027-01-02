@@ -5136,7 +5136,7 @@ impl ChartEngine {
             y: rect.y as f32,
             w: rect.w as f32,
             h: rect.h as f32,
-            radii: [(metrics.radius * vpr).round().max(1.0) as f32; 4],
+            radii: [(charts_core::style::RADIUS_DF * vpr).round() as f32; 4],
             fill: background.solid(),
             border_width: 0.0,
             border_color: background.solid(),
@@ -5436,7 +5436,6 @@ struct StatLabelMetrics {
     line_height: f64,
     pad_x: f64,
     pad_y: f64,
-    radius: f64,
 }
 
 impl StatLabelMetrics {
@@ -5445,14 +5444,12 @@ impl StatLabelMetrics {
         line_height: 1.25,
         pad_x: 6.0,
         pad_y: 3.0,
-        radius: 3.0,
     };
     const COMPACT: Self = Self {
         size_reduction: 1.0,
         line_height: 1.2,
         pad_x: 5.0,
         pad_y: 2.0,
-        radius: 2.0,
     };
 
     /// Glyph size in CSS px; the compact card never drops below 10 px.

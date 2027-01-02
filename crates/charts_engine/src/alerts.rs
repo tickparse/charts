@@ -602,7 +602,7 @@ mod tests {
         assert!(actionable.iter().any(|primitive| matches!(
             primitive,
             Prim::RoundRect { fill, radii, .. }
-                if *fill == color && radii[0] > 0.0 && radii[1] == 0.0
+                if *fill == color && *radii == [0.0; 4]
         )));
         assert!(
             actionable
@@ -1008,7 +1008,7 @@ mod tests {
         assert!(frame.panes[0].main.iter().any(|prim| matches!(
             prim,
             Prim::RoundRect { x, fill, radii, .. }
-                if *fill == color && *x <= 1.0 && radii[0] == 0.0 && radii[1] > 0.0
+                if *fill == color && *x <= 1.0 && *radii == [0.0; 4]
         )));
     }
 

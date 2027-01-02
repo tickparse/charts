@@ -1182,6 +1182,21 @@ test("general keyboard focus keeps series and explicit row identity across reord
   expect(result.focus_chrome_size).toBeGreaterThan(100);
 });
 
+test("general chart cards share the canvas surface in both themes", async ({ page }) => {
+  await page.goto("/?demo=general&theme=dark");
+  const cards = page.locator("#general_workspace .general-chart-card");
+  await expect(cards.first()).toHaveAttribute("data-mounted", "true");
+  for (const theme of ["dark", "light"]) {
+    if (theme === "light") await page.click("#theme_toggle");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    const surface = await page.locator("#general_workspace").evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(await cards.evaluateAll((items, fill) => items.every((card) =>
+      getComputedStyle(card).backgroundColor === fill &&
+      getComputedStyle(card.querySelector(".general-chart-host")).backgroundColor === fill
+    ), surface)).toBe(true);
+  }
+});
+
 test("general dashboard showcases every catalog example", async ({ page, browserName }) => {
   const page_errors = [];
   page.on("pageerror", (error) => page_errors.push(error.message));

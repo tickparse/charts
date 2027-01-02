@@ -285,10 +285,9 @@ test("prim text paints on both backends, is pixel-identical, z-orders, caches, a
   // (b) Cross-backend text parity. Both backends rasterize the same run with the same browser
   // font/AA (Canvas2D `fillText` direct; WebGPU via the offscreen-atlas quad), so glyph shapes
   // and placement are identical — nothing is shifted by a whole pixel. The measured strict
-  // residual is confined to per-channel ±1/255 rounding on AA edge pixels (the documented
-  // sp=0 premultiplied-blend class, blend.rs; the doubled subject CACHE call blends twice, so
-  // its AA edges carry the residual twice). Current Windows SwiftShader measurement: 176
-  // strict-diff pixels, EVERY differing channel exactly ±1.
+  // residual is bounded to one channel step on AA edges. Reconstructing the premultiplied
+  // RGBA8 texel before blending took the doubled CACHE probe from 245 differences to zero
+  // on Linux SwiftShader. Keep the existing cross-platform bound.
   const text_region = { x: OVER_BAND.x - 4, y: OVER_BAND.y - 4, w: CACHE_BAND.w + 8, h: CACHE_BAND.y + CACHE_BAND.h - OVER_BAND.y + 8 };
   const text_analysis = analyze_diff(
     crop_png(gpu_attached, text_region.x, text_region.y, text_region.w, text_region.h),

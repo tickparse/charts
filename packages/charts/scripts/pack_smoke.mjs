@@ -56,14 +56,22 @@ try {
     ]),
     "package/dist/build_variant.d.ts",
     "package/dist/charts.css",
+    ...["geist", "jetbrains-mono"].flatMap((name) => [
+      `package/dist/fonts/${name}.woff2`,
+      `package/dist/fonts/${name}-LICENSE.txt`,
+    ]),
     "package/README.md",
     "package/LICENSE",
     "package/NOTICE",
   ]) {
     assert.ok(files.includes(required), `tarball is missing ${required}`);
   }
-  for (const excluded of ["package/dist/index.js.map", "package/dist/complete.js.map"]) {
-    assert.ok(!files.includes(excluded), `tarball ships the large core source map ${excluded}`);
+  for (const excluded of [
+    ...builds.flatMap(({ entry, react }) => [`package/dist/${entry}.map`, `package/dist/${react}.map`]),
+    "package/dist/impl.d.ts",
+    "package/dist/gestures.d.ts",
+  ]) {
+    assert.ok(!files.includes(excluded), `tarball ships a private build artifact ${excluded}`);
   }
   assert.ok(
     !files.some((f) => f.startsWith("package/dist/src/")),

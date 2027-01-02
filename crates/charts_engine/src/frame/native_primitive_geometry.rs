@@ -1436,7 +1436,7 @@ impl ChartEngine {
             y: (y - SIZE) as f32,
             w: (text_width + offset * 2.0) as f32,
             h: (SIZE + offset) as f32,
-            radii: [5.0; 4],
+            radii: [charts_core::style::RADIUS_DF as f32; 4],
             fill: options.label_background_color,
             border_width: 0.0,
             border_color: options.label_background_color,

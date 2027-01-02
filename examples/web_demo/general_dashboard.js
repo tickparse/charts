@@ -14,7 +14,8 @@ const examples = catalog.examples;
 
 function create_card(example, index) {
   const card = document.createElement("article");
-  card.className = "general-chart-card";
+  card.className = "general-chart-card card";
+  card.dataset.surface = "primary";
   card.dataset.category = example.category;
   card.dataset.chartIndex = String(index);
   card.setAttribute("aria-label", example.title);
@@ -257,6 +258,7 @@ export function install_general_dashboard({ root, backend = "auto", theme = "dar
   all_button.after(...catalog.categories.map(({ id, label }) => {
     const button = document.createElement("button");
     button.type = "button";
+    button.className = "btn btn-outline";
     button.dataset.generalFilter = id;
     button.setAttribute("aria-pressed", "false");
     button.textContent = label;

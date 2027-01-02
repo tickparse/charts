@@ -41,7 +41,8 @@ pub struct TextRunKey {
     /// measurably wrong for non-white text.
     pub color: Color,
     pub align: TextAlign,
-    /// AA phase of the run's left em edge (`left_edge`) and of the anchor y.
+    /// Use the anchor phase directly. Text, font and alignment already fix the ink offset.
+    /// Subtracting a fractional advance in f32 loses different bits as the anchor pans.
     pub frac_x: u32,
     pub frac_y: u32,
 }
@@ -183,11 +184,9 @@ impl<K: Hash + Eq, V: Copy> MeasureCache<K, V> {
     }
 }
 
-/// The browser's metrics for one run (the HTML `TextMetrics` subset the placement math needs):
-/// advance `width` plus the anchor-relative ink box (`abl`/`abr`/`asc`/`desc`).
+/// Anchor-relative ink bounds from browser TextMetrics.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RunBBox {
-    pub width: f32,
     pub abl: f32,
     pub abr: f32,
     pub asc: f32,
@@ -218,7 +217,6 @@ pub fn place_run(x: f32, y: f32, bbox: RunBBox) -> Option<RunPlacement> {
         abr,
         asc,
         desc,
-        ..
     } = bbox;
     if abl + abr <= 0.0 || asc + desc <= 0.0 {
         return None;
@@ -239,17 +237,6 @@ pub fn place_run(x: f32, y: f32, bbox: RunBBox) -> Option<RunPlacement> {
         draw_x: x - base_x as f32,
         draw_y: y - base_y as f32,
     })
-}
-
-/// The run's left em edge — the value whose fractional part phases the glyph AA. Center/right
-/// alignment shifts the edge by the (fractional) measured width, so the phase must key on this,
-/// not on the anchor x.
-pub fn left_edge(x: f32, align: TextAlign, width: f32) -> f32 {
-    match align {
-        TextAlign::Left => x,
-        TextAlign::Center => x - width / 2.0,
-        TextAlign::Right => x - width,
-    }
 }
 
 #[cfg(test)]
@@ -418,7 +405,6 @@ mod tests {
     fn placement_covers_the_anchor_relative_ink_box_with_pad() {
         // 30 wide, 10 above / 2 below the middle-baseline anchor at (100.4, 50.6).
         let bbox = RunBBox {
-            width: 30.0,
             abl: 1.0,
             abr: 29.0,
             asc: 10.0,
@@ -437,7 +423,6 @@ mod tests {
     #[test]
     fn placement_skips_inkless_runs() {
         let no_ink = RunBBox {
-            width: 8.0,
             abl: 0.0,
             abr: 0.0,
             asc: 10.0,
@@ -445,7 +430,6 @@ mod tests {
         };
         assert_eq!(place_run(0.0, 0.0, no_ink), None);
         let no_height = RunBBox {
-            width: 8.0,
             abl: 1.0,
             abr: 7.0,
             asc: 0.0,
@@ -455,9 +439,17 @@ mod tests {
     }
 
     #[test]
-    fn left_edge_shifts_by_alignment() {
-        assert_eq!(left_edge(100.0, TextAlign::Left, 30.0), 100.0);
-        assert_eq!(left_edge(100.0, TextAlign::Center, 30.0), 85.0);
-        assert_eq!(left_edge(100.0, TextAlign::Right, 30.0), 70.0);
+    fn integer_pan_preserves_anchor_phase_but_alignment_still_matters() {
+        let mut cache = TextRunCache::default();
+        for align in [TextAlign::Center, TextAlign::Right] {
+            let label = |x| TextRunKey {
+                align,
+                ..key("123", frac_bits(x))
+            };
+            assert_eq!(cache.get(&label(20.25), 0), None);
+            cache.insert(label(20.25), run(0), 0);
+            assert_eq!(cache.get(&label(1112.25), 0), Some(run(0)));
+            assert_eq!(cache.get(&label(1112.5), 0), None);
+        }
     }
 }
