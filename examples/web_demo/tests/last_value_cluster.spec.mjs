@@ -747,9 +747,7 @@ test("price and countdown chips share an exact edge at any DPR (no attachment ga
   }
 });
 
-test("cluster rounds its axis-facing corners and keeps the chart-facing side sharp", async ({ browser }) => {
-  // The canonical radius is 1 CSS px. At DPR 1 a correct arc can fully cover the one extreme
-  // sample depending on rasterizer/MSAA rules, so probe at DPR 2 and compare painted row extents.
+test("cluster and outside title chip keep square corners on both sides", async ({ browser }) => {
   const { context, page } = await open_cluster_page(browser, {
     title: "CHART",
     title_visible: true,
@@ -775,7 +773,7 @@ test("cluster rounds its axis-facing corners and keeps the chart-facing side sha
     is_label,
   );
   expect(top_outer.left).toBe(top_inner.left); // chart-facing edge stays sharp
-  expect(top_outer.right).toBeLessThan(top_inner.right); // axis-facing corner rounds inward
+  expect(top_outer.right).toBe(top_inner.right);
 
   const bottom_outer = row_span_where(shot, box.bottom - 1, box.left, box.right, is_label);
   const bottom_inner = row_span_where(
@@ -786,10 +784,8 @@ test("cluster rounds its axis-facing corners and keeps the chart-facing side sha
     is_label,
   );
   expect(bottom_outer.left).toBe(bottom_inner.left); // chart-facing edge stays sharp
-  expect(bottom_outer.right).toBeLessThan(bottom_inner.right); // axis-facing corner rounds inward
+  expect(bottom_outer.right).toBe(bottom_inner.right);
 
-  // The outside title chip has the inverse ownership: its outer chart-facing side rounds, while
-  // the side attached to the axis border remains square.
   const extent = chip_extent(shot, anchor.pane_w, anchor.y, dpr);
   expect(extent.found).toBe(true);
   const chip_outer = row_span_where(shot, extent.top, extent.left, extent.right + 1, is_label);
@@ -800,7 +796,7 @@ test("cluster rounds its axis-facing corners and keeps the chart-facing side sha
     extent.right + 1,
     is_label,
   );
-  expect(chip_outer.left).toBeGreaterThan(chip_inner.left); // outer corner rounds inward
+  expect(chip_outer.left).toBe(chip_inner.left);
   expect(chip_outer.right).toBe(chip_inner.right); // attached axis-facing edge stays sharp
   await context.close();
 });

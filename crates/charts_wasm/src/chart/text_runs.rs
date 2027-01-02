@@ -18,7 +18,7 @@ use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement, OffscreenCanvas};
 
 use crate::text_cache::{
-    CachedRun, MeasureCache, RunBBox, TextRunCache, TextRunKey, frac_bits, left_edge, place_run,
+    CachedRun, MeasureCache, RunBBox, TextRunCache, TextRunKey, frac_bits, place_run,
 };
 
 enum RasterCanvas {
@@ -200,7 +200,6 @@ impl TextRunStore {
                 self.use_font(&metrics_key.0, *align);
                 let metrics = self.ctx.measure_text(text).ok()?;
                 let bbox = crate::text_cache::RunBBox {
-                    width: metrics.width() as f32,
                     abl: metrics.actual_bounding_box_left() as f32,
                     abr: metrics.actual_bounding_box_right() as f32,
                     asc: metrics.actual_bounding_box_ascent() as f32,
@@ -216,7 +215,7 @@ impl TextRunStore {
             font,
             color: *color,
             align: *align,
-            frac_x: frac_bits(left_edge(x, *align, bbox.width)),
+            frac_x: frac_bits(x),
             frac_y: frac_bits(y),
         };
         let epoch = atlas.epoch();

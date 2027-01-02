@@ -71,12 +71,12 @@ test("tick-driven footprint API preserves delta path, POC, and stacked imbalance
   });
 
   expect(result.type).toBe("footprint");
-  // Order-flow palette: buys in `--positive`, sells in `--negative`, the POC in `--warning`.
+  // Order-flow palette: buys in `--positive`, sells in `--negative`, a distinct yellow POC.
   for (const key of ["ask_color", "positive_delta_color", "stacked_ask_color"]) {
-    expect(result.options[key]).toBe("#089981");
+    expect(result.options[key]).toBe("#00ac60");
   }
   for (const key of ["bid_color", "negative_delta_color", "stacked_bid_color"]) {
-    expect(result.options[key]).toBe("#f7525f");
+    expect(result.options[key]).toBe("#ef4444");
   }
   expect(result.options.poc_color).toBe("#e8c51a");
   expect(result.options.show_bar_summary).toBe(true);

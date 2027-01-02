@@ -375,7 +375,7 @@ test("dashed and dotted pane paths, stepped series and stroked circles share bro
   }
 });
 
-test("transparent rounded tooltip keeps its outlined interior clear", async ({ browser }) => {
+test("transparent tooltip keeps its outlined interior clear", async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 400, height: 240 }, deviceScaleFactor: 2 });
   const page = await context.newPage();
   await page.goto("/");
@@ -420,8 +420,8 @@ test("transparent rounded tooltip keeps its outlined interior clear", async ({ b
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const png = PNG.sync.read(await page.locator("#round-rect-host").screenshot());
     const pixel = (x, y) => Array.from(png.data.subarray((y * png.width + x) * 4, (y * png.width + x) * 4 + 3));
-    // The dark 1px secondary border (#3e3e3e) around the #1f1e1e tooltip fill.
-    const is_border = (x, y) => pixel(x, y).every((channel) => Math.abs(channel - 62) <= 3);
+    // The dark 1px secondary border (#353535) around the #1e1e1e tooltip fill.
+    const is_border = (x, y) => pixel(x, y).every((channel) => Math.abs(channel - 53) <= 3);
     let top = null;
     for (let y = 2; y < 150 && top === null; y += 1) {
       for (let x = 0; x < png.width - 50; x += 1) {
@@ -432,12 +432,12 @@ test("transparent rounded tooltip keeps its outlined interior clear", async ({ b
       }
     }
     expect(top, `${geometry.backend} must paint the tooltip border`).not.toBe(null);
-    // Rows 0..1 are the 1px border at DPR 2. Rows 2..9 must be the plain `#1f1e1e` secondary
+    // Rows 0..1 are the 1px border at DPR 2. Rows 2..9 must be the plain `#1e1e1e` secondary
     // surface so the border does not leak into the interior.
     for (let dy = 2; dy < 10; dy += 1) {
       for (let dx = 8; dx < 48; dx += 1) {
         const [r, g, b] = pixel(top.x + dx, top.y + dy);
-        expect(Math.max(Math.abs(r - 31), Math.abs(g - 30), Math.abs(b - 30)), `${geometry.backend} outline leaked into tooltip at ${dx},${dy}`).toBeLessThanOrEqual(3);
+        expect(Math.max(Math.abs(r - 30), Math.abs(g - 30), Math.abs(b - 30)), `${geometry.backend} outline leaked into tooltip at ${dx},${dy}`).toBeLessThanOrEqual(3);
       }
     }
   }

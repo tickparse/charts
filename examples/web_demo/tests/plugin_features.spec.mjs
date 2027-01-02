@@ -729,11 +729,11 @@ test("tooltip presents themed OHLC market data with explicit volume", async ({ p
     { label: "Low", value: target.expected.low },
     { label: "Volume", value: target.expected.volume },
   ]);
-  // The platform popover: the dark secondary surface (#1f1e1e) under primary text (#ffffff),
-  // with `--radius-default` (6px) and no shadow (surfaces are flat).
-  expect(content.background).toBe("rgb(31, 30, 30)");
+  // The platform popover: the dark secondary surface (#1e1e1e) under primary text (#ffffff),
+  // with `--radius-default` (0px) and no shadow (surfaces are flat).
+  expect(content.background).toBe("rgb(30, 30, 30)");
   expect(content.color).toBe("rgb(255, 255, 255)");
-  expect(content.borderRadius).toBe("6px");
+  expect(content.borderRadius).toBe("0px");
   expect(content.shadow).toBe("none");
   // `top_offset` places the box 20 px below the pane top, snapped to the device-pixel grid so
   // its border and text render crisp on every side (a half-pixel position blurs them).
@@ -746,9 +746,9 @@ test("tooltip presents themed OHLC market data with explicit volume", async ({ p
     const api = await import("/dist/charts_financial.js");
     window.__chart.apply_options(api.theme_options("light"));
   });
-  // The light secondary surface (#f3f3f3) under primary text (#111010).
-  await expect.poll(() => page.locator(".charts-tooltip").evaluate((element) => getComputedStyle(element).backgroundColor)).toBe("rgb(243, 243, 243)");
-  expect(await page.locator(".charts-tooltip").evaluate((element) => getComputedStyle(element).color)).toBe("rgb(17, 16, 16)");
+  // The light secondary surface (#f6f6f6) under primary text (#0f0f0f).
+  await expect.poll(() => page.locator(".charts-tooltip").evaluate((element) => getComputedStyle(element).backgroundColor)).toBe("rgb(246, 246, 246)");
+  expect(await page.locator(".charts-tooltip").evaluate((element) => getComputedStyle(element).color)).toBe("rgb(15, 15, 15)");
 
   const after = await page.screenshot();
   expect(after.equals(before)).toBe(false);
@@ -954,11 +954,11 @@ test("brushable area keeps ordinary Area data/axes while pane drag is reserved f
     },
   }));
   // The custom background is dark, so the popover uses the dark platform popover tokens rather
-  // than the host's layout text and scale-border colors (`#1f1e1e` fill, `#3e3e3e` edge).
-  expect(count_near(tooltip_clip, [31, 30, 30], 1), "tooltip surface").toBeGreaterThan(100);
+  // than the host's layout text and scale-border colors (`#1e1e1e` fill, `#353535` edge).
+  expect(count_near(tooltip_clip, [30, 30, 30], 1), "tooltip surface").toBeGreaterThan(100);
   expect(count_near(tooltip_clip, [255, 255, 255], 12), "tooltip primary text").toBeGreaterThan(5);
-  expect(count_near(tooltip_clip, [207, 207, 207], 12), "tooltip secondary text").toBeGreaterThan(5);
-  expect(count_near(tooltip_clip, [62, 62, 62], 0), "tooltip border").toBeGreaterThan(10);
+  expect(count_near(tooltip_clip, [171, 171, 171], 12), "tooltip secondary text").toBeGreaterThan(5);
+  expect(count_near(tooltip_clip, [53, 53, 53], 0), "tooltip border").toBeGreaterThan(10);
   expect(count_near(tooltip_clip, [241, 226, 211], 12), "no layout text color").toBe(0);
   expect(await page.evaluate(() => window.__chart.chart_element().querySelectorAll(".charts-delta-tooltip").length)).toBe(0);
 

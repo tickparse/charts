@@ -35,7 +35,7 @@
   .mobile-heading { display: none; }
   .lab-title { margin-top: 2px; color: var(--text-muted); font-size: 11px; }
   #demo_mode_switch, #feature_filters { display: flex; gap: 2px; border: 1px solid var(--outline-edge); }
-  :is(#demo_mode_switch, #feature_filters) button { border: 1px solid transparent; padding: 5px 9px; background: transparent; color: var(--text-secondary); font: 400 14px/21px var(--mono); text-transform: uppercase; letter-spacing: -.011em; transition: background-color var(--ease), color var(--ease); }
+  :is(#demo_mode_switch, #feature_filters) button { border: 1px solid transparent; padding: 5px 9px; background: transparent; color: var(--text-secondary); font: 400 14px/21px var(--mono); text-transform: uppercase; letter-spacing: -.011em; }
   :is(#demo_mode_switch, #feature_filters) button:hover { background: var(--segmented-hover-bg); color: var(--text-primary); }
   :is(#demo_mode_switch, #feature_filters) button[aria-pressed="true"] { background: var(--btn-inverse-bg); color: var(--btn-inverse-fg); }
   @media (max-width: 767px) { :is(#demo_mode_switch, #feature_filters) button { padding: 5px 6px; font-size: 12px; } }
@@ -122,7 +122,7 @@
   .cursor-picker:has([value="cross"]:checked) .cross,
   .cursor-picker:has([value="dot"]:checked) .dot,
   .cursor-picker:has([value="arrow"]:checked) .arrow { display: block; }
-  #inspector { z-index: 11; display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; background: var(--current-surface); border-left: 1px solid var(--border-default); }
+  #inspector { --text-muted: var(--text-secondary); z-index: 11; display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; background: var(--current-surface); border-left: 1px solid var(--border-default); }
   #inspector[data-open="false"] { display: none; }
   #inspector_header { padding: 18px 20px 16px; border-bottom: 1px solid var(--border-default); }
   #inspector_header h1 { margin: 0; font-size: 16px; font-weight: 500; }

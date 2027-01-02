@@ -111,6 +111,9 @@ export async function create_chart(
     c.style.width = "100%";
     c.style.height = "100%";
     c.style.display = "block";
+    // Match the detached measurement and WebGPU raster canvases even in styled hosts.
+    c.style.letterSpacing = "normal";
+    c.style.fontSynthesis = "auto";
     // The gesture controller derives `touch-action` from chart options before input begins.
   }
   plugin_canvas.style.pointerEvents = "none";
